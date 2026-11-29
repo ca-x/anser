@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Instant;
 
 use serde_json::{Value, json};
 
@@ -56,13 +57,18 @@ impl Mock {
     }
 
     fn play(&self, config: Value) -> Result<(), Error> {
+        let clock = Cell::new(Instant::now());
         Settings::parse(&config)?.play_with(
             || Ok(snapshot(&self.available)),
             |s| {
                 self.calls.borrow_mut().push(Call::Open(s.to_owned()));
                 Ok(self)
             },
-            |d| self.calls.borrow_mut().push(Call::Wait(d)),
+            || clock.get(),
+            |d| {
+                self.calls.borrow_mut().push(Call::Wait(d));
+                clock.set(clock.get() + d);
+            },
         )
     }
 }
@@ -139,6 +145,11 @@ fn strict_validation_rejects_malformed_fields_and_bounds() {
         json!({"step_ms":1001}),
         json!({"step_ms":-1}),
         json!({"step_ms":u64::MAX}),
+        json!({"duration_ms":99}),
+        json!({"duration_ms":10001}),
+        json!({"duration_ms":null}),
+        json!({"duration_ms":"400"}),
+        json!({"duration_ms":800.5}),
     ];
     for input in invalid {
         let e = Settings::parse(&input).expect_err("must reject invalid configuration");
@@ -227,6 +238,123 @@ fn solid_and_manual_off_each_send_one_immediate_command() {
 }
 
 #[test]
+fn timed_blink_uses_the_step_rhythm_past_repeats_and_truncates_the_final_pulse() {
+    let mock = Mock::new();
+    mock.play(
+        json!({"effect":"blink","duration_ms":250,"repeats":1,"step_ms":100,
+                     "color":"#FF0000", "brightness":100}),
+    )
+    .unwrap();
+    let step = Duration::from_millis(100);
+    assert_eq!(
+        mock.calls.take(),
+        [
+            Call::Open(mock.available[0].to_string()),
+            Call::Fade(Color::RED, Duration::ZERO, Led::All),
+            Call::Wait(step),
+            Call::Fade(Color::OFF, Duration::ZERO, Led::All),
+            Call::Wait(step),
+            Call::Fade(Color::RED, Duration::ZERO, Led::All),
+            Call::Wait(Duration::from_millis(50)),
+            Call::Fade(Color::OFF, Duration::ZERO, Led::All),
+        ]
+    );
+}
+
+#[test]
+fn timed_breathe_bounds_both_partial_fades_and_finishes_dark() {
+    let step = Duration::from_millis(400);
+    for total in [100, 450] {
+        let mock = Mock::new();
+        mock.play(
+            json!({"effect":"breathe", "duration_ms":total, "step_ms":400,
+                         "color":"#0000FF", "brightness":100, "led":"1"}),
+        )
+        .unwrap();
+        let rise = step.min(Duration::from_millis(total));
+        let mut expected = vec![
+            Call::Open(mock.available[0].to_string()),
+            Call::Firmware,
+            Call::Fade(Color::OFF, Duration::ZERO, Led::N(1)),
+            Call::Fade(Color::BLUE, rise, Led::N(1)),
+            Call::Wait(rise),
+        ];
+        if total == 450 {
+            let fall = Duration::from_millis(50);
+            expected.extend([Call::Fade(Color::OFF, fall, Led::N(1)), Call::Wait(fall)]);
+        }
+        expected.push(Call::Fade(Color::OFF, Duration::ZERO, Led::N(1)));
+        assert_eq!(mock.calls.take(), expected);
+    }
+}
+
+#[test]
+fn timed_solid_holds_for_the_full_duration_and_manual_off_does_not_wait() {
+    let mock = Mock::new();
+    let serial = mock.available[0].to_string();
+    mock.play(json!({"effect":"solid","duration_ms":10000,"color":"#00FF00","brightness":100}))
+        .unwrap();
+    assert_eq!(
+        mock.calls.take(),
+        [
+            Call::Open(serial.clone()),
+            Call::Fade(Color::GREEN, Duration::ZERO, Led::All),
+            Call::Wait(Duration::from_secs(10)),
+            Call::Fade(Color::OFF, Duration::ZERO, Led::All),
+        ]
+    );
+    mock.play(json!({"effect":"off","duration_ms":10000}))
+        .unwrap();
+    assert_eq!(
+        mock.calls.take(),
+        [
+            Call::Open(serial),
+            Call::Fade(Color::OFF, Duration::ZERO, Led::All)
+        ]
+    );
+}
+
+#[test]
+fn timed_effect_skips_expired_phases_after_a_late_wakeup() {
+    let mock = Mock::new();
+    let clock = Cell::new(Instant::now());
+    let mut first = true;
+    let settings = Settings::parse(&json!({"effect":"breathe","duration_ms":500,"step_ms":100,
+        "color":"#FF0000","brightness":100}))
+    .unwrap();
+    settings
+        .play_with(
+            || Ok(snapshot(&mock.available)),
+            |_| Ok(&mock),
+            || clock.get(),
+            |delay| {
+                mock.calls.borrow_mut().push(Call::Wait(delay));
+                let oversleep = if first {
+                    Duration::from_millis(360)
+                } else {
+                    Duration::ZERO
+                };
+                first = false;
+                clock.set(clock.get() + delay + oversleep);
+            },
+        )
+        .unwrap();
+    let step = Duration::from_millis(100);
+    let remainder = Duration::from_millis(40);
+    assert_eq!(
+        mock.calls.take(),
+        [
+            Call::Fade(Color::OFF, Duration::ZERO, Led::All),
+            Call::Fade(Color::RED, step, Led::All),
+            Call::Wait(step),
+            Call::Fade(Color::RED, remainder, Led::All),
+            Call::Wait(remainder),
+            Call::Fade(Color::OFF, Duration::ZERO, Led::All),
+        ]
+    );
+}
+
+#[test]
 fn single_led_requires_a_supported_generation_and_firmware_before_any_colour_write() {
     for (kind, version) in [
         (DeviceKind::Mk1, 101),
@@ -276,6 +404,7 @@ fn losing_a_listed_device_during_open_does_not_redirect_to_a_second_device() {
             assert_eq!(s, first.to_string());
             Err::<&Mock, _>(blink1rs::Error::NotFound)
         },
+        Instant::now,
         |_| panic!("disconnected device must not start an effect"),
     );
     assert_eq!(result, Err(Error::Disconnected));
@@ -293,6 +422,7 @@ fn open_failures_are_retryable_and_do_not_expose_usb_details() {
             );
             Err::<&Mock, _>(blink1rs::Error::Hid(denied.into()))
         },
+        Instant::now,
         |_| panic!("failed open must not start an effect"),
     );
     let err = result.unwrap_err();
@@ -323,6 +453,7 @@ fn hotplug_checks_the_serial_and_path_after_open_before_sending_any_command() {
                 connected.replace(after);
                 Ok(&mock)
             },
+            Instant::now,
             |_| panic!("mismatched identity must not start an effect"),
         );
         assert!(opened.get());
@@ -342,6 +473,7 @@ fn hotplug_classifies_a_failed_open_against_the_fresh_listing() {
                 std::io::Error::other("USB open failed").into(),
             ))
         },
+        Instant::now,
         |_| panic!("a disappeared device must not start an effect"),
     );
     assert_eq!(result, Err(Error::Disconnected));
@@ -362,6 +494,7 @@ fn an_unrelated_hotplug_does_not_interrupt_the_chosen_path() {
         .play_with(
             || Ok(scans.next().unwrap()),
             |_| Ok(&mock),
+            Instant::now,
             |_| panic!("off must use a single immediate command"),
         )
         .unwrap();

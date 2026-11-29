@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/*", "anser-plugins/*"]
+exclude = ["vendor/blink1rs"]
 resolver = "3"
 
 [workspace.package]

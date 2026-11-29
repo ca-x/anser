@@ -1,5 +1,5 @@
 use std::ops::RangeInclusive;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use blink1rs::{Blink1, Color, DeviceInfo, DeviceKind, Led};
 use serde_json::{Map, Value};
@@ -23,6 +23,7 @@ pub struct Settings {
     led: Led,
     repeats: u16,
     step: Duration,
+    duration: Option<Duration>,
 }
 
 impl Settings {
@@ -38,7 +39,14 @@ impl Settings {
         if fields.keys().any(|field| {
             !matches!(
                 field.as_str(),
-                "serial" | "effect" | "color" | "brightness" | "repeats" | "step_ms" | "led"
+                "serial"
+                    | "effect"
+                    | "color"
+                    | "brightness"
+                    | "repeats"
+                    | "step_ms"
+                    | "duration_ms"
+                    | "led"
             )
         }) {
             return Err(Error::InvalidConfig("unrecognized blink(1) setting"));
@@ -80,24 +88,31 @@ impl Settings {
         let brightness = integer(
             fields,
             "brightness",
-            60,
             1..=100,
             "blink(1) brightness must be an integer from 1 to 100",
-        )?;
+        )?
+        .unwrap_or(60);
         let repeats = integer(
             fields,
             "repeats",
-            2,
             1..=5,
             "blink(1) repeats must be an integer from 1 to 5",
-        )?;
+        )?
+        .unwrap_or(2);
         let step_ms = integer(
             fields,
             "step_ms",
-            400,
             100..=1000,
             "blink(1) step_ms must be an integer from 100 to 1000",
-        )?;
+        )?
+        .unwrap_or(400);
+        let duration = integer(
+            fields,
+            "duration_ms",
+            100..=10_000,
+            "blink(1) duration_ms must be an integer from 100 to 10000",
+        )?
+        .map(|ms| Duration::from_millis(u64::from(ms)));
         // Percentages cover the full 0..255 channel range, including exact full brightness.
         let scale = |c| ((u16::from(c) * brightness + 50) / 100) as u8;
         Ok(Self {
@@ -107,26 +122,34 @@ impl Settings {
             led,
             repeats,
             step: Duration::from_millis(u64::from(step_ms)),
+            duration,
         })
     }
 
     /// Plays this effect on local hardware. Call from a blocking worker.
     ///
-    /// Blink and breathe end with the targeted LEDs dark. Solid holds its colour until
-    /// another command, and off extinguishes the targeted LEDs immediately.
+    /// Blink and breathe end with the targeted LEDs dark. A configured duration sets
+    /// their total run time and makes solid turn off on expiry. Without a duration,
+    /// solid stays lit until the next command. Off extinguishes the LEDs immediately.
     ///
     /// # Errors
     ///
     /// Returns a device error if the target is unavailable, busy or stops responding.
     /// An individual LED on incompatible hardware returns [`Error::InvalidConfig`].
     pub fn play(&self) -> Result<(), Error> {
-        self.play_with(discover, Blink1::open_serial, std::thread::sleep)
+        self.play_with(
+            discover,
+            Blink1::open_serial,
+            Instant::now,
+            std::thread::sleep,
+        )
     }
 
     pub(super) fn play_with<D: Device>(
         &self,
         mut list: impl FnMut() -> Result<Vec<DeviceInfo>, Error>,
         open: impl FnOnce(&str) -> blink1rs::Result<D>,
+        now: impl Fn() -> Instant,
         mut wait: impl FnMut(Duration),
     ) -> Result<(), Error> {
         let before = list()?;
@@ -138,8 +161,8 @@ impl Settings {
         let path = device_path(&before, &name).ok_or(Error::Unavailable)?;
         let _claim = claim::acquire(serial)?;
         let opened = open(&name);
-        // blink1rs opens an enumerated path and caches the serial. Check the OS listing
-        // again before any command in case unplugging reassigned that path during open.
+        // The upstream handle is verified on open. Recheck the listing for ambiguous
+        // serials or reassigned paths, including paths lost during a failed open.
         let after = list().map_err(|_| Error::Disconnected)?;
         if device_path(&after, &name) != Some(path) {
             return Err(Error::Disconnected);
@@ -168,7 +191,14 @@ impl Settings {
         };
         let fade = match self.effect {
             Effect::Off => return output(Color::OFF, Duration::ZERO),
-            Effect::Solid => return output(self.color, Duration::ZERO),
+            Effect::Solid => {
+                output(self.color, Duration::ZERO)?;
+                if let Some(duration) = self.duration {
+                    wait(duration);
+                    output(Color::OFF, Duration::ZERO)?;
+                }
+                return Ok(());
+            }
             Effect::Blink => Duration::ZERO,
             Effect::Breathe => {
                 // A previous solid effect may have left this LED fully lit.
@@ -176,6 +206,28 @@ impl Settings {
                 self.step
             }
         };
+        if let Some(duration) = self.duration {
+            let mut boundary = now();
+            let end = boundary + duration;
+            for color in [self.color, Color::OFF].into_iter().cycle() {
+                if boundary >= end {
+                    break;
+                }
+                boundary = (boundary + self.step).min(end);
+                let phase = boundary.saturating_duration_since(now());
+                if phase.is_zero() {
+                    continue;
+                }
+                output(color, fade.min(phase))?;
+                // Account for time spent in USB transfers. Skip expired phases if
+                // the host resumes late, and always extinguish a partial final phase.
+                let delay = boundary.saturating_duration_since(now());
+                if !delay.is_zero() {
+                    wait(delay);
+                }
+            }
+            return output(Color::OFF, Duration::ZERO);
+        }
         for _ in 0..self.repeats {
             output(self.color, fade)?;
             wait(self.step);
@@ -198,16 +250,16 @@ fn text<'a>(fields: &'a Map<String, Value>, key: &str, default: &'a str) -> Resu
 fn integer(
     fields: &Map<String, Value>,
     key: &str,
-    default: u16,
     range: RangeInclusive<u16>,
     message: &'static str,
-) -> Result<u16, Error> {
+) -> Result<Option<u16>, Error> {
     let Some(value) = fields.get(key) else {
-        return Ok(default);
+        return Ok(None);
     };
     value
         .as_u64()
         .and_then(|n| u16::try_from(n).ok())
         .filter(|n| range.contains(n))
+        .map(Some)
         .ok_or(Error::InvalidConfig(message))
 }

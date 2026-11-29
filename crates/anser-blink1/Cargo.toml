@@ -8,7 +8,7 @@ repository.workspace = true
 description = "Local blink(1) USB notifications for Anser"
 
 [dependencies]
-blink1rs = { version = "0.2.0", default-features = false }
+blink1rs = { path = "../../vendor/blink1rs", version = "=0.2.0", default-features = false }
 serde_json.workspace = true
 thiserror.workspace = true
 
