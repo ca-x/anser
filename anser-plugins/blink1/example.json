@@ -3,6 +3,6 @@
   "color": "#3399FF",
   "brightness": 60,
   "step_ms": 400,
-  "repeats": 2,
+  "duration_ms": 2400,
   "led": "all"
 }

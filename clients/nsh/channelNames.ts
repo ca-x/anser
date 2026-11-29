@@ -2,6 +2,7 @@ import { t } from "nsh/i18n";
 
 const builtIn = new Set([
   "bark",
+  "blink1",
   "chanify",
   "dingtalk",
   "discord",

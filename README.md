@@ -25,7 +25,7 @@ unset ANSER_BOOTSTRAP_PASSWORD
 
 使用预构建镜像时，下载对应架构的归档，用 `docker load -i anser-docker-linux-amd64.tar.gz` 导入。导入的镜像标签为 `anser:<版本号>`。
 
-也可下载独立服务端二进制，或使用 Node.js 24 和 Rust 1.94 从源码构建。
+也可下载独立服务端二进制，或使用 Node.js 24 和 Rust 1.94 从源码构建。Linux 构建默认的 blink(1) 渠道需要 libudev 开发包，Debian 和 Ubuntu 的包名为 `libudev-dev`。
 
 ```sh
 npm --prefix clients/web ci

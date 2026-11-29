@@ -8,8 +8,8 @@
       "en": "Channel accounts control a USB light on the Anser server. Save an account and use Test delivery to try the effect. For a light plugged into your computer, open Notification settings in the desktop client.",
       "zh-CN": "渠道账号控制插在雁字服务器上的 USB 灯。保存账号后，可用「测试投递」试灯。灯插在自己电脑上时，请在桌面客户端的「通知设置」中启用。"
     },
-    "form_fields": ["serial", "effect", "color", "brightness", "step_ms", "repeats", "led"],
-    "account_editor": {"fields": ["serial", "effect", "color", "brightness", "step_ms", "repeats", "led"], "credentials": {}}
+    "form_fields": ["serial", "effect", "color", "brightness", "duration_ms", "step_ms", "repeats", "led"],
+    "account_editor": {"fields": ["serial", "effect", "color", "brightness", "duration_ms", "step_ms", "repeats", "led"], "credentials": {}}
   },
   "properties": {
     "serial": {
@@ -29,11 +29,16 @@
     },
     "color": {
       "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "default": "#3399FF",
-      "x-anser-ui": {"label": {"en": "RGB color", "zh-CN": "RGB 颜色"}, "description": {"en": "Enter a hex color such as #3399FF.", "zh-CN": "输入十六进制颜色，例如 #3399FF。"}, "visible_when": {"field": "effect", "one_of": ["blink", "breathe", "solid"]}}
+      "examples": ["#FF5252", "#FFAA33", "#FFDD44", "#29C97E", "#3399FF", "#A66CFF", "#FF66AA", "#FFFFFF"],
+      "x-anser-ui": {"widget": "color", "label": {"en": "Light color", "zh-CN": "灯光颜色"}, "visible_when": {"field": "effect", "one_of": ["blink", "breathe", "solid"]}}
     },
     "brightness": {
       "type": "integer", "minimum": 1, "maximum": 100, "default": 60,
       "x-anser-ui": {"label": {"en": "Brightness (%)", "zh-CN": "亮度（%）"}, "description": {"en": "1–100, default 60.", "zh-CN": "范围 1–100，默认 60。"}, "visible_when": {"field": "effect", "one_of": ["blink", "breathe", "solid"]}}
+    },
+    "duration_ms": {
+      "type": "integer", "minimum": 100, "maximum": 10000,
+      "x-anser-ui": {"label": {"en": "Total duration (ms)", "zh-CN": "持续时长（毫秒）"}, "description": {"en": "Set 100–10000 ms to turn the light off on a timer. Leave blank to use the cycle count or keep a steady light on.", "zh-CN": "可设为 100–10000 毫秒，到时熄灯。留空时按循环次数播放，常亮则保持到下次控制。"}, "visible_when": {"field": "effect", "one_of": ["blink", "breathe", "solid"]}}
     },
     "step_ms": {
       "type": "integer", "minimum": 100, "maximum": 1000, "default": 400,
@@ -41,7 +46,7 @@
     },
     "repeats": {
       "type": "integer", "minimum": 1, "maximum": 5, "default": 2,
-      "x-anser-ui": {"label": {"en": "Cycles", "zh-CN": "循环次数"}, "description": {"en": "1–5 cycles, default 2. The light turns off at the end.", "zh-CN": "循环 1–5 次，默认 2 次，结束后熄灭。"}, "visible_when": {"field": "effect", "one_of": ["blink", "breathe"]}}
+      "x-anser-ui": {"label": {"en": "Cycles", "zh-CN": "循环次数"}, "description": {"en": "1–5 cycles, default 2. Applies when total duration is blank.", "zh-CN": "持续时长留空时生效，可循环 1–5 次，默认 2 次。"}, "visible_when": {"field": "effect", "one_of": ["blink", "breathe"]}}
     },
     "led": {
       "type": "string", "enum": ["all", "1", "2"], "default": "all",

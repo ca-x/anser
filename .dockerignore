@@ -5,6 +5,9 @@
 !crates/**
 !anser-plugins/
 !anser-plugins/**
+!vendor/
+!vendor/blink1rs/
+!vendor/blink1rs/**
 !clients/
 !clients/web/
 !clients/web/**

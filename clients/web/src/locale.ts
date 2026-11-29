@@ -760,6 +760,7 @@ export type Language = "zh-CN" | "en";
 export type ThemePreference = "system" | "light" | "dark";
 
 const channelNames: Record<string, Record<Language, string>> = {
+  blink1: { "zh-CN": "blink(1) 灯控", en: "blink(1) Control" },
   bark: { "zh-CN": "Bark", en: "Bark" },
   chanify: { "zh-CN": "Chanify", en: "Chanify" },
   dingtalk: { "zh-CN": "钉钉", en: "DingTalk" },

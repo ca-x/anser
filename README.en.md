@@ -25,7 +25,7 @@ Sign in at `http://127.0.0.1:8080/login` to open the console at `/admin`. Starti
 
 To use a prebuilt image, download the archive for your architecture and import it with `docker load -i anser-docker-linux-amd64.tar.gz`. The imported image is tagged `anser:<version>`.
 
-You can also download a standalone server binary or build it with Node.js 24 and Rust 1.94.
+You can also download a standalone server binary or build it with Node.js 24 and Rust 1.94. Building the default blink(1) channel on Linux requires the libudev development package (`libudev-dev` on Debian and Ubuntu).
 
 ```sh
 npm --prefix clients/web ci

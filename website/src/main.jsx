@@ -185,6 +185,9 @@ function Website() {
           </DownloadCard>
           <DownloadCard icon={Package} title={t.client} description={t.clientDescription}>
             <Asset href={latest + "anser-client-linux-x86_64.tar.gz"}>{t.platforms[0]}</Asset>
+            <Asset href={latest + "anser-client-macos-arm64.zip"}>{t.platforms[2]}</Asset>
+            <Asset href={latest + "anser-client-macos-x86_64.zip"}>{t.platforms[3]}</Asset>
+            <Asset href={latest + "anser-client-windows-x86_64.zip"}>{t.platforms[4]}</Asset>
             <Asset href={latest + "anser-client-web.tar.gz"}>{t.clientWeb}</Asset>
             <Asset href="https://github.com/lazycat-contrib/anser-lzcapp/releases/latest" external>{t.lazycat}</Asset>
           </DownloadCard>

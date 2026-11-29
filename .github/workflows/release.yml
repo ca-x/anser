@@ -104,6 +104,7 @@ jobs:
           "$binary" --version
           mkdir -p "dist/$package/assets"
           cp "$binary" README.md README.en.md LICENSE "dist/$package/"
+          cp vendor/blink1rs/LICENSE "dist/$package/LICENSE-blink1rs.txt"
           cp assets/logo.png "dist/$package/assets/"
           cp -R docs examples "dist/$package/"
           cp .env.example "dist/$package/"

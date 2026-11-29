@@ -1,6 +1,7 @@
 import { Blink1Light } from "anser-native";
 import { cleanup, platform, signal } from "nsh";
 import { t } from "nsh/i18n";
+import { ApiError } from "./api";
 import type { JsonObject } from "./contracts";
 import type { Preferences } from "./preferences";
 
@@ -9,7 +10,8 @@ function lightError(error: unknown) {
   for (const code of ["blink1_device_unavailable", "blink1_device_busy", "blink1_device_disconnected", "blink1_worker"]) {
     if (message.includes(code)) return t(`blink1.${code}`);
   }
-  return t("blink1.invalid_config");
+  const detail = message.split("blink1_invalid_config: ")[1]?.split("\n")[0];
+  return detail || t("blink1.invalid_config");
 }
 
 export function blink1Notifications(preferences: Preferences) {
@@ -51,8 +53,16 @@ export function blink1Notifications(preferences: Preferences) {
 
   return {
     supported, settings, busy, problem, received, play,
+    async devices() {
+      try {
+        return await Blink1Light.devices();
+      } catch (error) {
+        throw new ApiError("blink1_discovery", lightError(error));
+      }
+    },
     save(enabled: boolean, config: JsonObject) {
-      Blink1Light.validate(JSON.stringify(config));
+      const error = Blink1Light.validationError(JSON.stringify(config));
+      if (error) throw new ApiError("blink1_invalid_config", lightError(error));
       preferences.changeBlink1(enabled, config);
       if (!enabled) pending = false;
       problem.set("");

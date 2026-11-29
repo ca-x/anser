@@ -2139,9 +2139,40 @@ test("desktop inbox light settings are local and independent of system notificat
   await app.press("通知已关闭");
   await app.waitFor("本机 blink(1) 指示灯");
   await app.press("role:switch[收到新收件箱通知时启用灯效]");
+  await app.press("label:#29C97E");
+  await app.type("label:持续时长（毫秒）", "1700");
   await app.press("保存指示灯设置");
   await app.waitFor("已保存指示灯设置。");
   const settings = JSON.parse(app.storage()["anser.preferences"]);
-  expect(settings.blink1).toEqual({ enabled: true, config: {} });
+  expect(settings.blink1).toEqual({ enabled: true, config: { color: "#29C97E", duration_ms: 1700 } });
   expect(Boolean(settings.systemNotifications)).toBe(false);
+});
+
+test("the desktop light ignores history and uses saved settings for fresh inbox batches", async () => {
+  const earlier = { ...inboxItem, id: 1 };
+  const read = { ...inboxItem, id: 2, read_at: 1 };
+  let publish = false;
+  let polls = 0;
+  const app = await open("./App.tsx", {
+    platform: "linux", locale: "zh-CN", width: 1000, height: 1100,
+    // A rejected local setting exposes a playback attempt without opening any USB device.
+    storage: { "anser.preferences": JSON.stringify({ language: "zh-CN", blink1: { enabled: true, config: { brightness: 0 } } }) },
+    network: {
+      ...baseNetwork(),
+      [`${endpoints}/inbox`]: { body: page([earlier], "1") },
+      [`${endpoints}/inbox?*`]: () => {
+        polls++;
+        return { body: publish ? page([{ ...inboxItem, id: 3 }], "3") : page([earlier, read], "2") };
+      },
+    },
+  });
+  await login(app);
+  await app.waitUntil(() => polls > 0);
+  await app.press("role:button[收件箱 (1)]");
+  await app.press("通知设置");
+  await app.waitFor("本机 blink(1) 指示灯");
+  const error = "blink(1) brightness must be an integer from 1 to 100";
+  expect(app.texts().includes(error)).toBe(false);
+  publish = true;
+  await app.waitFor(error);
 });

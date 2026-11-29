@@ -163,8 +163,10 @@ test("a server light account saves the chosen USB serial and only active effect 
   await dialog.getByLabel("循环次数", { exact: true }).fill("3");
   await dialog.getByRole("combobox", { name: "灯效", exact: true }).selectOption("solid");
   assert.equal(await dialog.getByLabel("循环次数", { exact: true }).count(), 0);
-  await dialog.getByLabel("RGB 颜色", { exact: true }).fill("#225566");
+  await dialog.getByRole("button", { name: "灯光颜色" }).click();
+  await page.getByRole("button", { name: /#A66CFF/ }).click();
+  await dialog.getByLabel("持续时长（毫秒）").fill("1600");
   await dialog.getByRole("button", { name: "保存账号" }).click();
   await dialog.waitFor({ state: "hidden" });
-  assert.deepEqual(payload().config, { serial: "2A123456", effect: "solid", color: "#225566" });
+  assert.deepEqual(payload().config, { serial: "2A123456", effect: "solid", color: "#A66CFF", duration_ms: 1600 });
 });

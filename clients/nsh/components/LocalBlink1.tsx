@@ -34,7 +34,7 @@ export function LocalBlink1(props: { light: Blink1Notifications }) {
 
   return <Section title={t("blink1.local_light")}>
     <Toggle label={t("blink1.on_new_message")} checked={enabled()} onChange={enabled.set} />
-    <Blink1Fields draft={draft} scan={() => Blink1Light.devices()} refreshLabel={t("blink1.refresh_local")} />
+    <Blink1Fields draft={draft} scan={light.devices} refreshLabel={t("blink1.refresh_local")} />
     <View class="flex-row flex-wrap gap-2">
       <Action label={t("blink1.save")} kind="primary" onPress={() => void apply("save")} />
       <Action label={t("blink1.test")} disabled={light.busy()} onPress={() => void apply("test")} />

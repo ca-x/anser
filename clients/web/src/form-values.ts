@@ -49,6 +49,7 @@ export interface ConfigProperty {
   type?: string;
   title?: string;
   enum?: (string | number)[];
+  examples?: unknown[];
   default?: unknown;
   format?: string;
   writeOnly?: boolean;

@@ -8,6 +8,7 @@ pub(crate) struct Blink1Light;
 
 #[module]
 impl Blink1Light {
+    /// Reports whether this native host provides USB HID access.
     pub fn supported() -> bool {
         cfg!(any(
             target_os = "linux",
@@ -16,20 +17,23 @@ impl Blink1Light {
         ))
     }
 
+    /// Returns the shared form schema for the light on this computer.
     pub fn schema() -> String {
         SCHEMA.to_owned()
     }
 
-    pub fn validate(config: String) -> Result<(), String> {
+    /// Returns a safe validation message for an invalid draft without opening a device.
+    pub fn validation_error(config: String) -> Option<String> {
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-        return desktop::settings(&config).map(|_| ());
+        return desktop::settings(&config).err();
         #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         {
             let _ = config;
-            Err("blink1_unsupported".into())
+            Some("blink1_unsupported".into())
         }
     }
 
+    /// Lists the serial numbers of locally attached lights off the UI thread.
     pub async fn devices() -> Result<Vec<String>, String> {
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         return desktop::run(anser_blink1::devices).await;
@@ -37,6 +41,7 @@ impl Blink1Light {
         Err("blink1_unsupported".into())
     }
 
+    /// Plays a validated effect on the selected local light and resolves at completion.
     pub async fn play(config: String) -> Result<(), String> {
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         {
@@ -58,7 +63,7 @@ mod desktop {
 
     pub(super) fn settings(raw: &str) -> Result<Settings, String> {
         let config = serde_json::from_str(raw).map_err(|_| "blink1_invalid_config")?;
-        Settings::parse(&config).map_err(|error| error.to_string())
+        Settings::parse(&config).map_err(|error| format!("{}: {error}", error.code()))
     }
 
     pub(super) async fn run<T: Send + 'static>(
@@ -74,6 +79,6 @@ mod desktop {
         receiver
             .await
             .map_err(|_| "blink1_worker")?
-            .map_err(|error| error.code().into())
+            .map_err(|error| format!("{}: {error}", error.code()))
     }
 }

@@ -11,6 +11,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY anser-plugins ./anser-plugins
+COPY vendor/blink1rs ./vendor/blink1rs
 COPY --from=web /src/clients/web/dist ./clients/web/dist
 ENV ANSER_REQUIRE_WEB=1
 RUN cargo build --locked --release -p anser-server
@@ -22,6 +23,7 @@ RUN apt-get update \
     && mkdir /data \
     && chown 10001:10001 /data
 COPY --from=build /src/target/release/anser /usr/local/bin/anser
+COPY vendor/blink1rs/LICENSE /usr/share/doc/anser/LICENSE-blink1rs.txt
 USER 10001:10001
 WORKDIR /data
 ENV ANSER_BIND=0.0.0.0:8080 ANSER_DATABASE=/data/anser.sqlite3

@@ -1,6 +1,6 @@
 import { useLanguage, useT } from "../preferences";
 import { useState } from "react";
-import { EuiButtonEmpty, EuiComboBox, EuiFieldNumber, EuiFieldPassword, EuiFieldText, EuiFormRow, EuiLink, EuiSelect, EuiTextArea } from "@elastic/eui";
+import { EuiButton, EuiButtonEmpty, EuiColorPicker, EuiComboBox, EuiFieldNumber, EuiFieldPassword, EuiFieldText, EuiFormRow, EuiIcon, EuiLink, EuiSelect, EuiTextArea } from "@elastic/eui";
 import type { JsonObject } from "../api";
 import { accountFormFields, configPresets, externalHelpUrl, matchesCondition, pluginProperties, presetValues, sensitiveField, visibleField, type ConfigSchema } from "../form-values";
 import { channelConfigOptionName } from "../locale";
@@ -81,6 +81,13 @@ export function ChannelFields({ channel, value, update, savedCredentials, dynami
         selectedOptions={selected ? [current] : []} onChange={(selection) => change(key, selection[0]?.key ?? "")}
         onCreateOption={(input) => { if (input.trim()) change(key, input.trim()); }}
         placeholder={t("选择或手动输入")} />;
+    } else if (ui?.widget === "color" && field.type === "string" && !secret) {
+      const color = String(entry || field.default || "#000000");
+      const swatches = Array.isArray(field.examples) ? field.examples.filter((item): item is string =>
+        typeof item === "string" && /^#[0-9a-f]{6}$/i.test(item)) : undefined;
+      control = <EuiColorPicker color={color} format="hex" swatches={swatches}
+        button={<EuiButton size="s" color="text" aria-label={label}><EuiIcon type="swatchInput" color={color} /> {color.toUpperCase()}</EuiButton>}
+        onChange={(_, { hex, isValid }) => { if (isValid) change(key, hex.toUpperCase()); }} />;
     } else if (field.enum) {
       const options = field.enum;
       const labelFor = (option: string | number) => ui?.option_labels?.[String(option)]?.[language] || channelConfigOptionName(language, String(option));

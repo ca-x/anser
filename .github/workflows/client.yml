@@ -2,7 +2,7 @@ name: NSH client
 
 on:
   pull_request:
-    paths: ["clients/nsh/**", "crates/anser-blink1/**", "anser-plugins/blink1/schema.json", ".github/workflows/client.yml"]
+    paths: ["clients/nsh/**", "crates/anser-blink1/**", "vendor/blink1rs/**", "anser-plugins/blink1/schema.json", ".github/workflows/client.yml"]
   workflow_call:
   workflow_dispatch:
 
@@ -60,6 +60,8 @@ jobs:
             rustup target add wasm32-unknown-unknown --toolchain 1.100.0
           fi
           echo 'RUSTUP_TOOLCHAIN=1.100.0' >> "$GITHUB_ENV"
+      - name: Test USB light selection and cross-process access
+        run: cargo test --locked -p anser-blink1 -p blink1rs --lib
       - name: Build pinned NSH
         run: |
           set -euo pipefail
@@ -82,7 +84,9 @@ jobs:
           mkdir -p client-dist
           mapfile -t linux < <(find "$RUNNER_TEMP/client-linux" -type f -name '*.tar.gz')
           test "${#linux[@]}" -eq 1
-          cp "${linux[0]}" client-dist/anser-client-linux-x86_64.tar.gz
+          tar -xzf "${linux[0]}" -C "$RUNNER_TEMP/client-linux" --one-top-level=archive
+          cp vendor/blink1rs/LICENSE "$RUNNER_TEMP/client-linux/archive/LICENSE-blink1rs.txt"
+          tar -C "$RUNNER_TEMP/client-linux/archive" -czf client-dist/anser-client-linux-x86_64.tar.gz .
           mapfile -t web < <(find "$RUNNER_TEMP/client-web" -type f -name index.html)
           test "${#web[@]}" -eq 1
           web_dir=$(dirname "${web[0]}")
@@ -106,6 +110,8 @@ jobs:
           codesign --verify --strict "${apps[0]}"
           mkdir -p client-dist
           ditto -c -k --keepParent "${apps[0]}" "client-dist/anser-client-macos-$ARCH.zip"
+          cp vendor/blink1rs/LICENSE "$out/LICENSE-blink1rs.txt"
+          zip -jq "client-dist/anser-client-macos-$ARCH.zip" "$out/LICENSE-blink1rs.txt"
       - name: Package Windows desktop client
         if: runner.os == 'Windows'
         run: |
@@ -117,6 +123,8 @@ jobs:
           7z t "${packages[0]}"
           mkdir -p client-dist
           cp "${packages[0]}" client-dist/anser-client-windows-x86_64.zip
+          cp vendor/blink1rs/LICENSE "$out/LICENSE-blink1rs.txt"
+          (cd "$out" && 7z a "$GITHUB_WORKSPACE/client-dist/anser-client-windows-x86_64.zip" LICENSE-blink1rs.txt)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: anser-native-client-${{ matrix.platform }}-${{ matrix.arch }}

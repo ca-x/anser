@@ -5,6 +5,7 @@ import { builtInChannel } from "../channelNames";
 import type { Channel, JsonObject, PluginChoice, SavedTransformConfig } from "../contracts";
 import { parseObject } from "../forms";
 import { Action, Choice, Field, Hint, Panel, Problem, Toggle } from "./Controls";
+import { ColorPaletteField } from "./ColorPaletteField";
 
 type ConfigSchema = Pick<Channel, "id" | "config_schema">;
 type LocaleText = Partial<Record<"en" | "zh-CN", string>>;
@@ -34,6 +35,7 @@ type Property = {
   format?: string;
   writeOnly?: boolean;
   enum?: unknown[];
+  examples?: unknown[];
   oneOf?: { type?: string }[];
   default?: unknown;
   "x-anser-ui"?: Presentation;
@@ -340,6 +342,7 @@ export function ChannelConfig(props: {
               {(field) => {
                 const property = () => field().schema;
                 const masked = () => secretField(field().name, property());
+                const palette = () => field().type === "string" && !masked() && property()["x-anser-ui"]?.widget === "color";
                 const remote = () => props.choices?.[field().name];
                 const chosen = () => props.draft.values()[field().name] ?? "";
                 const canChoose = () => (remote()?.items?.length ?? 0) > 0;
@@ -364,7 +367,12 @@ export function ChannelConfig(props: {
                   <If when={remote()?.loading}><Hint>{t("channel_config.loading_options")}</Hint></If>
                   <If when={remote()?.failed}><Hint>{t("channel_config.options_failed")}</Hint></If>
                   <If when={remote()?.items?.length === 0}><Hint>{t("channel_config.no_options")}</Hint></If>
-                  <If when={!canChoose() || !selectedChoice()}>
+                  <If when={palette()}>
+                    <ColorPaletteField label={label()} hint={field().hint} examples={property().examples}
+                      value={chosen() || String(property().default ?? "#000000")}
+                      onChange={(color) => write(field().name, color)} />
+                  </If>
+                  <If when={!palette() && (!canChoose() || !selectedChoice())}>
                   <If
                     when={field().type === "boolean"}
                     else={

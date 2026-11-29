@@ -23,7 +23,7 @@ export const copy = {
       ["看清投递结果", "在内置管理台查看每次发送尝试、错误和重试时间。原生客户端也能接收和回复通知。"],
     ],
     channelsTitle: "连接你常用的渠道",
-    channels: ["ntfy", "Bark", "邮件", "懒猫通知", "微信公众号", "企业微信", "飞书", "Telegram", "Server酱", "QQ 机器人", "钉钉", "Gotify", "Slack", "Discord", "IFTTT", "Chanify"],
+    channels: ["ntfy", "Bark", "邮件", "懒猫通知", "微信公众号", "企业微信", "飞书", "Telegram", "Server酱", "QQ 机器人", "钉钉", "Gotify", "Slack", "Discord", "IFTTT", "Chanify", "blink(1)"],
     usageTitle: "从管理台和收件箱开始",
     usageCards: [
       ["兼容推送入口", "在插件设置中开启 ntfy、Bark、Server酱或 Chanify 的接收入口，用雁字密钥按原协议发送。可指定主题，由其策略选择实际投递渠道。", "接入示例", "README.md"],
@@ -77,7 +77,7 @@ export const copy = {
       ["Follow every delivery", "Inspect attempts, errors, and retry times in the embedded console. Receive and reply to notifications in the native client."],
     ],
     channelsTitle: "Connect your preferred channels",
-    channels: ["ntfy", "Bark", "Email", "LazyCat", "WeChat Official Account", "WeCom", "Feishu", "Telegram", "ServerChan", "QQ Bot", "DingTalk", "Gotify", "Slack", "Discord", "IFTTT", "Chanify"],
+    channels: ["ntfy", "Bark", "Email", "LazyCat", "WeChat Official Account", "WeCom", "Feishu", "Telegram", "ServerChan", "QQ Bot", "DingTalk", "Gotify", "Slack", "Discord", "IFTTT", "Chanify", "blink(1)"],
     usageTitle: "Start in the console and inbox",
     usageCards: [
       ["Pair a client", "Give the device a name and generate a code in the console. After the device scans it and signs in, you can see its user, edit its name or revoke access on the same page."],

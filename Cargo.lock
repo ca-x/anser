@@ -829,8 +829,6 @@ dependencies = [
 [[package]]
 name = "blink1rs"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6ba584c5565087a6692bbfa14f82d0606e2f60daf4e346b5b382e41862cfb60"
 dependencies = [
  "hidapi",
  "thiserror",
