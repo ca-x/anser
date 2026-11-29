@@ -23,6 +23,8 @@ enum Resource {
         #[arg(long, requires = "channel")]
         action: Option<ChannelAction>,
     },
+    /// List USB blink(1) lights on the server (requires a global administrator).
+    Blink1Devices,
     /// List devices for the signed-in LazyCat platform user through its authenticated ingress.
     LazycatDevices,
     /// Manage channel accounts. In update JSON, select a saved proxy with proxy_id.
@@ -156,6 +158,9 @@ pub async fn run(remote: Remote) -> anyhow::Result<()> {
             }
             None => command(Method::GET, "channels", channel),
         },
+        Resource::Blink1Devices => {
+            command(Method::GET, "channels", ["blink1".into(), "devices".into()])
+        }
         Resource::LazycatDevices => command(
             Method::GET,
             "channels",

@@ -11,6 +11,7 @@ name = "anser"
 path = "src/main.rs"
 
 [features]
+blink1 = ["anser-host/blink1"]
 certificate-expiration = ["anser-host/certificate-expiration"]
 openai-tts = ["anser-host/openai-tts"]
 weather-wttr = ["anser-host/weather-wttr"]
@@ -30,7 +31,7 @@ ntfy = ["anser-host/ntfy"]
 feishu = ["anser-host/feishu"]
 email = ["anser-host/email"]
 bark = ["anser-host/bark"]
-default = ["bark", "certificate-expiration", "openai-tts", "chanify", "dingtalk", "discord", "email", "feishu", "gotify", "ifttt", "lazycat", "ntfy", "qqbot", "serverchan", "slack", "telegram", "weather-open-meteo", "weather-wttr", "wechat-mp", "wecom"]
+default = ["bark", "blink1", "certificate-expiration", "openai-tts", "chanify", "dingtalk", "discord", "email", "feishu", "gotify", "ifttt", "lazycat", "ntfy", "qqbot", "serverchan", "slack", "telegram", "weather-open-meteo", "weather-wttr", "wechat-mp", "wecom"]
 lazycat = ["anser-host/lazycat"]
 
 [dependencies]

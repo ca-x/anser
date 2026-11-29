@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
@@ -114,7 +115,7 @@ test("ServerChan links come from plugin metadata and extra delivery options are 
   assert.equal(await dialog.getByLabel("version", { exact: true }).count(), 0);
 });
 
-async function accountForm(t, { id, config_schema, existingConfig }) {
+async function accountForm(t, { id, config_schema, existingConfig, serials }) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined });
   t.after(() => browser.close());
   const page = await browser.newPage({ locale: "zh-CN" });
@@ -131,6 +132,7 @@ async function accountForm(t, { id, config_schema, existingConfig }) {
     const prefix = "/assets/anser/";
     if (path.startsWith(prefix)) return route.fulfill({ path: fileURLToPath(new URL(path.slice(prefix.length), dist)) });
     if (path === "/v1/auth/me") return route.fulfill({ json: { id: "1", username: "editor", admin: true, enabled: true } });
+    if (path === "/v1/channels/blink1/devices") return route.fulfill({ json: serials });
     if (path === `/v1/channels/${id}`) return route.fulfill({ json: channel });
     if (path === "/v1/accounts/1/config") return route.fulfill({
       json: { config: existingConfig, saved_credentials: ["password"], revision: "fixture-revision" },
@@ -150,3 +152,19 @@ async function accountForm(t, { id, config_schema, existingConfig }) {
   await page.getByRole("button", { name: existingConfig ? "编辑账号" : "新增账号", exact: true }).first().click();
   return { page, payload: () => payload };
 }
+
+test("a server light account saves the chosen USB serial and only active effect settings", async (t) => {
+  const schema = JSON.parse(await readFile(new URL("../../../anser-plugins/blink1/schema.json", import.meta.url), "utf8"));
+  const { page, payload } = await accountForm(t, { id: "blink1", config_schema: schema, serials: ["2A123456"] });
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("账号名称", { exact: true }).fill("Server light");
+  await dialog.getByPlaceholder("选择或手动输入").click();
+  await page.getByText("2A123456", { exact: true }).last().click();
+  await dialog.getByLabel("循环次数", { exact: true }).fill("3");
+  await dialog.getByRole("combobox", { name: "灯效", exact: true }).selectOption("solid");
+  assert.equal(await dialog.getByLabel("循环次数", { exact: true }).count(), 0);
+  await dialog.getByLabel("RGB 颜色", { exact: true }).fill("#225566");
+  await dialog.getByRole("button", { name: "保存账号" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(payload().config, { serial: "2A123456", effect: "solid", color: "#225566" });
+});

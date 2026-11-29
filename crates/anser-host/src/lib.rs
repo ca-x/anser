@@ -145,6 +145,14 @@ impl ChannelHost {
         Ok(self.channel(channel)?.description.config_schema.clone())
     }
 
+    /// Lists the serials of server-attached blink(1) lights while the channel is mounted.
+    pub async fn blink1_devices(&self) -> Result<Vec<String>, HostError> {
+        let _admission = self.channel("blink1")?.lifecycle.admit()?;
+        call_service(&self.root, "anser.channel.blink1", "devices", ())
+            .await
+            .map_err(channel_error)
+    }
+
     pub async fn lazycat_devices(
         &self,
         user_id: &str,

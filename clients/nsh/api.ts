@@ -395,6 +395,10 @@ export class AnserApi {
     );
   }
 
+  blink1Devices(signal?: AbortSignal) {
+    return this.request<string[]>("/channels/blink1/devices", "GET", undefined, signal);
+  }
+
   lazycatDevices(signal?: AbortSignal, accountId?: string) {
     return this.request<LazycatDevices>(
       accountId ? `/channels/lazycat/devices?account_id=${encodeURIComponent(accountId)}` : "/channels/lazycat/devices",

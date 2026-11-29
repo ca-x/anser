@@ -1,0 +1,64 @@
+import { Blink1Light } from "anser-native";
+import { cleanup, platform, signal } from "nsh";
+import { t } from "nsh/i18n";
+import type { JsonObject } from "./contracts";
+import type { Preferences } from "./preferences";
+
+function lightError(error: unknown) {
+  const message = String(error);
+  for (const code of ["blink1_device_unavailable", "blink1_device_busy", "blink1_device_disconnected", "blink1_worker"]) {
+    if (message.includes(code)) return t(`blink1.${code}`);
+  }
+  return t("blink1.invalid_config");
+}
+
+export function blink1Notifications(preferences: Preferences) {
+  const supported = ["linux", "macos", "windows"].includes(platform.os) && Blink1Light.supported();
+  const busy = signal(false);
+  const problem = signal("");
+  const settings = () => preferences.settings().blink1;
+  let pending = false;
+  let live = true;
+  cleanup(() => { live = false; pending = false; });
+
+  async function play(config: JsonObject): Promise<boolean> {
+    if (!live || !supported || busy()) return false;
+    busy.set(true);
+    problem.set("");
+    try {
+      await Blink1Light.play(JSON.stringify(config));
+      return true;
+    } catch (error) {
+      if (live) problem.set(lightError(error));
+      return false;
+    } finally {
+      if (live) {
+        busy.set(false);
+        if (pending) {
+          pending = false;
+          received();
+        }
+      }
+    }
+  }
+
+  function received() {
+    const saved = settings();
+    if (!live || !supported || !preferences.ready() || !saved?.enabled) return;
+    if (busy()) pending = true;
+    else void play(saved.config);
+  }
+
+  return {
+    supported, settings, busy, problem, received, play,
+    save(enabled: boolean, config: JsonObject) {
+      Blink1Light.validate(JSON.stringify(config));
+      preferences.changeBlink1(enabled, config);
+      if (!enabled) pending = false;
+      problem.set("");
+    },
+    persisted: preferences.saved,
+  };
+}
+
+export type Blink1Notifications = ReturnType<typeof blink1Notifications>;

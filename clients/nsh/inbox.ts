@@ -1,5 +1,6 @@
 import { t } from "nsh/i18n";
 import { announce, cleanup, effect, lifecycle, Notifications, platform, signal, wakeCount } from "nsh";
+import { blink1Notifications } from "./blink1";
 import type { Preferences } from "./preferences";
 import { ApiError, messageFor, type AnserApi } from "./api";
 import type { InboxItem } from "./contracts";
@@ -28,6 +29,7 @@ export function systemNotifications(
   onPress: (noticeId: string) => void,
   unread: () => number,
 ) {
+  const light = blink1Notifications(preferences);
   const native = signal(false);
   const enabled = () => preferences.settings().systemNotifications === true;
   const nativeMessage = signal("");
@@ -102,6 +104,7 @@ export function systemNotifications(
   }
 
   return {
+    light,
     enabled,
     native,
     nativeMessage,
@@ -120,6 +123,7 @@ export function systemNotifications(
       if (groups.delete(sessionId)) close(inboxNoticeId(sessionId));
     },
     received(sessionId: number, items: InboxItem[], queuedAudioIds: ReadonlySet<number>) {
+      if (items.length) light.received();
       if (!enabled() || !native() || !items.length) return;
       // A silent Android channel also suppresses the banner.
       const silent = platform.os !== "android" && items.every((item) => queuedAudioIds.has(item.id));

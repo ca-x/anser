@@ -6,7 +6,8 @@ export function split(value: string) {
 
 export type ConfigSchema = Pick<Channel, "id" | "config_schema">;
 
-type Condition = { field: string; equals: string | number | boolean };
+type ConditionValue = string | number | boolean;
+type Condition = { field: string } & ({ equals: ConditionValue } | { one_of: ConditionValue[] });
 
 type LocalizedText = Partial<Record<"zh-CN" | "en", string>>;
 
@@ -65,8 +66,10 @@ export function pluginProperties(plugin: ConfigSchema): Record<string, ConfigPro
 }
 
 export function matchesCondition(condition: Condition | undefined, value: JsonObject, fields: Record<string, ConfigProperty>) {
-  return !!condition && Object.hasOwn(fields, condition.field) &&
-    (value[condition.field] ?? fields[condition.field]?.default) === condition.equals;
+  if (!condition || !Object.hasOwn(fields, condition.field)) return false;
+  const current = value[condition.field] ?? fields[condition.field]?.default;
+  return "equals" in condition ? current === condition.equals
+    : Array.isArray(condition.one_of) && condition.one_of.some((option) => option === current);
 }
 
 export function visibleField(field: ConfigProperty, value: JsonObject, fields: Record<string, ConfigProperty>) {

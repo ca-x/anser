@@ -560,6 +560,58 @@ async fn topic_plugin_catalog_persists_approved_listings_and_respects_membership
     assert_eq!(recreated["items"], json!([]));
 }
 
+#[cfg(feature = "blink1")]
+#[tokio::test]
+async fn blink1_discovery_requires_admin_and_a_mounted_channel() {
+    const PATH: &str = "/v1/channels/blink1/devices";
+    let temp = tempfile::tempdir().unwrap();
+    let server = Server::start(&temp.path().join("blink1.sqlite3"));
+    let response = server
+        .request(Method::GET, PATH, None)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    server
+        .json::<Value>(
+            Method::POST,
+            "/v1/users",
+            Some(BOOTSTRAP_KEY),
+            json!({"username":"reader","password":ACCOUNT_PASSWORD}),
+            StatusCode::CREATED,
+        )
+        .await;
+    let reader = server.login("reader", ACCOUNT_PASSWORD).await;
+    let response = server
+        .request(Method::GET, PATH, Some(&reader))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let devices: Vec<String> = server.get(PATH, Some(BOOTSTRAP_KEY)).await;
+    assert!(devices.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(
+        devices
+            .iter()
+            .all(|serial| serial.len() == 8 && serial.bytes().all(|b| b.is_ascii_hexdigit()))
+    );
+    server
+        .json::<Value>(
+            Method::PUT,
+            "/v1/channels/blink1/runtime",
+            Some(BOOTSTRAP_KEY),
+            json!({"enabled":false}),
+            StatusCode::OK,
+        )
+        .await;
+    let response = server
+        .request(Method::GET, PATH, Some(BOOTSTRAP_KEY))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
 #[tokio::test]
 async fn lazycat_discovery_requires_a_global_admin_and_an_authenticated_ingress() {
     const DEVICES: &str = "/v1/channels/lazycat/devices";

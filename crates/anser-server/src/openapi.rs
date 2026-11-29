@@ -159,6 +159,12 @@ pub async fn document(
             &["GET / List plugin schemas and capabilities"],
         ),
         (
+            "/v1/channels/blink1/devices",
+            &[
+                "GET / List serial numbers of server-attached blink(1) lights (global administrator only)",
+            ],
+        ),
+        (
             "/v1/channels/lazycat/devices",
             &[
                 "GET / List the signed-in LazyCat platform user's devices (global administrator and authenticated LazyCat ingress required)",
@@ -631,6 +637,10 @@ fn success_schema(path: &str, method: &str) -> Option<(&'static str, Value)> {
             ("200", reference("PluginConfigOptions"))
         }
         ("GET", "/v1/channels") => ("200", page("Channel")),
+        ("GET", "/v1/channels/blink1/devices") => (
+            "200",
+            json!({"type":"array","items":{"type":"string","pattern":"^[0-9A-F]{8}$"}}),
+        ),
         ("GET", "/v1/channels/lazycat/devices") => ("200", reference("LazycatDevices")),
         ("GET", "/v1/channels/{id}") => ("200", reference("Channel")),
         ("PUT", "/v1/channels/{id}/runtime") => ("200", reference("ChannelRuntime")),

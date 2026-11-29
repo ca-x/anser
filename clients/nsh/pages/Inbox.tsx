@@ -42,9 +42,10 @@ export function Inbox(props: {
   const notificationLabel = () => {
     const serviceUnavailable = notifications.enabled() &&
       !notifications.native() && !notifications.checkingPermission();
-    if (notifications.nativeMessage() || serviceUnavailable)
+    const lightEnabled = notifications.light.supported && notifications.light.settings()?.enabled;
+    if (notifications.nativeMessage() || serviceUnavailable || (lightEnabled && notifications.light.problem()))
       return t("inbox.notification_settings_attention");
-    return t(notifications.enabled() ? "inbox.notification_settings" : "inbox.notification_settings_off");
+    return t(notifications.enabled() || lightEnabled ? "inbox.notification_settings" : "inbox.notification_settings_off");
   };
   return (
     <WorkspacePage title={t("common.inbox")}>

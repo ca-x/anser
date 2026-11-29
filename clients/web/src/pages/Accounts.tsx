@@ -120,6 +120,12 @@ export function AccountEditor({ api, account, channels, close, onDone }: {
   const lazycat = usesDevicePicker(channel);
   const discover = lazycat && channelAvailable(channel);
   const devices = useDeviceDirectory(api, discover, account?.id);
+  const blink1 = channelId === "blink1" && channelAvailable(channel);
+  const usb = useResource<string[]>(api, blink1 ? "/channels/blink1/devices" : undefined);
+  const usbChoices = blink1 ? { serial: {
+    items: usb.data?.map((serial) => ({ value: serial, label: serial })), loading: usb.fetching ?? usb.loading,
+    failed: !!usb.error, refresh: usb.reload,
+  } } : undefined;
   const deviceRequired = lazycat && (!account || !!device);
   const deviceReady = !deviceRequired || devices.accepts(device);
 
@@ -173,7 +179,7 @@ export function AccountEditor({ api, account, channels, close, onDone }: {
         {savedConfig.loading && <Progress />}
         <Failure message={savedConfig.error} retry={savedConfig.reload} />
         {savedConfig.data && channel && <ChannelFields channel={channel} value={configDraft ?? savedConfig.data.config} update={setConfigDraft}
-          savedCredentials={savedConfig.data.saved_credentials} />}
+          savedCredentials={savedConfig.data.saved_credentials} dynamicChoices={usbChoices} />}
       </>}
       <EuiAccordion id={advancedId} buttonContent={t("标签与路由")}>
         <div className="stack inset">
@@ -190,7 +196,7 @@ export function AccountEditor({ api, account, channels, close, onDone }: {
       {!lazycat && !editConfig && <EuiHorizontalRule margin="xs" />}
       {!lazycat && !editConfig && account && <EuiSwitch label={t("替换渠道配置")} disabled={!channelAvailable(channel)} checked={replace} onChange={(event) => setReplace(event.target.checked)} />}
       {!lazycat && !editConfig && account && replace && <EuiText size="s" color="subdued"><p>{t("请填写整套新配置。原有凭据只在服务器端使用。")}</p></EuiText>}
-      {!lazycat && !editConfig && (!account || replace) && channel && <ChannelFields value={config} channel={channel} update={setConfig} />}
+      {!lazycat && !editConfig && (!account || replace) && channel && <ChannelFields value={config} channel={channel} update={setConfig} dynamicChoices={usbChoices} />}
     </form>
   </Drawer>;
 }

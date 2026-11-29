@@ -161,7 +161,7 @@ Open Anser through your signed-in LazyCat app and create a LazyCat channel accou
 - `GET /v1/messages/{id}` shows deliveries and their attempts. The console supports broadcast, priority failover, weighted selection, weighted failover, rate limits, and retry backoff.
 - Official SDKs support sending notifications, publishing templates, checking delivery status, and managing subscriptions. See [Rust on crates.io](https://crates.io/crates/anser-sdk), [Go](https://github.com/lib-x/anser-sdk-go), [TypeScript](https://github.com/lib-x/anser-sdk-ts), and the [SDK guide](https://ca-x.github.io/anser/?lang=en#sdk).
 - Use `anser api --help` to find management commands and examples.
-- Available channels include ntfy, ServerChan, Bark, SMTP email, LazyCat, WeChat Official Account, WeCom, Lark, Telegram, Gotify, QQ Bot, DingTalk, Slack, Discord, IFTTT, and Chanify. PushPlus and gorush served as design references. [Channel setup](anser-plugins) · [LazyCat setup](docs/lazycat.md)
+- Available channels include ntfy, ServerChan, Bark, SMTP email, LazyCat, WeChat Official Account, WeCom, Lark, Telegram, Gotify, QQ Bot, DingTalk, Slack, Discord, IFTTT, Chanify, and blink(1) USB lights. PushPlus and gorush served as design references. [blink(1) USB light setup](anser-plugins/blink1/README.md) · [Channel setup](anser-plugins) · [LazyCat setup](docs/lazycat.md)
 
 ### Publish using a channel protocol
 

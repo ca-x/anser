@@ -54,8 +54,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "anser-blink1"
+version = "0.9.0"
+dependencies = [
+ "blink1rs",
+ "libc",
+ "serde_json",
+ "thiserror",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "anser-channel-http"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "anser-core",
  "anser-plugin-api",
@@ -71,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "anser-core"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "jiff",
  "serde",
@@ -81,11 +92,12 @@ dependencies = [
 
 [[package]]
 name = "anser-host"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "anser-core",
  "anser-plugin-api",
  "anser-plugin-bark",
+ "anser-plugin-blink1",
  "anser-plugin-certificate-expiration",
  "anser-plugin-chanify",
  "anser-plugin-dingtalk",
@@ -124,7 +136,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-api"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "anser-core",
  "serde",
@@ -144,6 +156,17 @@ dependencies = [
  "cbc",
  "getrandom 0.4.3",
  "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "anser-plugin-blink1"
+version = "0.1.0"
+dependencies = [
+ "anser-blink1",
+ "anser-core",
+ "anser-plugin-api",
  "serde_json",
  "tokio",
 ]
@@ -415,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "anser-queue"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -435,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "anser-sdk"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -450,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "anser-server"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -489,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "anser-store"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "anser-core",
  "anser-mcd",
@@ -801,6 +824,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "46502ad458c9a52b69d4d4d32775c788b7a1b85e8bc9d482d92250fc0e3f8efe"
 dependencies = [
  "digest 0.10.7",
+]
+
+[[package]]
+name = "blink1rs"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e6ba584c5565087a6692bbfa14f82d0606e2f60daf4e346b5b382e41862cfb60"
+dependencies = [
+ "hidapi",
+ "thiserror",
 ]
 
 [[package]]
@@ -1793,6 +1826,19 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "hidapi"
+version = "2.6.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "818c0e1d27887aaf76fe737042e27a66b796a7b099e6d2e1a72d106c2dff3fa6"
+dependencies = [
+ "cc",
+ "cfg-if",
+ "libc",
+ "pkg-config",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "hkdf"

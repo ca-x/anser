@@ -1,6 +1,6 @@
 import { useLanguage, useT } from "../preferences";
 import { useState } from "react";
-import { EuiComboBox, EuiFieldNumber, EuiFieldPassword, EuiFieldText, EuiFormRow, EuiLink, EuiSelect, EuiTextArea } from "@elastic/eui";
+import { EuiButtonEmpty, EuiComboBox, EuiFieldNumber, EuiFieldPassword, EuiFieldText, EuiFormRow, EuiLink, EuiSelect, EuiTextArea } from "@elastic/eui";
 import type { JsonObject } from "../api";
 import { accountFormFields, configPresets, externalHelpUrl, matchesCondition, pluginProperties, presetValues, sensitiveField, visibleField, type ConfigSchema } from "../form-values";
 import { channelConfigOptionName } from "../locale";
@@ -19,7 +19,7 @@ const fieldNames: Record<string, string> = {
   recipient_kind: "接收目标类型", recipient_id: "接收目标 ID", sandbox: "沙箱模式",
 };
 
-export type DynamicChoices = { items?: { value: string; label: string }[]; loading?: boolean; failed?: boolean };
+export type DynamicChoices = { items?: { value: string; label: string }[]; loading?: boolean; failed?: boolean; refresh?: () => void };
 
 export function ChannelFields({ channel, value, update, savedCredentials, dynamicChoices }: {
   channel: ConfigSchema; value: JsonObject; update: (value: JsonObject) => void; savedCredentials?: string[];
@@ -117,9 +117,11 @@ export function ChannelFields({ channel, value, update, savedCredentials, dynami
     }) : [];
     const optionHint = choices?.failed ? t("未能获取选项，可以手动输入。")
       : choices?.items?.length === 0 ? t("服务未提供可选项，可以手动输入。") : undefined;
-    return <EuiFormRow key={key} label={label} helpText={(help || saved || optionHint || links.length > 0) ? <span className="field-help">
+    return <EuiFormRow key={key} label={label} helpText={(help || saved || optionHint || choices?.refresh || links.length > 0) ? <span className="field-help">
       {help && <span>{help}</span>}
       {optionHint && <span>{optionHint}</span>}
+      {choices?.refresh && <EuiButtonEmpty size="xs" flush="left" iconType="refresh" isLoading={choices.loading}
+        onClick={choices.refresh}>{t("刷新服务器 USB 设备")}</EuiButtonEmpty>}
       {saved && <span>{t("留空保留已保存的凭据。更改关联设置时，请重新填写。")}</span>}
       {links.length > 0 && <span className="field-help-links">{links}</span>}
     </span> : undefined} fullWidth>{control}</EuiFormRow>;

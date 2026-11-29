@@ -1,4 +1,5 @@
 #[cfg(any(
+    feature = "blink1",
     feature = "chanify",
     feature = "dingtalk",
     feature = "discord",
@@ -16,7 +17,7 @@
     feature = "wecom"
 ))]
 macro_rules! channel {
-    ($module:ident, $feature:literal, $name:literal, $plugin:ty) => {
+    ($module:ident, $feature:literal, $name:literal, $plugin:ty $(, $devices:ident)?) => {
         #[cfg(feature = $feature)]
         mod $module {
             use anser_core::{ChannelAccount, Message};
@@ -39,6 +40,12 @@ macro_rules! channel {
 
             #[rutis::service(name = $name)]
             impl Service {
+                $(
+                    pub async fn $devices(&self) -> Result<Vec<String>, SendError> {
+                        self.0.$devices().await
+                    }
+                )?
+
                 pub fn id(&self) -> String {
                     self.0.id().into()
                 }
@@ -99,6 +106,14 @@ macro_rules! channel {
 
 #[cfg(feature = "bark")]
 channel!(bark, "bark", "anser.channel.bark", anser_plugin_bark::Bark);
+#[cfg(feature = "blink1")]
+channel!(
+    blink1,
+    "blink1",
+    "anser.channel.blink1",
+    anser_plugin_blink1::Blink1Control,
+    devices
+);
 #[cfg(feature = "email")]
 channel!(
     email,
@@ -197,6 +212,8 @@ channel!(
 pub(super) const CHANNELS: &[(&str, super::lifecycle::Factory)] = &[
     #[cfg(feature = "bark")]
     ("bark", |root| root.plugin(bark::Plugin)),
+    #[cfg(feature = "blink1")]
+    ("blink1", |root| root.plugin(blink1::Plugin)),
     #[cfg(feature = "chanify")]
     ("chanify", |root| root.plugin(chanify::Plugin)),
     #[cfg(feature = "dingtalk")]

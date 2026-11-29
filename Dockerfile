@@ -6,6 +6,7 @@ COPY clients/web ./
 RUN npm run build
 
 FROM rust:1.94.0-bookworm AS build
+RUN apt-get update && apt-get install -y --no-install-recommends libudev-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
@@ -16,7 +17,7 @@ RUN cargo build --locked --release -p anser-server
 
 FROM debian:bookworm-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates libudev1 \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir /data \
     && chown 10001:10001 /data

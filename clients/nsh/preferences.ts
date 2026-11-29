@@ -8,6 +8,7 @@ import {
   Storage,
 } from "nsh";
 import { setLocale } from "nsh/i18n";
+import type { JsonObject } from "./contracts";
 import { SystemTheme } from "anser-native";
 
 const storageKey = "anser.preferences";
@@ -21,6 +22,7 @@ type Settings = {
   closeBehavior?: "tray";
   systemNotifications?: boolean;
   speechAutoplay?: false;
+  blink1?: { enabled: boolean; config: JsonObject };
 };
 
 function resolveAppearance(value: unknown, omarchyAvailable: boolean): Appearance {
@@ -34,13 +36,16 @@ function parseSettings(raw: string | null, omarchyAvailable: boolean): Settings 
   try {
     const value: unknown = JSON.parse(raw);
     if (typeof value !== "object" || value === null) return undefined;
-    const { language, appearance, sidebarCollapsed, closeBehavior, systemNotifications, speechAutoplay } = value as Partial<Settings>;
+    const { language, appearance, sidebarCollapsed, closeBehavior, systemNotifications, speechAutoplay, blink1 } = value as Partial<Settings>;
     return {
       language: language === "en" || language === "zh-CN" ? language : "system",
       appearance: resolveAppearance(appearance, omarchyAvailable),
       ...(sidebarCollapsed === true ? { sidebarCollapsed: true } : {}),
       ...(closeBehavior === "tray" ? { closeBehavior } : {}),
       ...(systemNotifications === true ? { systemNotifications } : {}),
+      ...(blink1 && typeof blink1.enabled === "boolean" && blink1.config &&
+        typeof blink1.config === "object" && !Array.isArray(blink1.config)
+        ? { blink1: { enabled: blink1.enabled, config: blink1.config } } : {}),
       ...(speechAutoplay === false ? { speechAutoplay } : {}),
     };
   } catch {
@@ -133,6 +138,9 @@ export function createPreferences() {
     },
     changeSystemNotifications(enabled: boolean) {
       update({ ...settings(), systemNotifications: enabled || undefined });
+    },
+    changeBlink1(enabled: boolean, config: JsonObject) {
+      update({ ...settings(), blink1: { enabled, config } });
     },
     changeSpeechAutoplay(enabled: boolean) {
       update({ ...settings(), speechAutoplay: enabled ? undefined : false });

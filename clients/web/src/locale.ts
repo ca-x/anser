@@ -14,6 +14,7 @@ const english: Record<string, string> = {
   "已默认选中失败的投递。勾选已送达的目标会再次通知对方。": "Failed deliveries are selected. Select a delivered target to notify it again.",
   "下列目标已收到通知。确认后将再次发送。": "These targets already received the notification. Confirm to send it again.",
   "确认后将重新发送到下列目标。": "Confirm to resend the notification to these targets.",
+  "刷新服务器 USB 设备": "Refresh server USB devices",
   "使用说明": "Usage",
   "入口": "Inbound",
   "出口": "Outbound",

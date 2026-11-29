@@ -8,7 +8,8 @@ import { Action, Choice, Field, Hint, Panel, Problem, Toggle } from "./Controls"
 
 type ConfigSchema = Pick<Channel, "id" | "config_schema">;
 type LocaleText = Partial<Record<"en" | "zh-CN", string>>;
-type Condition = { field: string; equals: string | number | boolean };
+type ConditionValue = string | number | boolean;
+type Condition = { field: string } & ({ equals: ConditionValue } | { one_of: ConditionValue[] });
 type ConfigPreset = { id: string; label: LocaleText; description?: LocaleText; values: JsonObject };
 type Presentation = {
   help?: LocaleText;
@@ -138,9 +139,10 @@ function fields(channel: ConfigSchema | undefined, values?: Record<string, strin
   function matches(condition: Condition | undefined): boolean {
     if (!condition || !Object.hasOwn(fields, condition.field)) return false;
     const value = values?.[condition.field];
-    return value === undefined || value === ""
-      ? fields[condition.field]?.default === condition.equals
-      : value === String(condition.equals);
+    const matchesValue = (option: ConditionValue) => value === undefined || value === ""
+      ? fields[condition.field]?.default === option : value === String(option);
+    return "equals" in condition ? matchesValue(condition.equals)
+      : Array.isArray(condition.one_of) && condition.one_of.some(matchesValue);
   }
   return entries
     .filter(([name, field]) => name !== "proxy" && field && typeof field === "object" && !Array.isArray(field))

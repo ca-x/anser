@@ -1,4 +1,5 @@
 mod audio;
+mod blink1;
 mod tray;
 
 use nsh_core::prelude::*;
@@ -6,6 +7,7 @@ use nsh_core::prelude::*;
 #[native_module("anser-native")]
 fn native(registry: &mut Registry) {
     registry.module::<SystemTheme>();
+    registry.module::<blink1::Blink1Light>();
     registry.class::<audio::LinuxAudio>();
     registry.module::<tray::DesktopTray>();
 }

@@ -1,0 +1,8 @@
+{
+  "effect": "breathe",
+  "color": "#3399FF",
+  "brightness": 60,
+  "step_ms": 400,
+  "repeats": 2,
+  "led": "all"
+}

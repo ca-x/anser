@@ -3,6 +3,7 @@ import { platform, View } from "nsh";
 import { t } from "nsh/i18n";
 import type { SystemNotifications } from "../inbox";
 import type { Preferences } from "../preferences";
+import { LocalBlink1 } from "./LocalBlink1";
 import { Action, Choice, Hint, Panel, Problem, Toggle } from "./Controls";
 import type { SpeechPlayback } from "./Speech";
 
@@ -57,6 +58,7 @@ export function NotificationControls(props: {
 }) {
   const system = props.notifications;
   return (
+    <>
     <Panel>
       <View class="gap-1">
         <Toggle
@@ -85,5 +87,7 @@ export function NotificationControls(props: {
       </If>
       <Problem message={system.nativeMessage()} />
     </Panel>
+    <If when={system.light.supported}><LocalBlink1 light={system.light} /></If>
+    </>
   );
 }

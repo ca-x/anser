@@ -33,6 +33,7 @@ import {
 import { RecordRow, WorkspacePage } from "../components/Workspace";
 import { operation, paged } from "../state";
 import { LazycatDevicePicker, serializeDeviceTarget } from "../components/LazycatDevicePicker";
+import { Blink1Fields } from "../components/Blink1Fields";
 import { ProxyPicker } from "./Proxies";
 
 export function Accounts(props: {
@@ -462,7 +463,10 @@ export function AccountEditor(props: {
             </If>
           </If>
           <If when={replaceConfig() || savedConfig()}>
-            <ChannelConfig draft={config} guided={editConfig()} />
+            <If when={channelId() === "blink1"} else={<ChannelConfig draft={config} guided={editConfig()} />}>
+              <Blink1Fields draft={config} scan={() => props.api.blink1Devices()}
+                refreshLabel={t("blink1.refresh_server")} />
+            </If>
           </If>
         </Section>
       </If>

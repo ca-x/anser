@@ -20,7 +20,7 @@ Linux 检测到有效的 Omarchy 配色时，外观菜单会额外显示「Omarc
 
 ## 开发与打包
 
-客户端使用支持 `nshm` 的 [NSH 源码快照](https://github.com/longbridge/nsh/commit/21080f1cccc081d28c509817d6f95c5e06419251) 和 `nsh-omarchy 0.1.1`。CI 从固定提交构建 CLI 和客户端宿主。Linux 开发需要 GTK、WebKitGTK 6.0、GStreamer 和 GStreamer Base 和 ALSA 的开发包。打包 Web 还需要 Clang、LLVM 和 Rust 的 `wasm32-unknown-unknown` 目标。
+客户端使用支持 `nshm` 的 [NSH 源码快照](https://github.com/longbridge/nsh/commit/21080f1cccc081d28c509817d6f95c5e06419251) 和 `nsh-omarchy 0.1.1`。CI 从固定提交构建 CLI 和客户端宿主。Linux 开发需要 GTK、WebKitGTK 6.0、GStreamer、GStreamer Base、ALSA 和 libudev 的开发包。打包 Web 还需要 Clang、LLVM 和 Rust 的 `wasm32-unknown-unknown` 目标。
 
 从 Anser 仓库根目录执行以下命令。保留 NSH 源码和 `target` 目录，CLI 会从同一份源码构建宿主。
 
@@ -60,3 +60,5 @@ Linux 运行需要 GTK 4.14+、WebKitGTK 6.0、GStreamer 和 ALSA 动态库。�
 客户端通过长轮询接收新消息，需要应用运行且系统允许请求继续执行。应用挂起或关闭时，新消息保留在服务端收件箱，重新打开可查看。通知正文始终在应用内查看。语音用原生播放器播放。Linux 的 GTK 媒体后端无法播放 MP3 时，客户端使用自带的 MP3 解码和 ALSA 音频输出。
 
 NSH headless 测试使用本地请求 mock 覆盖远程 HTTP 凭据限制、登录、发送、投递尝试详情、配对、Topic 密码和收件箱。设备侧通知授权和相机的链接交接取决于系统平台。
+
+Linux、macOS 和 Windows 桌面端支持在「收件箱 → 通知设置」选择本机 blink(1) USB 灯，配置并测试灯效。保存后，新收件箱通知会触发该灯。服务器上的灯在「渠道账号」中单独设置。[blink(1) 配置与 Linux USB 权限](../../anser-plugins/blink1/README.md)

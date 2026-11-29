@@ -147,6 +147,7 @@ pub fn router() -> Router<Arc<App>> {
             post(crate::transform_settings::options),
         )
         .route("/v1/channels", get(channels))
+        .route("/v1/channels/blink1/devices", get(blink1_devices))
         .route("/v1/channels/lazycat/devices", get(crate::lazycat::devices))
         .route("/v1/channels/{id}", get(channel))
         .route(
@@ -263,6 +264,18 @@ async fn channels(
         items,
         next_cursor: None,
     }))
+}
+
+async fn blink1_devices(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+) -> ApiResult<impl IntoResponse> {
+    identity.admin_global()?;
+    let devices = app.host.blink1_devices().await.map_err(ApiError::channel)?;
+    Ok((
+        [(header::CACHE_CONTROL, "private, no-store")],
+        Json(devices),
+    ))
 }
 
 async fn channel(

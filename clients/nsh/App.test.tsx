@@ -47,7 +47,7 @@ function baseNetwork(): Exclude<
       );
       return { body: page([channel]) };
     },
-    [`${endpoints}/info`]: { body: { version: "0.8.2", features: { speech_publish: true } } },
+    [`${endpoints}/info`]: { body: { version: "0.9.0", features: { speech_publish: true } } },
     [`${endpoints}/accounts`]: { body: page() },
     [`${endpoints}/auth/profile`]: { body: { nickname: null, avatar: null } },
     [`${endpoints}/topics`]: { body: page([topic]) },
@@ -2127,4 +2127,21 @@ test("hands only newly received, same-server voice notifications to playback", a
   expect(app.audio().filter((call) => call.command === "open").map((call) => call.src)).toEqual([path]);
   await app.press("role:button[停止播放]");
   expect(app.audio().some((call) => call.command === "close" && call.src === path)).toBe(true);
+});
+
+test("desktop inbox light settings are local and independent of system notifications", async () => {
+  const app = await open("./App.tsx", {
+    platform: "linux", locale: "zh-CN", width: 1000, height: 1100,
+    storage: chinesePreferences, network: baseNetwork(),
+  });
+  await login(app);
+  await app.press("role:button[收件箱]");
+  await app.press("通知已关闭");
+  await app.waitFor("本机 blink(1) 指示灯");
+  await app.press("role:switch[收到新收件箱通知时启用灯效]");
+  await app.press("保存指示灯设置");
+  await app.waitFor("已保存指示灯设置。");
+  const settings = JSON.parse(app.storage()["anser.preferences"]);
+  expect(settings.blink1).toEqual({ enabled: true, config: {} });
+  expect(Boolean(settings.systemNotifications)).toBe(false);
 });

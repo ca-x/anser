@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "x-anser-ui": {
+    "label": {"en": "blink(1) Control", "zh-CN": "blink(1) 灯控"},
+    "help": {
+      "en": "Channel accounts control a USB light on the Anser server. Save an account and use Test delivery to try the effect. For a light plugged into your computer, open Notification settings in the desktop client.",
+      "zh-CN": "渠道账号控制插在雁字服务器上的 USB 灯。保存账号后，可用「测试投递」试灯。灯插在自己电脑上时，请在桌面客户端的「通知设置」中启用。"
+    },
+    "form_fields": ["serial", "effect", "color", "brightness", "step_ms", "repeats", "led"],
+    "account_editor": {"fields": ["serial", "effect", "color", "brightness", "step_ms", "repeats", "led"], "credentials": {}}
+  },
+  "properties": {
+    "serial": {
+      "type": "string", "pattern": "^[0-9A-Fa-f]{8}$",
+      "x-anser-ui": {
+        "label": {"en": "Device serial number", "zh-CN": "设备序列号"},
+        "description": {"en": "Leave blank to use the first connected light in serial-number order. Select a serial to always use the same light.", "zh-CN": "留空时按序列号顺序选择第一只在线的灯。选择序列号后，将固定使用该设备。"},
+        "dynamic_options": {"fields": []}
+      }
+    },
+    "effect": {
+      "type": "string", "enum": ["blink", "breathe", "solid", "off"], "default": "blink",
+      "x-anser-ui": {
+        "label": {"en": "Light effect", "zh-CN": "灯效"},
+        "option_labels": {"blink": {"en": "Blink", "zh-CN": "闪烁"}, "breathe": {"en": "Breathe", "zh-CN": "呼吸"}, "solid": {"en": "Steady light", "zh-CN": "常亮"}, "off": {"en": "Turn off", "zh-CN": "熄灭"}}
+      }
+    },
+    "color": {
+      "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "default": "#3399FF",
+      "x-anser-ui": {"label": {"en": "RGB color", "zh-CN": "RGB 颜色"}, "description": {"en": "Enter a hex color such as #3399FF.", "zh-CN": "输入十六进制颜色，例如 #3399FF。"}, "visible_when": {"field": "effect", "one_of": ["blink", "breathe", "solid"]}}
+    },
+    "brightness": {
+      "type": "integer", "minimum": 1, "maximum": 100, "default": 60,
+      "x-anser-ui": {"label": {"en": "Brightness (%)", "zh-CN": "亮度（%）"}, "description": {"en": "1–100, default 60.", "zh-CN": "范围 1–100，默认 60。"}, "visible_when": {"field": "effect", "one_of": ["blink", "breathe", "solid"]}}
+    },
+    "step_ms": {
+      "type": "integer", "minimum": 100, "maximum": 1000, "default": 400,
+      "x-anser-ui": {"label": {"en": "Time per phase (ms)", "zh-CN": "每段时长（毫秒）"}, "description": {"en": "Each on/off or fade phase lasts 100–1000 ms. Default 400 ms.", "zh-CN": "每次亮灭或渐变持续 100–1000 毫秒，默认 400 毫秒。"}, "visible_when": {"field": "effect", "one_of": ["blink", "breathe"]}}
+    },
+    "repeats": {
+      "type": "integer", "minimum": 1, "maximum": 5, "default": 2,
+      "x-anser-ui": {"label": {"en": "Cycles", "zh-CN": "循环次数"}, "description": {"en": "1–5 cycles, default 2. The light turns off at the end.", "zh-CN": "循环 1–5 次，默认 2 次，结束后熄灭。"}, "visible_when": {"field": "effect", "one_of": ["blink", "breathe"]}}
+    },
+    "led": {
+      "type": "string", "enum": ["all", "1", "2"], "default": "all",
+      "x-anser-ui": {
+        "label": {"en": "LED", "zh-CN": "灯珠"},
+        "description": {"en": "Use All LEDs on mk1. Individual LEDs require a supported dual-LED model and firmware.", "zh-CN": "mk1 请选择全部灯珠。单独控制灯珠需要支持此功能的双灯珠型号与固件。"},
+        "option_labels": {"all": {"en": "All LEDs", "zh-CN": "全部灯珠"}, "1": {"en": "LED 1", "zh-CN": "灯珠 1"}, "2": {"en": "LED 2", "zh-CN": "灯珠 2"}}
+      }
+    }
+  }
+}

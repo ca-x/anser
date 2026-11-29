@@ -161,7 +161,7 @@ ANSER_REQUIRE_WEB=1 cargo build --locked --release -p anser-server
 - `GET /v1/messages/{id}` 查看路由投递和历史尝试。管理台可配置广播、有序故障转移、按权重选择、加权首选再故障转移、限流和退避。
 - 官方 SDK 支持发送、模板发布、投递查询和订阅管理。查看 [Rust](https://crates.io/crates/anser-sdk)、[Go](https://github.com/lib-x/anser-sdk-go)、[TypeScript](https://github.com/lib-x/anser-sdk-ts) 与[双语使用说明](https://ca-x.github.io/anser/?lang=zh-CN#sdk)。
 - 终端用户可通过 `anser api --help` 查看管理命令与示例。
-- 支持 ntfy、Server酱、Bark、SMTP 邮件、懒猫通知、微信公众号、企业微信应用、飞书、Telegram、Gotify、QQ 机器人、钉钉、Slack、Discord、IFTTT 和 Chanify。PushPlus 和 gorush 用作设计参考。[渠道配置](anser-plugins) · [懒猫通知配置](docs/lazycat.md)
+- 支持 ntfy、Server酱、Bark、SMTP 邮件、懒猫通知、微信公众号、企业微信应用、飞书、Telegram、Gotify、QQ 机器人、钉钉、Slack、Discord、IFTTT、Chanify 和 blink(1) USB 灯控。PushPlus 和 gorush 用作设计参考。[blink(1) USB 灯控与客户端配置](anser-plugins/blink1/README.md) · [渠道配置](anser-plugins) · [懒猫通知配置](docs/lazycat.md)
 
 ### 用渠道协议向雁字发布消息
 
