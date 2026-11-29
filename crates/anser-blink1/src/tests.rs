@@ -1,0 +1,342 @@
+use std::cell::{Cell, RefCell};
+use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use serde_json::{Value, json};
+
+use super::*;
+
+#[derive(Debug, PartialEq, Eq)]
+enum Call {
+    Open(String),
+    Firmware,
+    Fade(Color, Duration, Led),
+    Wait(Duration),
+}
+
+struct Mock {
+    available: Vec<Serial>,
+    calls: RefCell<Vec<Call>>,
+    kind: DeviceKind,
+    version: u16,
+    writes: Cell<usize>,
+    disconnect_at: Option<usize>,
+}
+
+fn test_serial() -> Serial {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    Serial((std::process::id() << 8) | NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+impl Mock {
+    fn new() -> Self {
+        Self {
+            available: vec![test_serial()],
+            calls: RefCell::default(),
+            kind: DeviceKind::Mk2,
+            version: 204,
+            writes: Cell::default(),
+            disconnect_at: None,
+        }
+    }
+
+    fn play(&self, config: Value) -> Result<(), Error> {
+        Settings::parse(&config)?.play_with(
+            &self.available,
+            |s| {
+                self.calls.borrow_mut().push(Call::Open(s.to_owned()));
+                Ok(self)
+            },
+            |d| self.calls.borrow_mut().push(Call::Wait(d)),
+        )
+    }
+}
+
+impl Device for &Mock {
+    fn kind(&self) -> DeviceKind {
+        self.kind
+    }
+
+    fn firmware_version(&mut self) -> blink1rs::Result<u16> {
+        self.calls.borrow_mut().push(Call::Firmware);
+        Ok(self.version)
+    }
+
+    fn fade_led(&mut self, color: Color, duration: Duration, led: Led) -> blink1rs::Result<()> {
+        self.calls
+            .borrow_mut()
+            .push(Call::Fade(color, duration, led));
+        let n = self.writes.get() + 1;
+        self.writes.set(n);
+        if self.disconnect_at == Some(n) {
+            return Err(blink1rs::Error::BadResponse);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn discovery_returns_canonical_sorted_unique_serials() {
+    let values = [
+        "4DE00000",
+        "2ef00a05",
+        "not/usb!",
+        "1234567",
+        "+ABCDEF1",
+        "2EF00A05",
+        "20b00AB2",
+        " 20000000",
+    ];
+    let serials = ordered_serials(values.into_iter());
+    assert_eq!(
+        serials.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["20B00AB2", "2EF00A05", "4DE00000"]
+    );
+}
+
+#[test]
+fn strict_validation_rejects_malformed_fields_and_bounds() {
+    let invalid = [
+        json!(null),
+        json!([]),
+        json!({"test_mode":true}),
+        json!({"serial":null}),
+        json!({"serial":""}),
+        json!({"serial":12345678}),
+        json!({"serial":" USB12345"}),
+        json!({"serial":"+ABCDEF1"}),
+        json!({"serial":"../hid0"}),
+        json!({"effect":"Flash"}),
+        json!({"led":1}),
+        json!({"led":"3"}),
+        json!({"color":null}),
+        json!({"color":"3399ff"}),
+        json!({"color":"#1122ZZ"}),
+        json!({"color":"#123"}),
+        json!({"color":"#１２３"}),
+        json!({"brightness":0}),
+        json!({"brightness":101}),
+        json!({"brightness":1.5}),
+        json!({"brightness":"60"}),
+        json!({"repeats":0}),
+        json!({"repeats":6}),
+        json!({"step_ms":99}),
+        json!({"step_ms":1001}),
+        json!({"step_ms":-1}),
+        json!({"step_ms":u64::MAX}),
+    ];
+    for input in invalid {
+        let e = Settings::parse(&input).expect_err("must reject invalid configuration");
+        assert_eq!(e.code(), "blink1_invalid_config", "{input}");
+        assert!(!e.retryable(), "{input}");
+        assert!(!e.to_string().contains("../hid0"));
+    }
+}
+
+#[test]
+fn default_blink_sends_two_bounded_pulses_at_sixty_percent() {
+    let mock = Mock::new();
+    mock.play(json!({})).unwrap();
+    let step = Duration::from_millis(400);
+    let color = Color::rgb(31, 92, 153);
+    let mut expected = vec![Call::Open(mock.available[0].to_string())];
+    for _ in 0..2 {
+        expected.extend([
+            Call::Fade(color, Duration::ZERO, Led::All),
+            Call::Wait(step),
+            Call::Fade(Color::OFF, Duration::ZERO, Led::All),
+            Call::Wait(step),
+        ]);
+    }
+    assert_eq!(mock.calls.into_inner(), expected);
+}
+
+#[test]
+fn breathe_starts_dark_and_completes_both_fades_on_the_selected_led() {
+    let mock = Mock::new();
+    mock.play(
+        json!({"color":"#ff8001","effect":"breathe","brightness":100,
+        "led":"2","repeats":1,"step_ms":100}),
+    )
+    .unwrap();
+    let step = Duration::from_millis(100);
+    assert_eq!(
+        mock.calls.into_inner(),
+        [
+            Call::Open(mock.available[0].to_string()),
+            Call::Firmware,
+            Call::Fade(Color::OFF, Duration::ZERO, Led::N(2)),
+            Call::Fade(Color::rgb(255, 128, 1), step, Led::N(2)),
+            Call::Wait(step),
+            Call::Fade(Color::OFF, step, Led::N(2)),
+            Call::Wait(step),
+        ]
+    );
+}
+
+#[test]
+fn maximum_effect_sleeps_ten_seconds_in_total() {
+    let mock = Mock::new();
+    mock.play(json!({"repeats":5,"step_ms":1000})).unwrap();
+    assert_eq!(mock.writes.get(), 10);
+    let total: Duration = mock
+        .calls
+        .borrow()
+        .iter()
+        .filter_map(|call| {
+            if let Call::Wait(d) = call {
+                Some(*d)
+            } else {
+                None
+            }
+        })
+        .sum();
+    assert_eq!(total, Duration::from_secs(10));
+}
+
+#[test]
+fn solid_and_manual_off_each_send_one_immediate_command() {
+    for (effect, result) in [("solid", Color::rgb(3, 0, 0)), ("off", Color::OFF)] {
+        let mock = Mock::new();
+        mock.play(json!({"effect":effect, "color":"#ff0000", "brightness":1, "led":"1"}))
+            .unwrap();
+        assert_eq!(
+            mock.calls.into_inner(),
+            [
+                Call::Open(mock.available[0].to_string()),
+                Call::Firmware,
+                Call::Fade(result, Duration::ZERO, Led::N(1)),
+            ]
+        );
+    }
+}
+
+#[test]
+fn single_led_requires_a_supported_generation_and_firmware_before_any_colour_write() {
+    for (kind, version) in [
+        (DeviceKind::Mk1, 101),
+        (DeviceKind::Unknown, 306),
+        (DeviceKind::Mk2, 203),
+    ] {
+        let mut mock = Mock::new();
+        mock.kind = kind;
+        mock.version = version;
+        let err = mock.play(json!({"effect":"off","led":"2"})).unwrap_err();
+        assert_eq!(err.code(), "blink1_invalid_config");
+        assert_eq!(mock.writes.get(), 0);
+        mock.play(json!({"effect":"off","led":"all"})).unwrap();
+        assert_eq!(mock.writes.get(), 1);
+    }
+}
+
+#[test]
+fn automatic_and_explicit_selection_open_only_the_chosen_serial() {
+    let mut mock = Mock::new();
+    let first = Serial(mock.available[0].0 & 0x00FF_FFFF);
+    let second = Serial(first.0 | 0xA000_0000);
+    mock.available = vec![first, second];
+    mock.play(json!({"effect":"off"})).unwrap();
+    mock.play(json!({"effect":"off","serial":second.to_string().to_lowercase()}))
+        .unwrap();
+    let calls = mock.calls.take();
+    assert_eq!(calls[0], Call::Open(first.to_string()));
+    assert_eq!(calls[2], Call::Open(second.to_string()));
+    let missing = Serial(second.0 + 1);
+    assert_eq!(
+        mock.play(json!({"serial":missing.to_string()})),
+        Err(Error::Unavailable)
+    );
+    mock.available.clear();
+    assert_eq!(mock.play(json!({})), Err(Error::Unavailable));
+    assert!(mock.calls.borrow().is_empty());
+}
+
+#[test]
+fn losing_a_listed_device_during_open_does_not_redirect_to_a_second_device() {
+    let first = test_serial();
+    let second = test_serial();
+    let result = Settings::parse(&json!({})).unwrap().play_with(
+        &[first, second],
+        |s| {
+            assert_eq!(s, first.to_string());
+            Err::<&Mock, _>(blink1rs::Error::NotFound)
+        },
+        |_| panic!("disconnected device must not start an effect"),
+    );
+    assert_eq!(result, Err(Error::Disconnected));
+}
+
+#[test]
+fn open_failures_are_retryable_and_do_not_expose_usb_details() {
+    let result = Settings::parse(&json!({})).unwrap().play_with(
+        &[test_serial()],
+        |_| {
+            let denied = std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "/dev/private-usb-path",
+            );
+            Err::<&Mock, _>(blink1rs::Error::Hid(denied.into()))
+        },
+        |_| panic!("failed open must not start an effect"),
+    );
+    let err = result.unwrap_err();
+    assert_eq!(err.code(), "blink1_device_unavailable");
+    assert!(err.retryable());
+    assert!(!err.to_string().contains("private-usb-path"));
+}
+
+#[test]
+fn output_error_stops_immediately_and_releases_the_device() {
+    let mut mock = Mock::new();
+    mock.disconnect_at = Some(2);
+    let err = mock.play(json!({"repeats":5})).unwrap_err();
+    assert_eq!(err.code(), "blink1_device_disconnected");
+    assert!(err.retryable());
+    assert_eq!(mock.writes.get(), 2);
+    assert_eq!(mock.calls.borrow().len(), 4);
+    mock.play(json!({"effect":"off"})).unwrap();
+}
+
+#[test]
+fn an_occupied_device_returns_busy_without_redirecting_or_queuing() {
+    let mut mock = Mock::new();
+    let first = mock.available[0];
+    let second = test_serial();
+    mock.available.push(second);
+    let guard = claim::acquire(first).unwrap();
+    let err = mock.play(json!({})).unwrap_err();
+    assert_eq!(err.code(), "blink1_device_busy");
+    assert!(err.retryable());
+    assert!(mock.calls.borrow().is_empty());
+    mock.play(json!({"serial":second.to_string(),"effect":"off"}))
+        .unwrap();
+    drop(guard);
+    mock.play(json!({"effect":"off"})).unwrap();
+}
+
+#[test]
+fn usb_claim_coordinates_separate_anser_processes() {
+    const PROBE: &str = "ANSER_BLINK1_TEST_CLAIM";
+    const BUSY: &str = "ANSER_BLINK1_TEST_EXPECT_BUSY";
+    if let Ok(serial) = std::env::var(PROBE) {
+        let claim = claim::acquire(Serial::parse(&serial).unwrap());
+        if std::env::var_os(BUSY).is_some() {
+            assert_eq!(claim.unwrap_err(), Error::Busy);
+        } else {
+            claim.unwrap();
+        }
+        return;
+    }
+    let serial = test_serial();
+    let mut probe = Command::new(std::env::current_exe().unwrap());
+    probe
+        .args([
+            "--exact",
+            "tests::usb_claim_coordinates_separate_anser_processes",
+        ])
+        .env(PROBE, serial.to_string());
+    let guard = claim::acquire(serial).unwrap();
+    assert!(probe.env(BUSY, "1").status().unwrap().success());
+    drop(guard);
+    assert!(probe.env_remove(BUSY).status().unwrap().success());
+}
