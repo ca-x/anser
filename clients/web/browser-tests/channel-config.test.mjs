@@ -156,7 +156,7 @@ async function accountForm(t, { id, config_schema, existingConfig, serials }) {
 test("a server light account saves the chosen USB serial and only active effect settings", async (t) => {
   const schema = JSON.parse(await readFile(new URL("../../../anser-plugins/blink1/schema.json", import.meta.url), "utf8"));
   const { page, payload } = await accountForm(t, { id: "blink1", config_schema: schema, serials: ["2A123456"] });
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "新增渠道账号" });
   await dialog.getByLabel("账号名称", { exact: true }).fill("Server light");
   await dialog.getByPlaceholder("选择或手动输入").click();
   await page.getByText("2A123456", { exact: true }).last().click();

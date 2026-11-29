@@ -24,7 +24,7 @@ struct Mock {
     disconnect_at: Option<usize>,
 }
 
-fn test_serial() -> Serial {
+pub(super) fn test_serial() -> Serial {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     Serial((std::process::id() << 8) | NEXT.fetch_add(1, Ordering::Relaxed))
 }

@@ -1,6 +1,6 @@
 # blink(1) 灯控
 
-雁字通过 blink1rs 控制插在服务器或桌面电脑上的 ThingM blink(1) USB 指示灯。插件版本为 0.1.0。设备按八位十六进制序列号标识。[blink1rs](https://github.com/todbot/blink1rs)
+雁字通过 blink1rs 控制插在服务器或桌面电脑上的 ThingM blink(1) USB 指示灯。插件版本为 0.1.1。设备按八位十六进制序列号标识。[blink1rs](https://github.com/todbot/blink1rs)
 
 ## 灯插在服务器上
 

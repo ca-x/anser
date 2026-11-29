@@ -3,7 +3,20 @@ use crate::{Error, Serial};
 // Anser's server and desktop may be separate processes talking to the same USB device.
 // Both claims are nonblocking and the OS releases them when the owning process exits.
 #[cfg(unix)]
-pub(super) fn acquire(serial: Serial) -> Result<std::fs::File, Error> {
+#[derive(Debug)]
+pub(super) struct Claim(std::fs::File);
+
+#[cfg(unix)]
+impl Drop for Claim {
+    fn drop(&mut self) {
+        // A concurrent fork can inherit the open file description until exec.
+        // Release the lock at playback completion even while that descriptor exists.
+        let _ = self.0.unlock();
+    }
+}
+
+#[cfg(unix)]
+pub(super) fn acquire(serial: Serial) -> Result<Claim, Error> {
     use std::fs::{File, OpenOptions, Permissions, TryLockError};
     use std::io::{self, ErrorKind};
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -39,7 +52,24 @@ pub(super) fn acquire(serial: Serial) -> Result<std::fs::File, Error> {
         TryLockError::WouldBlock => Error::Busy,
         TryLockError::Error(_) => Error::Unavailable,
     })?;
-    Ok(file)
+    Ok(Claim(file))
+}
+
+#[cfg(all(unix, test))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completed_playback_releases_the_lock_while_a_child_still_has_the_descriptor() {
+        let serial = crate::tests::test_serial();
+        let owner = acquire(serial).unwrap();
+        // A descriptor inherited between fork and exec references the same open file
+        // description as a duplicate in this process.
+        let _inherited = owner.0.try_clone().unwrap();
+        assert_eq!(acquire(serial).unwrap_err(), Error::Busy);
+        drop(owner);
+        acquire(serial).unwrap();
+    }
 }
 
 #[cfg(windows)]
