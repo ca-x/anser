@@ -45,8 +45,12 @@ pub(super) fn acquire(serial: Serial) -> Result<std::fs::File, Error> {
 #[cfg(windows)]
 pub(super) fn acquire(serial: Serial) -> Result<std::os::windows::io::OwnedHandle, Error> {
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
-    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
-    use windows_sys::Win32::System::Threading::CreateMutexW;
+    use windows_sys::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, SetLastError,
+    };
+    use windows_sys::Win32::System::Threading::{
+        CreateMutexExW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE,
+    };
 
     // Object lifetime is the claim. Closing the last handle frees the name even if a
     // service or desktop process exits in the middle of an effect.
@@ -55,15 +59,40 @@ pub(super) fn acquire(serial: Serial) -> Result<std::os::windows::io::OwnedHandl
         .collect();
     // SAFETY: name is a live NUL-terminated UTF-16 buffer. A null security descriptor
     // selects default security and the returned non-null handle is owned by this caller.
-    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    // Request only the standard synchronization right. CreateMutexW requests all
+    // rights when opening an existing mutex under a different account.
+    let handle = unsafe {
+        SetLastError(ERROR_SUCCESS);
+        CreateMutexExW(
+            std::ptr::null(),
+            name.as_ptr(),
+            0,
+            SYNCHRONIZATION_SYNCHRONIZE,
+        )
+    };
+    // SAFETY: read the thread's last-error value before any other Windows API call.
+    let status = unsafe { GetLastError() };
     if handle.is_null() {
+        if status == ERROR_ACCESS_DENIED {
+            // A service's DACL may deny even synchronization. OpenMutexW cannot create
+            // an object, so a missing name still reports an unavailable namespace.
+            // SAFETY: name remains live and terminated. A non-null probe owns one handle.
+            let probe = unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, name.as_ptr()) };
+            if !probe.is_null() {
+                // SAFETY: this function owns the valid probe handle.
+                drop(unsafe { OwnedHandle::from_raw_handle(probe) });
+                return Err(Error::Busy);
+            }
+            // SAFETY: read the error immediately after the failed probe.
+            if unsafe { GetLastError() } == ERROR_ACCESS_DENIED {
+                return Err(Error::Busy);
+            }
+        }
         return Err(Error::Unavailable);
     }
-    // SAFETY: Read the thread's last-error value before any other Windows API call.
-    let existing = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
-    // SAFETY: CreateMutexW transferred one valid handle, now owned exclusively by guard.
+    // SAFETY: CreateMutexExW transferred one valid handle, now owned exclusively by guard.
     let guard = unsafe { OwnedHandle::from_raw_handle(handle) };
-    if existing {
+    if status == ERROR_ALREADY_EXISTS {
         Err(Error::Busy)
     } else {
         Ok(guard)

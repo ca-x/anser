@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use blink1rs::{Blink1, Color, DeviceKind, Led};
+use blink1rs::{Blink1, Color, DeviceInfo, DeviceKind, Led};
 
 mod claim;
 mod settings;
@@ -71,12 +71,13 @@ impl fmt::Display for Serial {
 ///
 /// Returns [`Error::Unavailable`] when the local HID service cannot enumerate devices.
 pub fn devices() -> Result<Vec<String>, Error> {
-    Ok(discover()?.iter().map(ToString::to_string).collect())
+    let devices = discover()?;
+    let serials = ordered_serials(devices.iter().map(|d| d.serial.as_str()));
+    Ok(serials.iter().map(ToString::to_string).collect())
 }
 
-fn discover() -> Result<Vec<Serial>, Error> {
-    let devices = Blink1::list().map_err(|_| Error::Unavailable)?;
-    Ok(ordered_serials(devices.iter().map(|d| d.serial.as_str())))
+fn discover() -> Result<Vec<DeviceInfo>, Error> {
+    Blink1::list().map_err(|_| Error::Unavailable)
 }
 
 fn ordered_serials<'a>(values: impl Iterator<Item = &'a str>) -> Vec<Serial> {
@@ -84,6 +85,24 @@ fn ordered_serials<'a>(values: impl Iterator<Item = &'a str>) -> Vec<Serial> {
     serials.sort_unstable();
     serials.dedup();
     serials
+}
+
+fn device_path<'a>(devices: &'a [DeviceInfo], serial: &str) -> Option<&'a str> {
+    let mut matches = devices
+        .iter()
+        .filter(|d| d.serial.eq_ignore_ascii_case(serial));
+    let path = matches.next()?.path.as_str();
+    if path.is_empty() || matches.any(|d| d.path != path) {
+        return None;
+    }
+    // A stale or ambiguous listing can also assign the same HID path to two serials.
+    if devices
+        .iter()
+        .any(|d| d.path == path && !d.serial.eq_ignore_ascii_case(serial))
+    {
+        return None;
+    }
+    Some(path)
 }
 
 trait Device {

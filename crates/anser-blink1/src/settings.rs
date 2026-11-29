@@ -1,10 +1,10 @@
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use blink1rs::{Blink1, Color, DeviceKind, Led};
+use blink1rs::{Blink1, Color, DeviceInfo, DeviceKind, Led};
 use serde_json::{Map, Value};
 
-use crate::{Device, Error, Serial, claim, discover};
+use crate::{Device, Error, Serial, claim, device_path, discover};
 
 #[derive(Clone, Copy, Debug)]
 enum Effect {
@@ -120,22 +120,31 @@ impl Settings {
     /// Returns a device error if the target is unavailable, busy or stops responding.
     /// An individual LED on incompatible hardware returns [`Error::InvalidConfig`].
     pub fn play(&self) -> Result<(), Error> {
-        self.play_with(&discover()?, Blink1::open_serial, std::thread::sleep)
+        self.play_with(discover, Blink1::open_serial, std::thread::sleep)
     }
 
     pub(super) fn play_with<D: Device>(
         &self,
-        available: &[Serial],
+        mut list: impl FnMut() -> Result<Vec<DeviceInfo>, Error>,
         open: impl FnOnce(&str) -> blink1rs::Result<D>,
         mut wait: impl FnMut(Duration),
     ) -> Result<(), Error> {
-        let serial = match self.serial {
-            Some(serial) => available.contains(&serial).then_some(serial),
-            None => available.first().copied(),
-        }
-        .ok_or(Error::Unavailable)?;
+        let before = list()?;
+        let serial = self
+            .serial
+            .or_else(|| before.iter().filter_map(|d| Serial::parse(&d.serial)).min())
+            .ok_or(Error::Unavailable)?;
+        let name = serial.to_string();
+        let path = device_path(&before, &name).ok_or(Error::Unavailable)?;
         let _claim = claim::acquire(serial)?;
-        let mut device = open(&serial.to_string()).map_err(|error| match error {
+        let opened = open(&name);
+        // blink1rs opens an enumerated path and caches the serial. Check the OS listing
+        // again before any command in case unplugging reassigned that path during open.
+        let after = list().map_err(|_| Error::Disconnected)?;
+        if device_path(&after, &name) != Some(path) {
+            return Err(Error::Disconnected);
+        }
+        let mut device = opened.map_err(|error| match error {
             blink1rs::Error::NotFound => Error::Disconnected,
             _ => Error::Unavailable,
         })?;

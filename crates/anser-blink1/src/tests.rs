@@ -28,6 +28,21 @@ fn test_serial() -> Serial {
     Serial((std::process::id() << 8) | NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
+fn listed(serial: Serial, path: &str) -> DeviceInfo {
+    DeviceInfo {
+        serial: serial.to_string(),
+        path: path.to_owned(),
+        kind: DeviceKind::Mk2,
+    }
+}
+
+fn snapshot(serials: &[Serial]) -> Vec<DeviceInfo> {
+    serials
+        .iter()
+        .map(|s| listed(*s, &format!("mock-{s}")))
+        .collect()
+}
+
 impl Mock {
     fn new() -> Self {
         Self {
@@ -42,7 +57,7 @@ impl Mock {
 
     fn play(&self, config: Value) -> Result<(), Error> {
         Settings::parse(&config)?.play_with(
-            &self.available,
+            || Ok(snapshot(&self.available)),
             |s| {
                 self.calls.borrow_mut().push(Call::Open(s.to_owned()));
                 Ok(self)
@@ -256,7 +271,7 @@ fn losing_a_listed_device_during_open_does_not_redirect_to_a_second_device() {
     let first = test_serial();
     let second = test_serial();
     let result = Settings::parse(&json!({})).unwrap().play_with(
-        &[first, second],
+        || Ok(snapshot(&[first, second])),
         |s| {
             assert_eq!(s, first.to_string());
             Err::<&Mock, _>(blink1rs::Error::NotFound)
@@ -268,8 +283,9 @@ fn losing_a_listed_device_during_open_does_not_redirect_to_a_second_device() {
 
 #[test]
 fn open_failures_are_retryable_and_do_not_expose_usb_details() {
+    let selected = test_serial();
     let result = Settings::parse(&json!({})).unwrap().play_with(
-        &[test_serial()],
+        || Ok(snapshot(&[selected])),
         |_| {
             let denied = std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
@@ -283,6 +299,76 @@ fn open_failures_are_retryable_and_do_not_expose_usb_details() {
     assert_eq!(err.code(), "blink1_device_unavailable");
     assert!(err.retryable());
     assert!(!err.to_string().contains("private-usb-path"));
+}
+
+#[test]
+fn hotplug_checks_the_serial_and_path_after_open_before_sending_any_command() {
+    let mock = Mock::new();
+    let target = mock.available[0];
+    let other = test_serial();
+    let settings = Settings::parse(&json!({"serial":target.to_string(), "led":"2"})).unwrap();
+    for after in [
+        vec![],
+        vec![listed(other, "hid-a")],
+        vec![listed(target, "hid-b"), listed(other, "hid-a")],
+        vec![listed(target, "hid-a"), listed(target, "hid-b")],
+        vec![listed(target, "hid-a"), listed(other, "hid-a")],
+    ] {
+        let connected = RefCell::new(vec![listed(target, "hid-a")]);
+        let opened = Cell::new(false);
+        let result = settings.play_with(
+            || Ok(connected.borrow().clone()),
+            |_| {
+                opened.set(true);
+                connected.replace(after);
+                Ok(&mock)
+            },
+            |_| panic!("mismatched identity must not start an effect"),
+        );
+        assert!(opened.get());
+        assert_eq!(result, Err(Error::Disconnected));
+        assert!(mock.calls.borrow().is_empty());
+    }
+}
+
+#[test]
+fn hotplug_classifies_a_failed_open_against_the_fresh_listing() {
+    let selected = test_serial();
+    let mut scans = [snapshot(&[selected]), vec![]].into_iter();
+    let result = Settings::parse(&json!({})).unwrap().play_with(
+        || Ok(scans.next().unwrap()),
+        |_| {
+            Err::<&Mock, _>(blink1rs::Error::Hid(
+                std::io::Error::other("USB open failed").into(),
+            ))
+        },
+        |_| panic!("a disappeared device must not start an effect"),
+    );
+    assert_eq!(result, Err(Error::Disconnected));
+}
+
+#[test]
+fn an_unrelated_hotplug_does_not_interrupt_the_chosen_path() {
+    let mock = Mock::new();
+    let target = mock.available[0];
+    let other = test_serial();
+    let mut scans = [
+        vec![listed(target, "hid-a"), listed(other, "hid-b")],
+        vec![listed(other, "hid-c"), listed(target, "hid-a")],
+    ]
+    .into_iter();
+    Settings::parse(&json!({"effect":"off","serial":target.to_string()}))
+        .unwrap()
+        .play_with(
+            || Ok(scans.next().unwrap()),
+            |_| Ok(&mock),
+            |_| panic!("off must use a single immediate command"),
+        )
+        .unwrap();
+    assert_eq!(
+        mock.calls.take(),
+        [Call::Fade(Color::OFF, Duration::ZERO, Led::All)]
+    );
 }
 
 #[test]
@@ -339,4 +425,51 @@ fn usb_claim_coordinates_separate_anser_processes() {
     assert!(probe.env(BUSY, "1").status().unwrap().success());
     drop(guard);
     assert!(probe.env_remove(BUSY).status().unwrap().success());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_claim_recognizes_an_existing_mutex_with_a_restrictive_acl() {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Security::{
+        ACL, ACL_REVISION, DACL_SECURITY_INFORMATION, SE_DACL_PRESENT, SECURITY_DESCRIPTOR,
+        SetKernelObjectSecurity,
+    };
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+
+    // An empty DACL denies access to the mutex state, as can the default DACL of
+    // a Windows service account when a desktop process looks for the same object.
+    let mut acl = ACL {
+        AclRevision: ACL_REVISION as u8,
+        AclSize: size_of::<ACL>() as u16,
+        ..Default::default()
+    };
+    let mut descriptor = SECURITY_DESCRIPTOR {
+        Revision: 1,
+        Control: SE_DACL_PRESENT,
+        Dacl: &raw mut acl,
+        ..Default::default()
+    };
+    let serial = test_serial();
+    let name: Vec<u16> = format!("Global\\AnserBlink1-{serial}\0")
+        .encode_utf16()
+        .collect();
+    // SAFETY: the name is a live NUL-terminated string and a null descriptor
+    // selects default security for the initial handle.
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    assert!(!handle.is_null(), "{}", std::io::Error::last_os_error());
+    // SAFETY: this call owns the valid handle returned by CreateMutexW.
+    let owner = unsafe { OwnedHandle::from_raw_handle(handle) };
+    // SAFETY: owner keeps handle open, and descriptor refers to a live empty ACL.
+    let changed = unsafe {
+        SetKernelObjectSecurity(
+            handle,
+            DACL_SECURITY_INFORMATION,
+            (&raw mut descriptor).cast(),
+        )
+    };
+    assert_ne!(changed, 0, "{}", std::io::Error::last_os_error());
+    assert_eq!(claim::acquire(serial).unwrap_err(), Error::Busy);
+    drop(owner);
+    claim::acquire(serial).unwrap();
 }
