@@ -1,10 +1,10 @@
 export const copy = {
   "zh-CN": {
     name: "雁字", title: "雁字 · 自托管通知中转站",
-    description: "雁字把服务、脚本和自动化产生的通知集中起来，按你的规则发到主题、设备与收件箱。",
+    description: "接收服务、脚本和自动化通知，按规则发送到主题、设备和收件箱。",
     usage: "使用指南", features: "功能", downloads: "下载", source: "源码", theme: "主题", language: "语言",
-    system: "跟随系统", light: "浅色", dark: "深色", skip: "跳至主内容",
-    headline: "让每条通知，\n飞向目的地。",
+    system: "跟随系统", light: "浅色", dark: "深色", skip: "跳至主内容", menu: "网站导航",
+    headline: "自托管通知路由",
     primary: "下载雁字", preview: "查看截图",
     console: "管理控制台", imageAlt: "雁字管理台的投递总览，展示队列、送达、死信和重试情况",
     screenshots: "截图", galleryTitle: "界面截图", openScreenshot: (name) => `查看原图 · ${name}`,
@@ -55,10 +55,10 @@ export const copy = {
   },
   en: {
     name: "Anser", title: "Anser · Self-hosted notification hub",
-    description: "Anser collects notifications from services, scripts, and automations and routes them to your topics, devices, and inboxes.",
+    description: "Send notifications from services, scripts, and automations to topics, devices, and inboxes.",
     usage: "How to use it", features: "Features", downloads: "Downloads", source: "Source", theme: "Theme", language: "Language",
-    system: "System", light: "Light", dark: "Dark", skip: "Skip to content",
-    headline: "Send every alert\nwhere it belongs.",
+    system: "System", light: "Light", dark: "Dark", skip: "Skip to content", menu: "Site navigation",
+    headline: "Self-hosted notification routing",
     primary: "Download Anser", preview: "View screenshots",
     console: "Admin console", imageAlt: "Anser delivery overview showing queued, delivered, dead-lettered, and retried notifications",
     screenshots: "Screenshots", galleryTitle: "Product screenshots", openScreenshot: (name) => `Open full-size screenshot of ${name}`,

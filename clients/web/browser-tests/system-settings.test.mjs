@@ -35,7 +35,7 @@ test("collapsible navigation, persisted retention and responsive account actions
   const nav = page.locator("nav.sidebar");
   async function navColors(sidebar) {
     return sidebar.evaluate((node) => {
-      const group = node.querySelector("details[open] .nav-group");
+      const group = node.querySelector(".nav-section > :not([hidden]) > .nav-group");
       const style = getComputedStyle(group);
       return { rail: getComputedStyle(node).backgroundColor, group: style.backgroundColor, shadow: style.boxShadow };
     });
@@ -54,7 +54,7 @@ test("collapsible navigation, persisted retention and responsive account actions
   assert.equal(await selected.getAttribute("aria-current"), "page");
   assert.equal(await nav.locator(".nav-section-chevron").first().evaluate((icon) => getComputedStyle(icon).transitionDuration), "0s");
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
-  const system = nav.locator("summary").filter({ hasText: "Administration" });
+  const system = nav.getByRole("button", { name: "Administration", exact: true });
   const settingsLink = nav.getByRole("link", { name: "System settings" });
   await settingsLink.waitFor();
   await system.press("Enter");

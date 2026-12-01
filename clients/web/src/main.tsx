@@ -1,11 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  EuiButton, EuiButtonEmpty, EuiFieldPassword, EuiFieldText, EuiFlyout, EuiFlyoutBody, EuiFlyoutHeader, EuiFormRow, EuiTitle,
+  EuiButton, EuiButtonEmpty, EuiFieldPassword, EuiFieldText, EuiFlyout, EuiFlyoutBody, EuiFlyoutHeader, EuiFormRow, EuiIcon, EuiTitle,
 } from "@elastic/eui";
 import { Api, ApiError, errorMessage, type SignIn, type User } from "./api";
 import { SendSession } from "./send-draft";
-import { Failure, Progress } from "./components/Common";
+import { Failure, Progress, usePageTitle } from "./components/Common";
 import { ProfileMenu } from "./components/ProfileMenu";
 import { PreferenceMenu, Preferences, useT } from "./preferences";
 import logo from "./assets/logo.png";
@@ -102,6 +102,8 @@ function App() {
   const [ready, setReady] = useState(false);
   const [path, setPath] = useState(pathName);
   const initialPath = useRef(path);
+  const previousPath = useRef(path);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [compact, setCompact] = useState(() => compactNavigation.matches);
 
@@ -111,7 +113,8 @@ function App() {
     return () => window.removeEventListener("popstate", update);
   }, []);
   useEffect(() => {
-    if (user) document.getElementById("main")?.focus({ preventScroll: true });
+    if (user && previousPath.current !== path) document.getElementById("main")?.focus({ preventScroll: true });
+    previousPath.current = path;
   }, [path, user]);
 
   useEffect(() => {
@@ -179,8 +182,10 @@ function App() {
   else main = <div className="shell">
     <a className="skip" href="#main">{t("跳至主内容")}</a>
     <header className="shell-header">
-      <EuiButtonEmpty className="nav-trigger" size="s" iconType="menu" aria-expanded={menuOpen} aria-controls={menuOpen ? "compact-navigation" : undefined}
-        aria-haspopup="dialog" onClick={() => setMenuOpen(true)}>{t("菜单")}</EuiButtonEmpty>
+      <button ref={menuTrigger} type="button" className="nav-trigger" aria-label={t("菜单")} aria-expanded={menuOpen}
+        aria-controls={menuOpen ? "compact-navigation" : undefined} aria-haspopup="dialog" onClick={() => setMenuOpen(true)}>
+        <EuiIcon type="menu" aria-hidden="true" /><span>{t("菜单")}</span>
+      </button>
       <a href="/admin" className="wordmark" onClick={(event) => { event.preventDefault(); navigate("/admin"); }}>
         <img src={logo} alt="" width="44" height="44" /><strong>{t("雁字")}</strong>
       </a>
@@ -196,7 +201,7 @@ function App() {
       side="left" size="min(85vw, 320px)" paddingSize="m" ownFocus outsideClickCloses
       focusTrapProps={{ returnFocus: false }} onClose={() => {
         setMenuOpen(false);
-        requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".nav-trigger")?.focus());
+        requestAnimationFrame(() => menuTrigger.current?.focus());
       }} aria-labelledby="compact-navigation-title">
       <EuiFlyoutHeader hasBorder><EuiTitle size="s"><h2 id="compact-navigation-title">{t("控制台")}</h2></EuiTitle></EuiFlyoutHeader>
       <EuiFlyoutBody><Navigation path={path} navigate={(to) => {
@@ -215,7 +220,7 @@ function Navigation({ path, navigate, sidebar }: { path: string; navigate: (path
   const current = (target: string) => path === target || (target !== "/admin" && path.startsWith(`${target}/`));
   return <nav className={sidebar ? "sidebar" : undefined} aria-label={t("控制台")}>
     {navigation.map((group) => <NavigationSection key={group.id} id={group.id} label={t(group.label)}
-      active={group.items.some((item) => current(item.path))}>
+      activePath={group.items.some((item) => current(item.path)) ? path : undefined}>
       <ul className="nav-group">{group.items.map((item) =>
         <li key={item.path}><a href={item.path} aria-current={current(item.path) ? "page" : undefined}
           onClick={(event) => { if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); navigate(item.path); }}>
@@ -225,23 +230,23 @@ function Navigation({ path, navigate, sidebar }: { path: string; navigate: (path
   </nav>;
 }
 
-function NavigationSection({ id, label, active, children }: {
-  id: string; label: string; active: boolean; children: React.ReactNode;
+function NavigationSection({ id, label, activePath, children }: {
+  id: string; label: string; activePath?: string; children: React.ReactNode;
 }) {
   const key = `anser.nav.${id}`;
+  const contentId = useId();
   const [open, setOpen] = useState(() => {
-    try { return active || localStorage.getItem(key) !== "closed"; } catch { return true; }
+    try { return !!activePath || localStorage.getItem(key) !== "closed"; } catch { return true; }
   });
-  useEffect(() => { if (active) setOpen(true); }, [active]);
+  useEffect(() => { if (activePath) setOpen(true); }, [activePath]);
 
-  return <details className="nav-section" open={open} onToggle={(event) => {
-    const next = event.currentTarget.open;
-    setOpen(next);
-    try { localStorage.setItem(key, next ? "open" : "closed"); } catch { /* Preferences are optional. */ }
-  }}>
-    <summary><span>{label}</span><img className="nav-section-chevron" src={sectionChevron} alt="" aria-hidden="true" width="18" height="18" /></summary>
-    {children}
-  </details>;
+  return <div className="nav-section">
+    <button className="nav-section-toggle" type="button" aria-expanded={open} aria-controls={contentId} onClick={() => {
+      setOpen(!open);
+      try { localStorage.setItem(key, open ? "closed" : "open"); } catch { /* Preferences are optional. */ }
+    }}><span>{label}</span><img className="nav-section-chevron" src={sectionChevron} alt="" width="18" height="18" /></button>
+    <div id={contentId} hidden={!open}>{children}</div>
+  </div>;
 }
 
 function Login({ onLogin }: { onLogin: (result: SignIn) => void }) {
@@ -252,6 +257,7 @@ function Login({ onLogin }: { onLogin: (result: SignIn) => void }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
+  usePageTitle(t(challenge ? "双重验证" : "管理员登录"));
   function resetChallenge() {
     setChallenge(false);
     setPassword("");

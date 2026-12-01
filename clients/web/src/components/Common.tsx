@@ -5,10 +5,18 @@ import {
   EuiFlyout, EuiFlyoutBody, EuiFlyoutFooter, EuiFlyoutHeader, EuiFormRow, EuiLoadingSpinner,
   EuiText, EuiTextArea, EuiTitle, EuiToolTip, type IconType,
 } from "@elastic/eui";
-import { useId, useMemo } from "react";
+import { useEffect, useId, useMemo } from "react";
 import type { JsonObject } from "../api";
 
-export function PageTitle({ title, action, description }: { title: string; action?: ReactNode; description?: string }) {
+export function usePageTitle(title: string) {
+  const appName = useT()("雁字控制台");
+  useEffect(() => { document.title = `${title} | ${appName}`; }, [title, appName]);
+}
+
+export function PageTitle({ title, action, description, browserTitle = title }: {
+  title: string; action?: ReactNode; description?: string; browserTitle?: string;
+}) {
+  usePageTitle(browserTitle);
   return <header className="page-title">
     <div>
       <h1>{title}</h1>

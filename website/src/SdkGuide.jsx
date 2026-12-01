@@ -66,7 +66,7 @@ function ExternalLink({ url, children }) {
 }
 
 export function SdkGuide({ t }) {
-  return <section className="sdk-band" id="sdk">
+  return <section className="sdk-band" id="sdk" tabIndex={-1}>
     <div className="wrap section">
       <h2>{t.sdkTitle}</h2>
       <div className="sdk-guide">

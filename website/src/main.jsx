@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LinkButton } from "@cloudflare/kumo/components/button";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
-import { ArrowDown, ArrowDownRight, ArrowSquareOut, Code, DesktopTower, EnvelopeSimple, FlowArrow, GithubLogo, Globe, ListChecks, Package, SunDim } from "@phosphor-icons/react";
+import { ArrowDown, ArrowDownRight, ArrowSquareOut, Code, DesktopTower, EnvelopeSimple, FlowArrow, GithubLogo, Globe, ListChecks, Package, List, SunDim } from "@phosphor-icons/react";
 import "@cloudflare/kumo/styles/kumo-standalone";
 import "./style.css";
 import { copy } from "./copy";
@@ -19,6 +19,9 @@ const serverAssets = [
   "anser-x86_64-pc-windows-msvc.zip",
 ];
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+const compactNavigation = window.matchMedia("(max-width: 56rem)");
+const supportsPopover = "popover" in HTMLElement.prototype;
+const sections = ["features", "screenshots", "usage", "downloads", "sdk"];
 const galleryImages = import.meta.glob(
   "../../docs/screenshots/{en,zh-CN}/{server-schedules,server-plugins-catalog,server-delivery,server-tts,server-inbox-receipt,nsh-compose}.png",
   { eager: true, query: "?url", import: "default" },
@@ -34,7 +37,7 @@ const galleryScreens = [
 ];
 
 function ScreenshotGallery({ language, t }) {
-  return <section className="gallery-band" id="screenshots" aria-labelledby="gallery-title">
+  return <section className="gallery-band" id="screenshots" tabIndex={-1} aria-labelledby="gallery-title">
     <div className="wrap section">
       <h2 id="gallery-title">{t.galleryTitle}</h2>
       <div className="screenshot-grid">
@@ -86,7 +89,15 @@ function Website() {
     const preference = saved("anser.website.theme");
     return preference === "light" || preference === "dark" ? preference : "system";
   });
+  const [compact, setCompact] = useState(() => supportsPopover && compactNavigation.matches);
+  const menu = useRef(null);
   const t = copy[language];
+  useEffect(() => {
+    if (!supportsPopover) return;
+    const update = ({ matches }) => setCompact(matches);
+    compactNavigation.addEventListener("change", update);
+    return () => compactNavigation.removeEventListener("change", update);
+  }, []);
   useEffect(() => {
     document.documentElement.lang = language;
     document.title = t.title;
@@ -108,7 +119,15 @@ function Website() {
     <header className="top">
       <nav className="wrap top-inner" aria-label={t.name}>
         <a className="brand" href="#"><img src={logo} width="38" height="38" alt="" />{t.name}</a>
-        <div className="nav-links"><a href="#features">{t.features}</a><a href="#screenshots">{t.screenshots}</a><a href="#usage">{t.usage}</a><a href="#downloads">{t.downloads}</a><a href="#sdk">{t.sdk}</a></div>
+        {compact && <button className="site-menu-button" type="button" popoverTarget="site-sections" aria-controls="site-sections" aria-label={t.menu}>
+          <List size={22} aria-hidden="true" />
+        </button>}
+        <ul className="nav-links" id="site-sections" ref={menu} popover={compact ? "auto" : undefined}>
+          {sections.map((section) => <li key={section}><a href={`#${section}`} onClick={(event) => {
+            if (compact && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) menu.current.hidePopover();
+          }}>{t[section]}</a></li>)}
+          <li className="compact-source"><a href={repo}>{t.source}<ArrowSquareOut size={15} aria-hidden="true" /></a></li>
+        </ul>
         <div className="prefs">
           <label className="preference"><Globe size={17} aria-hidden="true" />
             <select aria-label={t.language} value={language} onChange={(e) => {
@@ -129,14 +148,14 @@ function Website() {
         </div>
       </nav>
     </header>
-    <main id="main">
+    <main id="main" tabIndex={-1}>
       <section className="wrap hero">
         <div className="hero-copy">
           <h1>{t.headline}</h1>
           <p>{t.description}</p>
           <div className="hero-actions">
             <LinkButton href="#downloads" variant="primary" size="lg" icon={ArrowDown}>{t.primary}</LinkButton>
-            <LinkButton href="#screenshots" variant="secondary" size="lg" icon={ArrowDownRight}>{t.preview}</LinkButton>
+            <a className="hero-preview" href="#screenshots">{t.preview}<ArrowDownRight size={16} aria-hidden="true" /></a>
           </div>
         </div>
         <figure className="console">
@@ -144,7 +163,7 @@ function Website() {
           <figcaption><DesktopTower size={16} aria-hidden="true" />{t.console}</figcaption>
         </figure>
       </section>
-      <section className="feature-band" id="features">
+      <section className="feature-band" id="features" tabIndex={-1}>
         <div className="wrap section">
           <h2>{t.featuresTitle}</h2>
           <div className="feature-grid">
@@ -162,7 +181,7 @@ function Website() {
         </div>
       </section>
       <ScreenshotGallery language={language} t={t} />
-      <section className="wrap section" id="usage">
+      <section className="wrap section" id="usage" tabIndex={-1}>
         <h2>{t.usageTitle}</h2>
         <div className="usage-grid">
           {t.usageCards.map(([title, detail, label, path]) =>
@@ -174,7 +193,7 @@ function Website() {
           )}
         </div>
       </section>
-      <section className="wrap section" id="downloads">
+      <section className="wrap section" id="downloads" tabIndex={-1}>
         <div className="section-heading">
           <h2>{t.downloadTitle}</h2>
           <a href={repo + "/releases"}>{t.releases} <ArrowSquareOut size={15} aria-hidden="true" /></a>

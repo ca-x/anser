@@ -2,7 +2,7 @@ import { useState } from "react";
 import { EuiIcon, EuiLink } from "@elastic/eui";
 import type { Api } from "../api";
 import logo from "../assets/logo.png";
-import { Failure, Progress } from "../components/Common";
+import { Failure, Progress, usePageTitle } from "../components/Common";
 import { useT } from "../preferences";
 import { useResource } from "../resources";
 import "./about.css";
@@ -11,6 +11,8 @@ const project = "https://github.com/ca-x/anser";
 
 export default function About({ api }: { api: Api }) {
   const t = useT();
+  const title = t("关于雁字");
+  usePageTitle(title);
   const info = useResource<{ version: string }>(api, "/info");
   const [expanded, setExpanded] = useState(false);
 
@@ -22,7 +24,7 @@ export default function About({ api }: { api: Api }) {
         <span>{t("标志的由来")} <EuiIcon type={expanded ? "chevronSingleUp" : "chevronSingleDown"} size="s" /></span>
       </button>
       <div className="page-title"><div>
-        <h1>{t("关于雁字")}</h1>
+        <h1>{title}</h1>
         <p>{t("从自己的服务器，把通知送到订阅的主题、设备和个人收件箱。")}</p>
       </div></div>
     </header>

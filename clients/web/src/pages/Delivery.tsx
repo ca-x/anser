@@ -106,7 +106,7 @@ export function MessageView({ api, id, navigate }: { api: Api; id: string; navig
 
   return <>
     <EuiButtonEmpty iconType="chevronSingleLeft" flush="left" size="s" onClick={() => navigate("/admin/messages")}>{t("投递记录")}</EuiButtonEmpty>
-    <PageTitle title={detail?.message?.title || t("投递详情")} action={<>
+    <PageTitle title={detail?.message?.title || t("投递详情")} browserTitle={t("投递详情")} action={<>
       <EuiButton onClick={data.reload} iconType="refresh">{t("刷新")}</EuiButton>
       {detail && <ReplayNotification api={api} item={detail} navigate={navigate} />}
     </>} />

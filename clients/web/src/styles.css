@@ -33,6 +33,8 @@
   --display-family: "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", STSong, SimSun, Georgia, serif;
 }
 
+html:has(.shell) { scroll-padding-block-start: calc(var(--header-height) + 12px); }
+
 :root[data-theme="dark"] {
   color-scheme: dark;
   --surface: #24201d;
@@ -101,22 +103,26 @@ code { overflow-wrap: anywhere; }
   border-inline-end: 1px solid var(--rule);
 }
 .nav-section + .nav-section { border-top: 1px solid var(--rule); margin-top: 6px; padding-top: 6px; }
-.nav-section summary {
+.nav-section-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 42px;
+  inline-size: 100%;
+  min-block-size: 42px;
   padding-inline: 13px;
+  border: 0;
   border-radius: 8px;
+  background: transparent;
   color: var(--ink);
   font-size: 13px;
   font-weight: 700;
+  text-align: start;
   cursor: pointer;
 }
-.nav-section summary::-webkit-details-marker { display: none; }
+.nav-section-toggle:focus-visible, .shell-header .nav-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nav-section-chevron { display: block; flex: none; }
-.nav-section[open] .nav-section-chevron { transform: rotate(90deg); }
+.nav-section-toggle[aria-expanded="true"] .nav-section-chevron { transform: rotate(90deg); }
 .nav-group {
   display: grid;
   gap: 2px;
@@ -141,8 +147,8 @@ code { overflow-wrap: anywhere; }
 }
 .nav-icon { display: block; flex: none; width: 24px; height: 24px; }
 .shell-header .nav-trigger { display: none; }
-.skip { position: absolute; z-index: 10; top: -90px; left: 16px; padding: 10px; background: var(--surface); }
-.skip:focus { top: 10px; }
+.skip { position: fixed; z-index: 10; top: 10px; left: 16px; padding: 10px; background: var(--surface); clip-path: inset(50%); }
+.skip:focus { clip-path: none; }
 
 .workspace { width: 100%; max-width: 1400px; min-width: 0; padding: 38px var(--workspace-inset) 64px; margin: 0 auto; }
 .page-title { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
@@ -184,7 +190,7 @@ code { overflow-wrap: anywhere; }
   font-weight: 500;
   line-height: 1.25;
 }
-.section-header > h3 { font-size: 15px; font-weight: 700; }
+.section-header > h3, .section-header > .routing-targets-title { font: 700 15px/1.25 system-ui, sans-serif; }
 .stack { display: flex; flex-direction: column; gap: 15px; min-width: 0; }
 /* EUI measures the accordion children to animate their height. Keep this
    spacing inside the measured box so the last control is fully reachable. */
@@ -248,7 +254,7 @@ code { overflow-wrap: anywhere; }
 .metric > dt .euiIcon { flex: none; color: var(--metric-ink); }
 .metric > dd { display: grid; gap: 4px; margin-top: 8px; }
 .metric dd strong { color: var(--metric-ink); font-size: clamp(28px, 3.6vw, 46px); font-variant-numeric: tabular-nums; font-weight: 730; line-height: 1; }
-.metric dd small { font-size: 12px; color: var(--muted); }
+.metric dd small { font-size: 13px; color: var(--muted); }
 .metric-success { --metric-ink: var(--success); }
 .metric-waiting { --metric-ink: var(--warning); }
 .metric-danger { --metric-ink: var(--danger); }
@@ -283,12 +289,29 @@ code { overflow-wrap: anywhere; }
   .workspace { padding: 30px 22px 56px; }
 }
 @media (max-width: 740px) {
-  .shell { --header-height: 56px; grid-template-columns: minmax(0,1fr); }
+  :root { --header-height: 56px; }
+  .shell { grid-template-columns: minmax(0,1fr); }
   .shell-header { padding-inline: 12px; }
-  .shell-header .nav-trigger { display: inline-flex; min-height: 44px; }
+  .shell-header .nav-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    gap: 8px;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    padding-inline: 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--accent);
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .shell-header .nav-trigger:hover, .shell-header .nav-trigger:active { background: var(--selected); }
   .sidebar { display: none; }
   .console-navigation-flyout .nav-group { padding-block: 4px; }
-  .console-navigation-flyout .nav-section summary { min-height: 44px; }
+  .console-navigation-flyout .nav-section-toggle { min-block-size: 44px; }
   .nav-group a { min-height: 44px; }
   .workspace { padding: 24px 16px 46px; }
   .page-title { align-items: start; flex-direction: column; margin-bottom: 18px; }
@@ -304,6 +327,10 @@ code { overflow-wrap: anywhere; }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   .data-surface { padding-inline: 12px; }
   .stack > .form-actions > button:only-child { inline-size: 100%; }
+}
+
+@media (max-width: 520px) and (min-height: 560px) {
+  html:has(.compose-form > .form-actions) { scroll-padding-block-end: calc(70px + env(safe-area-inset-bottom)); }
   .compose-form > .form-actions {
     position: sticky;
     inset-block-end: 0;
@@ -326,7 +353,7 @@ code { overflow-wrap: anywhere; }
   .nav-group a:not([aria-current="page"]):hover { background: color-mix(in srgb, var(--accent) 7%, var(--nav-group-surface)); color: var(--ink); }
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .nav-section summary:not(:focus-visible) .nav-section-chevron { transition: transform 120ms var(--ease-out); }
+  .nav-section-toggle:not(:focus-visible) .nav-section-chevron { transition: transform 120ms var(--ease-out); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .wordmark img { transition: transform 150ms var(--ease-out); }
@@ -358,9 +385,19 @@ code { overflow-wrap: anywhere; }
 }
 .preference-panel { width: min(220px, calc(100vw - 64px)); }
 .preference-button { min-inline-size: 44px; min-block-size: 44px; }
+:root .euiFormHelpText { color: var(--muted); font-size: 13px; }
+:root .euiFormLabel { font-size: 13px; }
+
+@media (max-height: 550px) {
+  .login { padding-block-start: max(66px, calc(env(safe-area-inset-top) + 56px)); }
+}
 
 @media (max-width: 390px) {
   .shell-header { gap: 6px; }
+}
+
+@media (max-width: 360px) {
+  .shell-header .nav-trigger > span { display: none; }
 }
 
 .profile-trigger {
@@ -379,7 +416,7 @@ code { overflow-wrap: anywhere; }
 .profile-dialog { width: min(440px, calc(100vw - 32px)); }
 @media (max-width: 740px) {
   .profile-trigger { min-width: 44px; justify-content: center; }
-  .profile-name, .profile-chevron { display: none; }
+  .profile-name, .profile-trigger .profile-chevron { display: none; }
 }
 
 .device-field { min-inline-size: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 7px; }

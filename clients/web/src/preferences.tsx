@@ -56,7 +56,6 @@ export function Preferences({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = language;
-    document.title = translate(language, "雁字控制台");
   }, [language]);
   useEffect(() => { document.documentElement.dataset.theme = color; }, [color]);
 

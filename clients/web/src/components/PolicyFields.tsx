@@ -42,7 +42,7 @@ export function PolicyFields({ value, update, channels, accounts }: {
           onChange={(event) => update({ ...value, success_criteria: event.target.value as Policy["success_criteria"] })} />
       </EuiFormRow>}
     </div>
-    <div className="section-header"><h3>{t("路由目标")}</h3><EuiButtonEmpty size="s" iconType="plus" onClick={() => update({ ...value, targets: [...value.targets, {}] })}>{t("添加目标")}</EuiButtonEmpty></div>
+    <div className="section-header"><h2 className="routing-targets-title">{t("路由目标")}</h2><EuiButtonEmpty size="s" iconType="plus" onClick={() => update({ ...value, targets: [...value.targets, {}] })}>{t("添加目标")}</EuiButtonEmpty></div>
     {value.targets.length === 0 && <EuiText size="s" color="subdued"><p>{t("无显式目标时使用所有启用账号。")}</p></EuiText>}
     {value.targets.map((target, index) => <fieldset className="target-row" key={index}>
       <legend>{t("目标 {number}", { number: index + 1 })}</legend>
