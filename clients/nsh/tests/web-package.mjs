@@ -14,8 +14,8 @@ try {
   await page.getByText("Preferences", { exact: true }).click();
   const appearance = page.getByRole("combobox", { name: "Appearance" });
   await appearance.click();
-  await page.getByText("Dark", { exact: true }).click();
-  assert.equal(await appearance.getAttribute("aria-valuetext"), "Dark");
+  await page.getByRole("option", { name: "Dark", exact: true }).click();
+  assert.equal((await appearance.textContent())?.trim(), "Dark");
   await appearance.click();
   assert.equal(await page.getByText("Omarchy desktop theme", { exact: true }).count(), 0);
   assert.deepEqual(errors, []);
