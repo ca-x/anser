@@ -232,7 +232,7 @@ export function Connection(props: {
         </If>
         <If when={!managing()}>
         <Panel>
-          <Text role="header" class="text-[22px] font-semibold text-foreground">
+          <Text role="header" class="text-(length:--text-hero) font-semibold text-foreground">
             {t("connection.connect_to_an_anser_server")}
           </Text>
           <If when={!props.embedded && !pair()?.code}>

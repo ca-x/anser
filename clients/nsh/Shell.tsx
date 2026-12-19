@@ -23,6 +23,7 @@ import { TabBar } from "nsh/mobile";
 import { Head } from "nsh/web";
 import { messageFor, type AnserApi } from "./api";
 import appIcon from "./assets/logo.png";
+import logOutIcon from "./assets/icons/log-out.svg";
 import accountIcon from "./assets/navigation/id-badge.svg";
 import historyIcon from "./assets/navigation/history.svg";
 import inboxIcon from "./assets/navigation/inbox.svg";
@@ -32,6 +33,7 @@ import tagIcon from "./assets/navigation/tag.svg";
 import { SpeechPlayer, speechPlayback, type SpeechPlayback } from "./components/Speech";
 import { Action, Hint, Panel } from "./components/Controls";
 import { AccountMenu } from "./components/AccountMenu";
+import { Icon } from "./components/Icon";
 import { Brand, WorkspacePage } from "./components/Workspace";
 import { NotificationControls, PreferenceControls } from "./components/Preferences";
 import { ServerProfiles } from "./components/ServerProfiles";
@@ -572,7 +574,7 @@ function Workspace(props: {
               <Button
                 accessibilityLabel={t(collapsed() ? "shell.expand_sidebar" : "shell.collapse_sidebar")}
                 tooltip={navigationTip(t(collapsed() ? "shell.expand_sidebar" : "shell.collapse_sidebar"))}
-                class="min-h-11 min-w-11 items-center justify-center rounded-(--radius) hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                class="min-h-11 min-w-11 items-center justify-center rounded-(--radius) hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring transition duration-150 ease-out active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100"
                 onPress={() => {
                   if (!reduceMotion()) LayoutAnimation.configureNext(
                     LayoutAnimation.create(180, "easeInEaseOut", "opacity"),
@@ -580,7 +582,10 @@ function Workspace(props: {
                   props.preferences.toggleSidebar();
                 }}
               >
-                <Text accessibilityElementsHidden class="text-lg text-foreground">{collapsed() ? "›" : "‹"}</Text>
+                <Icon
+                  name={collapsed() ? "chevron-right" : "chevron-left"}
+                  class="size-4 tint-foreground"
+                />
               </Button>
             </View>
             <Scroll class="min-h-0 flex-1">
@@ -633,8 +638,10 @@ function Workspace(props: {
                 class="self-start"
               />
               <Action
-                label={collapsed() ? "↪" : t("shell.disconnect")}
+                label={t("shell.disconnect")}
                 accessibilityLabel={t("shell.disconnect")}
+                icon={logOutIcon}
+                iconOnly={collapsed()}
                 tooltip={collapsed() ? navigationTip(t("shell.disconnect")) : undefined}
                 onPress={() => props.onDisconnect()}
                 kind="quiet"

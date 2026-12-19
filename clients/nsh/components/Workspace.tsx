@@ -3,6 +3,7 @@ import { Image, Scroll, Text, View, type JSX } from "nsh";
 import { NavPage } from "nsh/base";
 import { Action } from "./Controls";
 import logo from "../assets/logo.png";
+import chevronLeftIcon from "../assets/icons/chevron-left.svg";
 
 export function Brand(props: { compact?: boolean; iconOnly?: boolean }) {
   return (
@@ -22,7 +23,7 @@ export function Brand(props: { compact?: boolean; iconOnly?: boolean }) {
         class={
           props.compact
             ? "text-lg font-semibold text-foreground"
-            : "text-[26px] font-semibold text-foreground"
+            : "text-(length:--text-page) font-semibold text-foreground"
         }
       >
         {t("workspace.anser")}
@@ -47,8 +48,9 @@ export function WorkspacePage(props: {
           <View class="min-h-16 w-full max-w-4xl flex-row items-center gap-2 self-center px-4 md:px-8">
             <If when={props.back}>
               <Action
-                label={`‹ ${t("workspace.back")}`}
+                label={t("workspace.back")}
                 accessibilityLabel={t("workspace.back")}
+                icon={chevronLeftIcon}
                 onPress={() => props.back?.()}
                 kind="quiet"
               />
@@ -105,7 +107,7 @@ export function RecordRow(props: {
           {props.title}
         </Text>
         <If when={props.subtitle}>
-          <Text class="text-[13px] text-muted-foreground">
+          <Text class="text-(length:--text-aux) text-muted-foreground">
             {props.subtitle}
           </Text>
         </If>

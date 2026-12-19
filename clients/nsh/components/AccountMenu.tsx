@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
-import { Menu, MenuItem } from "nsh/base";
+import { Button, Menu, MenuItem } from "nsh/base";
 import { t } from "nsh/i18n";
+import { Icon } from "./Icon";
 import { ProfileAvatar } from "./ProfileAvatar";
 
 export function AccountMenu(props: {
@@ -12,19 +13,21 @@ export function AccountMenu(props: {
   onSecurity: () => void;
 }) {
   const itemClass =
-    "min-h-11 justify-center rounded-(--radius) px-3 py-2 hover:bg-muted focus:bg-muted active:bg-accent";
+    "min-h-11 justify-center rounded-(--radius) px-3 py-2 hover:bg-muted focus:bg-muted active:bg-accent transition-colors duration-100 motion-reduce:transition-none";
   return (
     <Menu
       placement="top"
       align="start"
       offset={4}
       class={props.server || props.iconOnly ? "min-w-0" : "min-w-0 flex-1"}
-      popupClass="min-w-44 rounded-(--radius) border border-border bg-popover p-1.5 shadow-md"
+      popupClass="min-w-44 rounded-(--radius) border border-border bg-popover p-1.5 shadow-md transition duration-150 ease-out motion-reduce:transition-none"
+      popupStartingClass="opacity-0 scale-95"
+      popupEndingClass="opacity-0 scale-95"
       backdropClass="bg-foreground/30"
       trigger={
-        <View
+        <Button
           accessibilityLabel={t("profile.menu")}
-          class="min-h-12 min-w-0 flex-row items-center gap-2 rounded-(--radius) px-2 py-1.5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+          class={`min-h-12 min-w-0 flex-row items-center gap-2 rounded-(--radius) px-2 py-1.5 hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring transition duration-150 ease-out motion-reduce:transition-none ${props.iconOnly ? "" : "flex-1"}`}
         >
           <ProfileAvatar name={props.name} avatar={props.avatar} />
           <If when={!props.iconOnly}>
@@ -38,14 +41,9 @@ export function AccountMenu(props: {
               </Text>
             </If>
           </View>
-          <Text
-            accessibilityElementsHidden
-            class="text-sm text-muted-foreground"
-          >
-            ⌄
-          </Text>
+          <Icon name="chevron-down" class="size-4 tint-muted-foreground" />
           </If>
-        </View>
+        </Button>
       }
     >
       <MenuItem class={itemClass} onSelect={props.onProfile}>

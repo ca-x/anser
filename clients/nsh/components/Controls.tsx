@@ -1,6 +1,7 @@
 import { t } from "nsh/i18n";
 import { Image, Text, View, type ImageAsset, type JSX } from "nsh";
 import { AlertDialog, Button, Input, Select, Switch } from "nsh/base";
+import { Icon } from "./Icon";
 
 type ButtonKind = "primary" | "secondary" | "quiet" | "danger";
 
@@ -36,7 +37,7 @@ export function Action(props: {
       testID={props.testID}
       tooltip={props.tooltip}
       accessibilityLabel={props.accessibilityLabel ?? (props.iconOnly ? props.label : undefined)}
-      class={`min-h-12 items-center justify-center rounded-(--radius) px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 transition-colors duration-100 motion-reduce:transition-none ${buttonSurfaces[props.kind ?? "secondary"]} ${props.icon ? "flex-row gap-2" : ""} ${props.class ?? ""}`}
+      class={`min-h-12 items-center justify-center rounded-(--radius) px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 transition duration-150 ease-out motion-reduce:transition-none ${props.iconOnly ? "active:scale-95" : "active:scale-[0.97]"} motion-reduce:active:scale-100 ${buttonSurfaces[props.kind ?? "secondary"]} ${props.icon ? "flex-row gap-2" : ""} ${props.class ?? ""}`}
     >
       <If when={props.icon}>
         {(icon) => (
@@ -85,10 +86,10 @@ export function Field(props: {
         autoCorrect={!props.masked && props.autoCapitalize === "sentences"}
         keyboardType={props.keyboard ?? "default"}
         autoCapitalize={props.autoCapitalize ?? "none"}
-        readonly={props.disabled}
+        disabled={props.disabled}
         onSubmit={props.onSubmit}
         testID={props.testID}
-        class={`min-h-12 rounded-(--radius) border border-input bg-card px-3 py-2.5 text-base text-foreground focus:border-ring ${props.multiline ? "min-h-28" : ""}`}
+        class={`min-h-12 rounded-(--radius) border border-input bg-card px-3 py-2.5 text-base text-foreground transition duration-150 ease-out motion-reduce:transition-none focus:border-ring focus:ring-2 focus:ring-ring disabled:opacity-50 ${props.multiline ? "min-h-28" : ""}`}
       />
       <If when={props.hint}>
         <Hint>{props.hint}</Hint>
@@ -122,12 +123,14 @@ export function Choice(props: {
         accessibilityLabel={props.label}
         offset={4}
         class="rounded-(--radius) focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-        popupClass="rounded-(--radius) border border-border bg-popover p-1.5 shadow-sm"
+        popupClass="rounded-(--radius) border border-border bg-popover p-1.5 shadow-sm transition duration-150 ease-out motion-reduce:transition-none"
+        popupStartingClass="opacity-0 scale-95"
+        popupEndingClass="opacity-0 scale-95"
         backdropClass="bg-foreground/30"
         itemClass="min-h-12 rounded-(--radius) px-3 py-2 text-sm text-popover-foreground focus:bg-muted selected:bg-accent disabled:opacity-50"
         renderItem={props.renderLabel ? (entry) => props.renderLabel!(entry.value, entry.title) : undefined}
         trigger={
-          <View class="min-h-12 flex-row items-center justify-between gap-2 rounded-(--radius) border border-input bg-card px-3 py-2.5">
+          <View class="min-h-12 flex-row items-center justify-between gap-2 rounded-(--radius) border border-input bg-card px-3 py-2.5 hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 transition duration-150 ease-out motion-reduce:transition-none">
             <If when={props.renderLabel && selectedItem()} else={<Text
               class={
                 props.value == null
@@ -141,7 +144,7 @@ export function Choice(props: {
             </Text>}>
               {(item) => props.renderLabel?.(item().value, item().title)}
             </If>
-            <Text class="text-sm text-muted-foreground">⌄</Text>
+            <Icon name="chevron-down" class="size-4 tint-muted-foreground" />
           </View>
         }
       />
@@ -172,7 +175,7 @@ export function Toggle(props: {
 
 export function Hint(props: { children?: JSX.Element }) {
   return (
-    <Text class="text-[13px] leading-5 text-muted-foreground">
+    <Text class="text-(length:--text-aux) leading-5 text-muted-foreground">
       {props.children}
     </Text>
   );
@@ -217,7 +220,7 @@ export function ReadState(props: {
 export function Section(props: { title: string; children?: JSX.Element }) {
   return (
     <View class="gap-3">
-      <Text role="header" class="text-[19px] font-semibold text-foreground">
+      <Text role="header" class="text-(length:--text-section) font-semibold text-foreground">
         {props.title}
       </Text>
       {props.children}

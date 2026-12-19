@@ -223,7 +223,7 @@ export function ProxyEditor(props: {
             }}
           />
           <If when={!replace()}>
-            <Hint>{t("proxies.current_origin", { url: original?.url })}</Hint>
+            <Hint>{t("proxies.current_origin", { url: original?.url ?? "" })}</Hint>
             <If when={original?.authenticated}>
               <Hint>{t("proxies.saved_auth")}</Hint>
             </If>

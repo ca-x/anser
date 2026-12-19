@@ -293,10 +293,10 @@ export function Targets(props: {
             subtitle={[
               target().weight == null
                 ? ""
-                : t("routing.target_weight", { weight: target().weight }),
+                : t("routing.target_weight", { weight: target().weight! }),
               target().priority == null
                 ? ""
-                : t("routing.target_priority", { priority: target().priority }),
+                : t("routing.target_priority", { priority: target().priority! }),
             ]
               .filter(Boolean)
               .join(" · ")}

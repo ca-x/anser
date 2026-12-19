@@ -874,11 +874,7 @@ pub(crate) async fn enqueue_one(tx: &mut SqliteConnection, input: Submission) ->
     } else if subscriptions.is_empty() {
         groups.push((
             None,
-            expand(
-                &candidates,
-                explicit.as_deref().unwrap_or(&policy.targets),
-                input.topic.is_none() && explicit.is_none(),
-            )?,
+            expand(&candidates, explicit.as_deref().unwrap_or(&policy.targets))?,
         ));
     } else {
         for subscription in &subscriptions {
@@ -906,7 +902,7 @@ pub(crate) async fn enqueue_one(tx: &mut SqliteConnection, input: Submission) ->
                 .as_deref()
                 .or(configured)
                 .unwrap_or(&policy.targets);
-            groups.push((Some(subscription), expand(&candidates, targets, false)?));
+            groups.push((Some(subscription), expand(&candidates, targets)?));
         }
     }
     if groups.iter().map(|(_, group)| group.len()).sum::<usize>() > MAX_TARGETS {
@@ -1068,22 +1064,9 @@ async fn replay_targets(
     Ok(rows)
 }
 
-fn expand<'a>(
-    candidates: &'a [CandidateRow],
-    targets: &[Target],
-    allow_all: bool,
-) -> Result<Vec<Planned<'a>>> {
-    if targets.is_empty() && !allow_all {
-        return Ok(Vec::new());
-    }
+fn expand<'a>(candidates: &'a [CandidateRow], targets: &[Target]) -> Result<Vec<Planned<'a>>> {
     let mut selected = HashSet::new();
     let mut output = Vec::new();
-    let default = Target::default();
-    let targets = if targets.is_empty() {
-        std::slice::from_ref(&default)
-    } else {
-        targets
-    };
     for target in targets {
         for candidate in candidates {
             if target
@@ -1190,6 +1173,16 @@ mod tests {
             )
             .await
             .unwrap();
+        store
+            .set_default_policy(&Policy {
+                targets: vec![Target {
+                    account_id: Some("account".into()),
+                    ..Target::default()
+                }],
+                ..Policy::default()
+            })
+            .await
+            .unwrap();
         (temp, store)
     }
 
@@ -1218,6 +1211,21 @@ mod tests {
             listing: None,
             speech: None,
         }
+    }
+
+    #[tokio::test]
+    async fn empty_default_route_never_matches_all_accounts() {
+        let (_temp, store) = fixture().await;
+        store.set_default_policy(&Policy::default()).await.unwrap();
+        assert!(matches!(
+            store.enqueue(submission(None)).await,
+            Err(DataError::NoTargets)
+        ));
+
+        let mut explicit = submission(None);
+        explicit.request.channels = Some(vec![Selector::Name("ntfy".into())]);
+        let receipt = store.enqueue(explicit).await.unwrap();
+        assert_eq!(receipt.status, "pending");
     }
 
     #[tokio::test]
@@ -1356,6 +1364,22 @@ mod tests {
         let (_temp, store) = fixture().await;
         sqlx::query("INSERT INTO accounts(id,space_id,channel,name,encrypted_config) VALUES ('second','default','ntfy','second',X'01')")
             .execute(&store.0).await.unwrap();
+        store
+            .set_default_policy(&Policy {
+                targets: vec![
+                    Target {
+                        account_id: Some("account".into()),
+                        ..Target::default()
+                    },
+                    Target {
+                        account_id: Some("second".into()),
+                        ..Target::default()
+                    },
+                ],
+                ..Policy::default()
+            })
+            .await
+            .unwrap();
         for callback_enabled in [false, true] {
             let mut input = submission(None);
             input.request.strategy = Some(

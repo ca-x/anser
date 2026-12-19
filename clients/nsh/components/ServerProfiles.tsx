@@ -4,6 +4,7 @@ import { t } from "nsh/i18n";
 import { messageFor } from "../api";
 import { serverLabel, type ServerProfile, type Servers } from "../servers";
 import { Action, confirm, Field, Hint, Panel, Problem, Section } from "./Controls";
+import { Icon } from "./Icon";
 
 export function ServerTags(props: {
   items: ServerProfile[];
@@ -38,7 +39,7 @@ export function SelectionTags(props: {
                 <If when={selected()} else={
                   <View accessibilityElementsHidden class="size-3 rounded-full border border-input" />
                 }>
-                  <Text accessibilityElementsHidden class="text-accent-foreground">✓</Text>
+                  <Icon name="check" class="size-3 tint-accent-foreground" />
                 </If>
               }
               class={`min-h-11 max-w-full flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 transition-colors duration-100 motion-reduce:transition-none ${selected() ? "border-primary bg-accent" : "border-border bg-card hover:bg-muted"}`}
@@ -114,7 +115,7 @@ export function ServerProfiles(props: {
                   <Button
                     accessibilityLabel={t("servers.select_name", { name: label() })}
                     selected={active() || props.selected === server().origin}
-                    class="min-h-12 min-w-0 flex-1 justify-center gap-0.5 rounded-(--radius) px-3 py-2 hover:bg-muted active:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                    class="min-h-12 min-w-0 flex-1 justify-center gap-0.5 rounded-(--radius) px-3 py-2 hover:bg-muted active:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-100 motion-reduce:transition-none"
                     onPress={() => props.onChoose(server().origin)}
                   >
                     <Text class="line-clamp-1 text-sm font-semibold text-foreground">{label()}</Text>

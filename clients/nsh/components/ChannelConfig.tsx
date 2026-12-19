@@ -1,4 +1,4 @@
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { locale, openUrl, signal, View } from "nsh";
 import { ApiError } from "../api";
 import { builtInChannel } from "../channelNames";
@@ -47,7 +47,7 @@ function channelText(
   fallback: string,
 ): string {
   if (!isBuiltIn) return fallback;
-  const translation = t(key);
+  const translation = t(key as TranslationKey);
   return translation.endsWith(`.${key}`) ? fallback : translation;
 }
 

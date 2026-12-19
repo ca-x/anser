@@ -143,7 +143,7 @@ function DeliveryRecord(props: { delivery: Delivery; channels: Channel[] }) {
                   <If when={attempt().latency != null}>
                     <Hint>
                       {t("history.attempt_duration", {
-                        duration: attempt().latency,
+                        duration: attempt().latency!,
                       })}
                     </Hint>
                   </If>
@@ -255,7 +255,7 @@ export function MessageDetail(props: {
               <View class="flex-row flex-wrap items-center justify-between gap-2">
                 <Text
                   role="header"
-                  class="min-w-0 flex-1 text-[19px] font-semibold text-foreground"
+                  class="min-w-0 flex-1 text-(length:--text-section) font-semibold text-foreground"
                 >
                   {message().message?.title || t("history.notification")}
                 </Text>

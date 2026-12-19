@@ -1,6 +1,12 @@
 {
   "cssVars": {
-    "theme": { "radius": "0.375rem" },
+    "theme": {
+      "radius": "0.375rem",
+      "text-aux": "13px",
+      "text-section": "19px",
+      "text-hero": "22px",
+      "text-page": "26px"
+    },
     "light": {
       "background": "#F8F6F2",
       "foreground": "#25201C",

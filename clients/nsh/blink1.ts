@@ -7,7 +7,8 @@ import type { Preferences } from "./preferences";
 
 function lightError(error: unknown) {
   const message = String(error);
-  for (const code of ["blink1_device_unavailable", "blink1_device_busy", "blink1_device_disconnected", "blink1_worker"]) {
+  const codes = ["blink1_device_unavailable", "blink1_device_busy", "blink1_device_disconnected", "blink1_worker"] as const;
+  for (const code of codes) {
     if (message.includes(code)) return t(`blink1.${code}`);
   }
   const detail = message.split("blink1_invalid_config: ")[1]?.split("\n")[0];

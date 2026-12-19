@@ -34,11 +34,10 @@ jobs:
       - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
         with:
           node-version: 24
-      # The first NSH release with nshm support is still pending.
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
         with:
           repository: longbridge/nsh
-          ref: 21080f1cccc081d28c509817d6f95c5e06419251
+          ref: b799cb02bf7b01ffec81b2d2df6b42fee56f9b74
           path: .nsh-upstream
           persist-credentials: false
       - name: Install Linux build dependencies
@@ -104,7 +103,7 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/client-macos"
-          nsh package clients/nsh --target macos --out "$out"
+          nsh package clients/nsh --target macos --sign - --out "$out"
           apps=("$out"/*.app)
           test "${#apps[@]}" -eq 1 && test -d "${apps[0]}"
           codesign --verify --strict "${apps[0]}"

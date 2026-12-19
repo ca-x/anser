@@ -106,7 +106,7 @@ function DefaultRouteEditor(props: {
         channels={props.channels}
         accounts={accounts.items()}
         title={t("default_route.default_targets")}
-        emptyLabel={t("default_route.with_no_targets_specified_all_available")}
+        emptyLabel={t("default_route.no_targets_no_delivery")}
         allowOverrides
       />
       <If when={accounts.next()}>

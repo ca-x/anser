@@ -1,4 +1,4 @@
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import type {
   Acceptance,
   Account,
@@ -85,7 +85,7 @@ function pagePath(path: string, cursor?: string | null) {
   return `${path}${separator}cursor=${encodeURIComponent(cursor)}`;
 }
 
-const authErrors = new Map([
+const authErrors = new Map<string, TranslationKey>([
   ["totp_required", "security.second_factor_required"],
   ["invalid_totp", "security.invalid_code"],
   ["invalid_password", "security.invalid_password"],
@@ -96,7 +96,7 @@ const authErrors = new Map([
   ["invalid_avatar", "profile.avatar_rejected"],
 ]);
 
-const topicPasswordErrors = new Map([
+const topicPasswordErrors = new Map<string, TranslationKey>([
   ["topic_password_required", "api.topic_password_required"],
   ["invalid_topic_password", "api.invalid_topic_password"],
 ]);

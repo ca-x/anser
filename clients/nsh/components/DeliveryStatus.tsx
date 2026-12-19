@@ -1,9 +1,9 @@
-import { t } from "nsh/i18n";
+import { t, type TranslationKey } from "nsh/i18n";
 import { locale, Text } from "nsh";
 
 const statuses: Record<
   string,
-  { label: string; style: string; live?: boolean }
+  { label: TranslationKey; style: string; live?: boolean }
 > = {
   pending: {
     label: "delivery_status.queued",
@@ -35,14 +35,10 @@ export function activeStatus(value: string) {
 }
 
 export function DeliveryStatus(props: { value: string }) {
-  const status = () =>
-    statuses[props.value] ?? {
-      label: props.value,
-      style: "text-muted-foreground",
-    };
+  const status = statuses[props.value];
   return (
-    <Text class={`text-sm font-semibold ${status().style}`}>
-      {statuses[props.value] ? t(status().label) : status().label}
+    <Text class={`text-sm font-semibold ${status?.style ?? "text-muted-foreground"}`}>
+      {status ? t(status.label) : props.value}
     </Text>
   );
 }

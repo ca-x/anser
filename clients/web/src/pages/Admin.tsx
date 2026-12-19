@@ -45,7 +45,7 @@ export function DefaultRoute({ api }: { api: Api }) {
   const channels = useResource<Page<Channel>>(api, "/channels");
   const accounts = usePage<Account>(api, "/accounts");
   return <>
-    <PageTitle title={t("默认路由")} description={t("未指定主题和渠道的直接投递使用此策略。")} />
+    <PageTitle title={t("默认路由")} description={t("未指定主题和渠道的直接投递只发送到此路由明确列出的目标。")} />
     <Failure message={policy.error ?? channels.error ?? accounts.error} retry={() => { policy.reload(); channels.reload(); accounts.reload(); }} />
     {policy.loading && <Progress />}
     {policy.data && <DefaultRouteForm api={api} initial={policy.data} accounts={accounts.items} channels={channels.data?.items ?? []}

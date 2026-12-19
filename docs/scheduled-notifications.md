@@ -1,6 +1,6 @@
 # Scheduled notifications
 
-Open **Scheduled tasks**, select an installed task such as wttr.in weather or certificate expiry, and fill in its options. Choose an enabled Topic or use the server's default route.
+Open **Scheduled tasks**, select an installed task such as wttr.in weather or certificate expiry, and fill in its options. Choose an enabled Topic or use the targets explicitly configured on the server's default route. A default route with no targets delivers nothing, so configure its targets first or pick a Topic.
 
 - **Fixed interval** runs every specified number of minutes, hours, or days. A day is 24 hours and the longest interval is 30 days. Set an optional first run in your local time zone. Later runs are scheduled one interval after the preceding run finishes.
 - **Weekly** runs at a chosen local time on one or more days from Monday through Sunday, in the selected time zone. If a daylight saving change skips that time, the occurrence is skipped. If the clock repeats the same time, the earlier occurrence is used.

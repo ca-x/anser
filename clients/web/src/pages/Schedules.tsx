@@ -70,7 +70,7 @@ export default function Schedules({ api }: { api: Api }) {
     list.reload();
   });
   return <>
-    <PageTitle title={t("定时任务")} description={t("定时运行任务插件，把生成的通知发送到指定主题或默认路由。")}
+    <PageTitle title={t("定时任务")} description={t("定时运行任务插件，把生成的通知发送到指定主题或默认路由中明确配置的目标。")}
       action={<div className="row-actions">
         <EuiButtonEmpty size="s" iconType="refresh" onClick={list.reload}>{t("刷新")}</EuiButtonEmpty>
         <EuiButton size="s" fill iconType="plusCircle" onClick={() => setEditor("new")}>{t("创建定时推送")}</EuiButton>
