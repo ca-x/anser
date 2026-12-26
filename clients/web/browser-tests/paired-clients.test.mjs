@@ -54,10 +54,19 @@ test("name a pairing code and manage the paired session from desktop and mobile"
   await page.getByText("No paired clients yet").waitFor();
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    const left = async (selector) => (await page.locator(selector).boundingBox()).x;
-    assert.ok(Math.abs(await left(".paired-clients .data-empty") - await left(".pair-layout form")) < 1);
-    assert.ok(Math.abs(await left(".euiEmptyPrompt__icon") - await left(".euiEmptyPrompt__content")) < 1);
-    assert.ok(Math.abs(await left(".pair-layout button[type=submit]") - await left(".pair-layout input[type=url]")) < 1);
+    // Resizing can move both elements by the sidebar width between two boundingBox calls.
+    await page.locator(".sidebar").waitFor({ state: width === 375 ? "detached" : "visible" });
+    const offsets = await page.evaluate(() => {
+      const left = (selector) => document.querySelector(selector).getBoundingClientRect().left;
+      return {
+        empty: left(".paired-clients .data-empty") - left(".pair-layout form"),
+        icon: left(".euiEmptyPrompt__icon") - left(".euiEmptyPrompt__content"),
+        submit: left(".pair-layout button[type=submit]") - left(".pair-layout input[type=url]"),
+      };
+    });
+    for (const [name, offset] of Object.entries(offsets)) {
+      assert.ok(Math.abs(offset) < 1, `${name} offset at ${width}px: ${offset}px`);
+    }
   }
   await page.getByLabel("Device name (optional)").fill("Tablet");
   await page.getByRole("button", { name: "Generate pairing code" }).click();
