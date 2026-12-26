@@ -35,10 +35,10 @@ export function activeStatus(value: string) {
 }
 
 export function DeliveryStatus(props: { value: string }) {
-  const status = statuses[props.value];
+  const status = () => statuses[props.value];
   return (
-    <Text class={`text-sm font-semibold ${status?.style ?? "text-muted-foreground"}`}>
-      {status ? t(status.label) : props.value}
+    <Text class={`text-sm font-semibold ${status()?.style ?? "text-muted-foreground"}`}>
+      {status() ? t(status().label) : props.value}
     </Text>
   );
 }

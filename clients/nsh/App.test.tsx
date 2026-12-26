@@ -593,12 +593,13 @@ test("unread filter follows read receipts and survives returning from detail", a
 
 test("failed delivery history keeps the filter on subsequent pages and resets the cursor", async () => {
   const entry = (id: string, status: string) => ({ id, status, message: { title: id, body: id }, created_at: 1780000000000 });
+  let pending = true;
   const app = await open("./App.tsx", {
     platform: "linux", locale: "zh-CN", width: 1120, height: 760,
     network: {
       ...baseNetwork(),
       [`${endpoints}/info`]: { body: { version: "0.11.0", features: { message_outcome: true } } },
-      [`${endpoints}/messages`]: { body: page([entry("delivered", "success")]) },
+      [`${endpoints}/messages`]: () => ({ body: page([entry("backup", pending ? "pending" : "failed"), entry("delivered", "success")]) }),
       [`${endpoints}/messages?outcome=failed`]: { body: page([entry("backup", "failed")], "cursor1") },
       [`${endpoints}/messages?outcome=failed&cursor=cursor1`]: { body: page([entry("report", "dead")]) },
     },
@@ -606,11 +607,17 @@ test("failed delivery history keeps the filter on subsequent pages and resets th
   await login(app);
   await app.press("role:button[投递]");
   await app.waitFor("delivered");
+  await app.waitFor("待投递");
+  pending = false;
+  await app.press("刷新");
+  await app.waitFor("失败");
+  expect(app.shows("待投递")).toBe(false);
   await app.press("id:filter-only");
+  await app.waitUntil(() => !app.shows("delivered"));
   await app.waitFor("backup");
-  expect(app.shows("delivered")).toBe(false);
   await app.press("加载更多");
   await app.waitFor("report");
+  await app.waitFor("死信");
   await app.press("id:filter-all");
   await app.waitFor("delivered");
   expect(app.shows("report")).toBe(false);

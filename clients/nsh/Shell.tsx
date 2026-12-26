@@ -22,7 +22,7 @@ import { Head } from "nsh/web";
 import { messageFor, type AnserApi } from "./api";
 import appIcon from "./assets/logo.png";
 import { Icon } from "nsh-icon";
-import { ChevronLeft, ChevronRight, History as HistoryIcon, IdBadge, Inbox as InboxIcon, LogOut, Send, Settings, Tag } from "nsh-icon-kubai";
+import { ChevronLeft, ChevronRight, History as HistoryIcon, IdBadge, Inbox as InboxIcon, LogOut, Send, Server, Settings, Tag } from "nsh-icon-kubai";
 import { SpeechPlayer, speechPlayback, type SpeechPlayback } from "./components/Speech";
 import { Action, Hint, Panel } from "./components/Controls";
 import { AccountMenu } from "./components/AccountMenu";
@@ -585,7 +585,7 @@ function Workspace(props: {
                 class={`min-h-11 items-center rounded-(--radius) hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-100 motion-reduce:transition-none ${collapsed() ? "justify-center" : "flex-row gap-2.5 px-3 py-2"} ${showingServers() ? "bg-accent" : ""}`}
                 onPress={openServers}
               >
-                <Icon icon={IdBadge} size={22} class="text-muted-foreground" />
+                <Icon icon={Server} size={22} class="text-muted-foreground" />
                 <If when={!collapsed()}>
                   <Text class={showingServers() ? "text-sm font-semibold text-accent-foreground" : "text-sm text-foreground"}>{t("servers.title")}</Text>
                 </If>
