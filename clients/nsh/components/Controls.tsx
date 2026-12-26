@@ -1,21 +1,17 @@
 import { t } from "nsh/i18n";
-import { Image, Text, View, type ImageAsset, type JSX } from "nsh";
-import { AlertDialog, Button, Input, Select, Switch } from "nsh/base";
-import { Icon } from "./Icon";
+import { Text, View, type JSX } from "nsh";
+import { AlertDialog, Select } from "nsh/base";
+import { Button, Input, Switch, Tabs, TabsList, TabsTrigger, Textarea, type ButtonVariant } from "nsh-ui";
+import { Icon } from "nsh-icon";
+import { ChevronDown } from "nsh-icon-kubai";
 
 type ButtonKind = "primary" | "secondary" | "quiet" | "danger";
 
-const buttonSurfaces: Record<ButtonKind, string> = {
-  primary: "bg-primary active:opacity-80",
-  secondary: "border border-input bg-card hover:bg-muted active:bg-accent",
-  quiet: "hover:bg-muted active:bg-accent",
-  danger: "border border-destructive hover:bg-muted active:bg-accent",
-};
-const buttonText: Record<ButtonKind, string> = {
-  primary: "text-primary-foreground",
-  secondary: "text-foreground",
-  quiet: "text-foreground",
-  danger: "text-destructive",
+const variants: Record<ButtonKind, ButtonVariant> = {
+  primary: "default",
+  secondary: "outline",
+  quiet: "ghost",
+  danger: "destructive",
 };
 
 export function Action(props: {
@@ -26,7 +22,7 @@ export function Action(props: {
   class?: string;
   testID?: string;
   accessibilityLabel?: string;
-  icon?: ImageAsset;
+  icon?: string;
   iconOnly?: boolean;
   tooltip?: JSX.Element;
 }) {
@@ -37,25 +33,32 @@ export function Action(props: {
       testID={props.testID}
       tooltip={props.tooltip}
       accessibilityLabel={props.accessibilityLabel ?? (props.iconOnly ? props.label : undefined)}
-      class={`min-h-12 items-center justify-center rounded-(--radius) px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 transition duration-150 ease-out motion-reduce:transition-none ${props.iconOnly ? "active:scale-95" : "active:scale-[0.97]"} motion-reduce:active:scale-100 ${buttonSurfaces[props.kind ?? "secondary"]} ${props.icon ? "flex-row gap-2" : ""} ${props.class ?? ""}`}
+      variant={variants[props.kind ?? "secondary"]}
+      size="lg"
+      iconOnly={props.iconOnly}
+      class={`min-h-12 ${props.iconOnly ? "min-w-12" : ""} ${props.class ?? ""}`}
     >
-      <If when={props.icon}>
-        {(icon) => (
-          <Image
-            src={icon()}
-            class="size-6 shrink-0"
-            fadeDuration={0}
-            accessibilityElementsHidden
-          />
-        )}
-      </If>
-      <If when={!props.iconOnly}><Text
-        class={`text-sm font-semibold ${buttonText[props.kind ?? "secondary"]}`}
-      >
-        {props.label}
-      </Text>
-      </If>
+      <If when={props.icon}>{(icon) => <Icon icon={icon()} size={20} class="text-foreground" />}</If>
+      <If when={!props.iconOnly}>{props.label}</If>
     </Button>
+  );
+}
+
+export function ListFilter(props: {
+  label: string;
+  filter: string;
+  count?: number;
+  active: boolean;
+  onChange: (active: boolean) => void;
+}) {
+  return (
+    <Tabs class="self-start" value={props.active ? "filtered" : "all"}
+      onChange={({ value }) => props.onChange(value === "filtered")}>
+      <TabsList size="lg" accessibilityLabel={props.label}>
+        <TabsTrigger value="all" testID="filter-all">{t("common.all")}</TabsTrigger>
+        <TabsTrigger value="filtered" testID="filter-only" count={props.count?.toString()}>{props.filter}</TabsTrigger>
+      </TabsList>
+    </Tabs>
   );
 }
 
@@ -76,21 +79,37 @@ export function Field(props: {
   return (
     <View class="gap-1.5">
       <Text class="text-sm font-semibold text-foreground">{props.label}</Text>
-      <Input
-        accessibilityLabel={props.label}
-        value={props.value}
-        onChange={({ value }) => props.onChange(value)}
-        placeholder={props.placeholder}
-        multiline={props.multiline}
-        masked={props.masked}
-        autoCorrect={!props.masked && props.autoCapitalize === "sentences"}
-        keyboardType={props.keyboard ?? "default"}
-        autoCapitalize={props.autoCapitalize ?? "none"}
-        disabled={props.disabled}
-        onSubmit={props.onSubmit}
-        testID={props.testID}
-        class={`min-h-12 rounded-(--radius) border border-input bg-card px-3 py-2.5 text-base text-foreground transition duration-150 ease-out motion-reduce:transition-none focus:border-ring focus:ring-2 focus:ring-ring disabled:opacity-50 ${props.multiline ? "min-h-28" : ""}`}
-      />
+      <If when={props.multiline} else={
+        <Input
+          accessibilityLabel={props.label}
+          value={props.value}
+          onChange={({ value }) => props.onChange(value)}
+          placeholder={props.placeholder}
+          masked={props.masked}
+          autoCorrect={!props.masked && props.autoCapitalize === "sentences"}
+          keyboardType={props.keyboard ?? "default"}
+          autoCapitalize={props.autoCapitalize ?? "none"}
+          disabled={props.disabled}
+          onSubmit={props.onSubmit}
+          testID={props.testID}
+          size="lg"
+          class="min-h-12 bg-card text-base"
+        />
+      }>
+        <Textarea
+          accessibilityLabel={props.label}
+          value={props.value}
+          onChange={({ value }) => props.onChange(value)}
+          placeholder={props.placeholder}
+          autoCorrect={props.autoCapitalize === "sentences"}
+          autoCapitalize={props.autoCapitalize ?? "none"}
+          disabled={props.disabled}
+          onSubmit={props.onSubmit}
+          testID={props.testID}
+          size="lg"
+          class="min-h-28 max-h-64 bg-card text-base"
+        />
+      </If>
       <If when={props.hint}>
         <Hint>{props.hint}</Hint>
       </If>
@@ -144,7 +163,7 @@ export function Choice(props: {
             </Text>}>
               {(item) => props.renderLabel?.(item().value, item().title)}
             </If>
-            <Icon name="chevron-down" class="size-4 tint-muted-foreground" />
+            <Icon icon={ChevronDown} class="text-muted-foreground" />
           </View>
         }
       />
@@ -164,11 +183,9 @@ export function Toggle(props: {
       onChange={({ checked }) => props.onChange(checked)}
       disabled={props.disabled}
       accessibilityLabel={props.label}
-      class="min-h-12 flex-row items-center gap-3 self-start rounded-(--radius) focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-      trackClass="w-11 rounded-full bg-muted p-0.5 border border-input checked:border-primary checked:bg-primary"
-      thumbClass="size-4 rounded-full bg-foreground checked:bg-primary-foreground checked:translate-x-5 transition-transform duration-100 motion-reduce:transition-none"
+      class="min-h-12 self-start"
     >
-      <Text class="text-sm text-foreground">{props.label}</Text>
+      {props.label}
     </Switch>
   );
 }

@@ -268,7 +268,7 @@ export class AnserApi {
   }
 
   info(signal?: AbortSignal) {
-    return this.request<{ version: string; features?: { speech_publish?: boolean } }>(
+    return this.request<{ version: string; features?: { speech_publish?: boolean; message_outcome?: boolean } }>(
       "/info", "GET", undefined, signal,
     );
   }
@@ -558,9 +558,9 @@ export class AnserApi {
       message.speech ? (wait ? 100_000 : 65_000) : undefined,
     );
   }
-  history(cursor?: string | null, signal?: AbortSignal) {
+  history(cursor?: string | null, signal?: AbortSignal, failedOnly = false) {
     return this.request<Page<HistoryEntry>>(
-      pagePath("/messages", cursor),
+      pagePath(failedOnly ? "/messages?outcome=failed" : "/messages", cursor),
       "GET",
       undefined,
       signal,

@@ -3,7 +3,6 @@ import { DesktopTray } from "anser-native";
 import {
   cleanup,
   effect,
-  Image,
   LayoutAnimation,
   platform,
   reduceMotion,
@@ -14,7 +13,6 @@ import {
   UrlScheme,
   View,
   windowSize,
-  type ImageAsset,
   type Signal,
 } from "nsh";
 import { Button, createNavStack, NavStack, Tooltip } from "nsh/base";
@@ -23,17 +21,11 @@ import { TabBar } from "nsh/mobile";
 import { Head } from "nsh/web";
 import { messageFor, type AnserApi } from "./api";
 import appIcon from "./assets/logo.png";
-import logOutIcon from "./assets/icons/log-out.svg";
-import accountIcon from "./assets/navigation/id-badge.svg";
-import historyIcon from "./assets/navigation/history.svg";
-import inboxIcon from "./assets/navigation/inbox.svg";
-import preferencesIcon from "./assets/navigation/settings.svg";
-import sendIcon from "./assets/navigation/send.svg";
-import tagIcon from "./assets/navigation/tag.svg";
+import { Icon } from "nsh-icon";
+import { ChevronLeft, ChevronRight, History as HistoryIcon, IdBadge, Inbox as InboxIcon, LogOut, Send, Settings, Tag } from "nsh-icon-kubai";
 import { SpeechPlayer, speechPlayback, type SpeechPlayback } from "./components/Speech";
 import { Action, Hint, Panel } from "./components/Controls";
 import { AccountMenu } from "./components/AccountMenu";
-import { Icon } from "./components/Icon";
 import { Brand, WorkspacePage } from "./components/Workspace";
 import { NotificationControls, PreferenceControls } from "./components/Preferences";
 import { ServerProfiles } from "./components/ServerProfiles";
@@ -101,49 +93,49 @@ type Route =
 const sections: {
   id: Section;
   title: () => string;
-  icon: ImageAsset;
+  icon: string;
   ios: string;
   android: string;
 }[] = [
   {
     id: "compose",
     title: () => t("shell.send"),
-    icon: sendIcon,
+    icon: Send,
     ios: "paperplane",
     android: "android:ic_menu_send",
   },
   {
     id: "topics",
     title: () => t("shell.topics"),
-    icon: tagIcon,
+    icon: Tag,
     ios: "tag",
     android: "android:ic_menu_agenda",
   },
   {
     id: "accounts",
     title: () => t("accounts.channel_accounts"),
-    icon: accountIcon,
+    icon: IdBadge,
     ios: "person.crop.circle",
     android: "android:ic_menu_manage",
   },
   {
     id: "history",
     title: () => t("shell.deliveries"),
-    icon: historyIcon,
+    icon: HistoryIcon,
     ios: "clock",
     android: "android:ic_menu_recent_history",
   },
   {
     id: "inbox",
     title: () => t("common.inbox"),
-    icon: inboxIcon,
+    icon: InboxIcon,
     ios: "tray",
     android: "android:ic_dialog_email",
   },
   {
     id: "more",
     title: () => t("shell.more"),
-    icon: preferencesIcon,
+    icon: Settings,
     ios: "ellipsis.circle",
     android: "android:ic_menu_more",
   },
@@ -512,12 +504,7 @@ function Workspace(props: {
             tooltip={collapsed() ? navigationTip(tab().title()) : undefined}
             class={`min-h-11 rounded-(--radius) items-center hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-100 motion-reduce:transition-none ${collapsed() ? "justify-center" : wide() ? "flex-row gap-2.5 px-3 py-2" : "min-w-0 flex-1 justify-center gap-0.5 px-1 py-1"} ${selected() ? "bg-accent" : ""}`}
           >
-            <Image
-              src={tab().icon}
-              class="size-6 shrink-0"
-              fadeDuration={0}
-              accessibilityElementsHidden
-            />
+            <Icon icon={tab().icon} size={22} class={selected() ? "text-accent-foreground" : "text-muted-foreground"} />
             <If when={!collapsed()}><Text
               class={`${wide() ? "text-sm" : "text-center text-xs"} ${selected() ? "font-semibold text-accent-foreground" : "text-foreground"}`}
             >
@@ -583,8 +570,8 @@ function Workspace(props: {
                 }}
               >
                 <Icon
-                  name={collapsed() ? "chevron-right" : "chevron-left"}
-                  class="size-4 tint-foreground"
+                  icon={collapsed() ? ChevronRight : ChevronLeft}
+                  class="text-foreground"
                 />
               </Button>
             </View>
@@ -598,7 +585,7 @@ function Workspace(props: {
                 class={`min-h-11 items-center rounded-(--radius) hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-100 motion-reduce:transition-none ${collapsed() ? "justify-center" : "flex-row gap-2.5 px-3 py-2"} ${showingServers() ? "bg-accent" : ""}`}
                 onPress={openServers}
               >
-                <Image src={accountIcon} class="size-6 shrink-0" fadeDuration={0} accessibilityElementsHidden />
+                <Icon icon={IdBadge} size={22} class="text-muted-foreground" />
                 <If when={!collapsed()}>
                   <Text class={showingServers() ? "text-sm font-semibold text-accent-foreground" : "text-sm text-foreground"}>{t("servers.title")}</Text>
                 </If>
@@ -630,7 +617,7 @@ function Workspace(props: {
               </If>
               <Action
                 label={t("preferences.title")}
-                icon={preferencesIcon}
+                icon={Settings}
                 iconOnly={collapsed()}
                 tooltip={collapsed() ? navigationTip(t("preferences.title")) : undefined}
                 onPress={openPreferences}
@@ -640,7 +627,7 @@ function Workspace(props: {
               <Action
                 label={t("shell.disconnect")}
                 accessibilityLabel={t("shell.disconnect")}
-                icon={logOutIcon}
+                icon={LogOut}
                 iconOnly={collapsed()}
                 tooltip={collapsed() ? navigationTip(t("shell.disconnect")) : undefined}
                 onPress={() => props.onDisconnect()}

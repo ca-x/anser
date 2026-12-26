@@ -217,7 +217,7 @@ pub fn router() -> Router<Arc<App>> {
 async fn info() -> Json<Value> {
     Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
-        "features": {"speech_publish": cfg!(feature = "openai-tts")}
+        "features": {"speech_publish": cfg!(feature = "openai-tts"), "message_outcome": true}
     }))
 }
 
@@ -1215,19 +1215,28 @@ async fn wait_receipt(
     Ok((code, Json(receipt)))
 }
 
+#[derive(Deserialize)]
+struct HistoryQuery {
+    cursor: Option<String>,
+    limit: Option<u32>,
+    #[serde(default)]
+    outcome: anser_store::queue::MessageOutcome,
+}
+
 async fn messages(
     State(app): State<Arc<App>>,
     identity: Identity,
-    ApiQuery(page): ApiQuery<Pagination>,
+    ApiQuery(page): ApiQuery<HistoryQuery>,
 ) -> ApiResult<Json<Page<MessageDetail>>> {
     identity.require("send")?;
     Ok(Json(
         app.store
-            .messages(
+            .messages_by_outcome(
                 page.cursor.as_deref(),
-                page.limit(),
+                page.limit.unwrap_or(50).clamp(1, 100),
                 identity.message_owner(),
                 identity.topic_prefix.as_deref(),
+                page.outcome,
             )
             .await?,
     ))

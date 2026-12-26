@@ -25,7 +25,7 @@ export function usePage<T>(api: Api, path: string | undefined) {
   const [extraError, setExtraError] = useState<{ base: Page<T>; message: string }>();
   const current = extra?.base === result.data ? extra : undefined;
   const next = current ? current.next : result.data?.next_cursor;
-  const items = [...(result.data?.items ?? []), ...(current?.items ?? [])];
+  const items = current?.items ?? result.data?.items ?? [];
   return {
     items, next, loading: result.loading, fetching: result.fetching, busy,
     error: result.error ?? (extraError && extraError.base === result.data ? extraError.message : undefined),
@@ -38,7 +38,7 @@ export function usePage<T>(api: Api, path: string | undefined) {
       try {
         const separator = path.includes("?") ? "&" : "?";
         const page = await api.read<Page<T>>(`${path}${separator}cursor=${segment(next)}`);
-        setExtra({ base, items: [...(current?.items ?? []), ...page.items], next: page.next_cursor });
+        setExtra({ base, items: [...items, ...page.items], next: page.next_cursor });
       } catch (error) {
         setExtraError({ base, message: errorMessage(error) });
       } finally {

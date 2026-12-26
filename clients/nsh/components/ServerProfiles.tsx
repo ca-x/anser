@@ -4,7 +4,8 @@ import { t } from "nsh/i18n";
 import { messageFor } from "../api";
 import { serverLabel, type ServerProfile, type Servers } from "../servers";
 import { Action, confirm, Field, Hint, Panel, Problem, Section } from "./Controls";
-import { Icon } from "./Icon";
+import { Icon } from "nsh-icon";
+import { Check } from "nsh-icon-kubai";
 
 export function ServerTags(props: {
   items: ServerProfile[];
@@ -39,7 +40,7 @@ export function SelectionTags(props: {
                 <If when={selected()} else={
                   <View accessibilityElementsHidden class="size-3 rounded-full border border-input" />
                 }>
-                  <Icon name="check" class="size-3 tint-accent-foreground" />
+                  <Icon icon={Check} size={12} class="text-accent-foreground" />
                 </If>
               }
               class={`min-h-11 max-w-full flex-row items-center gap-1.5 rounded-full border px-3 py-1.5 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 transition-colors duration-100 motion-reduce:transition-none ${selected() ? "border-primary bg-accent" : "border-border bg-card hover:bg-muted"}`}

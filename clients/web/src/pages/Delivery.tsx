@@ -15,25 +15,26 @@ import { useTemplateName } from "../template-name";
 
 type Navigate = (path: string) => void;
 
-export function MessageTable({ items, navigate, api, onDeleted }: { items: MessageDetail[]; navigate: Navigate; api: Api; onDeleted: () => void }) {
+export function MessageTable({ items, navigate, api, onDeleted, failed = false }: { failed?: boolean; items: MessageDetail[]; navigate: Navigate; api: Api; onDeleted: () => void }) {
   const t = useT();
   const date = useDate();
+  const history = failed ? failedHistory : "/admin/messages";
   const [removing, setRemoving] = useState<MessageDetail>();
   const remove = useMutation();
   return <><EuiBasicTable<MessageDetail> rowHeader="message.title" tableCaption={t("消息投递记录")} items={items} itemId="id" columns={[
-    { field: "message.title", name: t("消息"), render: (_title: string, item: MessageDetail) => <EuiLink className="message-subject" href={`/admin/messages/${segment(item.id)}`} onClick={(event) => {
+    { field: "message.title", name: t("消息"), width: "30%", render: (_title: string, item: MessageDetail) => <EuiLink className="message-subject" href={`${history}/${segment(item.id)}`} onClick={(event) => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      navigate(`/admin/messages/${segment(item.id)}`);
+      navigate(`${history}/${segment(item.id)}`);
     }}>
       {item.message?.title || item.message?.body?.trim().slice(0, 120) || t("无标题通知")}
     </EuiLink> },
     { field: "topic", name: t("目的地"), render: (value: string | null, item: MessageDetail) =>
       value || (item.inbox_recipient ? t("{name} 的收件箱", { name: item.inbox_recipient }) : t("直接投递")) },
-    { field: "status", name: t("状态"), render: (value: string) => <Status value={value} /> },
+    { field: "status", name: t("状态"), width: "13%", render: (value: string) => <Status value={value} /> },
     { field: "created_at", name: t("创建时间"), render: date },
-    { name: t("操作"), render: (item: MessageDetail) => {
-      const path = `/admin/messages/${segment(item.id)}`;
+    { name: t("操作"), width: "132px", render: (item: MessageDetail) => {
+      const path = `${history}/${segment(item.id)}`;
       return <div className="row-actions"><RowAction icon="inspect" href={path} onClick={(event) => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
@@ -58,15 +59,27 @@ export function MessageTable({ items, navigate, api, onDeleted }: { items: Messa
   </>;
 }
 
-export function Messages({ api, navigate }: { api: Api; navigate: Navigate }) {
+export const failedHistory = "/admin/messages/outcome/failed";
+
+export function Messages({ api, navigate, failed = false }: { api: Api; navigate: Navigate; failed?: boolean }) {
   const t = useT();
-  const list = usePage<MessageDetail>(api, "/messages");
+  const list = usePage<MessageDetail>(api, failed ? "/messages?outcome=failed" : "/messages");
+  const showAll = () => navigate("/admin/messages");
   return <>
-    <PageTitle title={t("投递记录")} action={<EuiButton iconType="refresh" onClick={list.reload}>{t("刷新")}</EuiButton>} />
+    <PageTitle title={t("投递记录")} browserTitle={failed ? t("投递失败") : t("投递记录")} action={<>
+      <EuiButtonGroup legend={t("筛选投递记录")} buttonSize="m"
+        options={[{ id: "all", label: t("全部") }, { id: "failed", label: t("仅失败") }]}
+        idSelected={failed ? "failed" : "all"}
+        onChange={(id) => id === "failed" ? navigate(failedHistory) : showAll()} />
+      <EuiButton iconType="refresh" onClick={list.reload} isLoading={list.fetching}>{t("刷新")}</EuiButton>
+    </>} />
     <Failure message={list.error} retry={list.reload} />
     {list.loading ? <Progress /> : list.items.length ? <div className="data-surface">
-      <MessageTable api={api} onDeleted={list.reload} items={list.items} navigate={navigate} /><More next={list.next} busy={list.busy} load={() => void list.loadMore()} />
-    </div> : !list.error && <Empty title={t("暂无投递记录")} description={t("发出的通知会在这里显示状态和发送尝试。")} action={<EuiButton onClick={() => navigate("/admin/send")}>{t("发送通知")}</EuiButton>} />}
+      <MessageTable api={api} onDeleted={list.reload} items={list.items} navigate={navigate} failed={failed} />
+      <More next={list.next} busy={list.busy} load={() => void list.loadMore()} />
+    </div> : !list.error && (failed
+      ? <Empty title={t("没有失败记录")} description={t("已取消或仍在重试的投递不计入失败。")} action={<EuiButton onClick={showAll}>{t("全部记录")}</EuiButton>} />
+      : <Empty title={t("暂无投递记录")} description={t("发出的通知会在这里显示状态和发送尝试。")} action={<EuiButton onClick={() => navigate("/admin/send")}>{t("发送通知")}</EuiButton>} />)}
   </>;
 }
 
@@ -85,7 +98,7 @@ function DeliveryAudio({ path }: { path: string }) {
   </div>;
 }
 
-export function MessageView({ api, id, navigate }: { api: Api; id: string; navigate: Navigate }) {
+export function MessageView({ api, id, navigate, failed }: { failed?: boolean; api: Api; id: string; navigate: Navigate }) {
   const t = useT();
   const date = useDate();
   const data = useResource<MessageDetail>(api, `/messages/${segment(id)}`);
@@ -105,7 +118,7 @@ export function MessageView({ api, id, navigate }: { api: Api; id: string; navig
     ? text.slice(firstLine.length + 2) : text;
 
   return <>
-    <EuiButtonEmpty iconType="chevronSingleLeft" flush="left" size="s" onClick={() => navigate("/admin/messages")}>{t("投递记录")}</EuiButtonEmpty>
+    <EuiButtonEmpty iconType="chevronSingleLeft" flush="left" size="s" onClick={() => navigate(failed ? failedHistory : "/admin/messages")}>{failed ? t("投递失败") : t("投递记录")}</EuiButtonEmpty>
     <PageTitle title={detail?.message?.title || t("投递详情")} browserTitle={t("投递详情")} action={<>
       <EuiButton onClick={data.reload} iconType="refresh">{t("刷新")}</EuiButton>
       {detail && <ReplayNotification api={api} item={detail} navigate={navigate} />}

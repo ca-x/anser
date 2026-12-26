@@ -31,7 +31,7 @@ test("the mobile proxy editor tests the draft before saving it", async (t) => {
   const url = dialog.getByLabel("代理地址", { exact: true });
   await url.fill("https://proxy.example.test:8443");
   await dialog.getByRole("button", { name: "测试连接" }).click();
-  await dialog.getByText("代理连接成功").waitFor();
+  await dialog.getByText("代理连接成功", { exact: true }).waitFor();
   assert.deepEqual(tested, { proxy_url: "https://proxy.example.test:8443" });
   assert.equal(writes, 0);
   for (const label of ["测试连接", "保存代理配置"]) {
@@ -40,5 +40,5 @@ test("the mobile proxy editor tests the draft before saving it", async (t) => {
     assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 691);
   }
   await url.fill("https://changed.example.test:8443");
-  assert.equal(await dialog.getByText("代理连接成功").count(), 0);
+  assert.equal(await dialog.getByText("代理连接成功", { exact: true }).count(), 0);
 });

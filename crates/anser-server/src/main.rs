@@ -313,7 +313,7 @@ async fn key_for(config: &ServerConfig, store: &Store) -> anyhow::Result<Cipher>
                 .unwrap_or(std::path::Path::new("."));
             let secret = Cipher::generate_key();
             let mut file = tempfile::NamedTempFile::new_in(root)?;
-            writeln!(file, "{}", &*secret)?;
+            writeln!(file, "{}", secret.as_str())?;
             file.as_file_mut().sync_all()?;
             match file.persist_noclobber(&path) {
                 Ok(_) => secret,

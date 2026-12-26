@@ -74,7 +74,7 @@ fn weighted_index(
             .map(|target| u64::from(target.weight))
             .sum(),
     )?;
-    let mut draw = sample(total) % total.get();
+    let mut draw = sample(total) % total;
     candidates.iter().position(|target| {
         let weight = u64::from(target.weight);
         if draw < weight {
@@ -247,7 +247,7 @@ impl RetryPolicy {
             // Full jitter in [0, delay], sampled in milliseconds.
             let upper = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
             let bound = NonZeroU64::new(upper.saturating_add(1)).expect("bound is at least one");
-            Duration::from_millis(sample(bound) % bound.get())
+            Duration::from_millis(sample(bound) % bound)
         } else {
             delay
         };

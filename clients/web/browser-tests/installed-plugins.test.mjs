@@ -140,7 +140,7 @@ test("groups installed plugins by capability and renders website list options su
   await fillSchedule("Weekly TLS check");
   await dialog.getByLabel("Schedule type").selectOption("weekly");
   await dialog.getByRole("button", { name: "Save schedule" }).click();
-  await dialog.getByText("Select at least one day.", { exact: true }).waitFor();
+  await dialog.getByRole("paragraph").filter({ hasText: /^Select at least one day\.$/ }).waitFor();
   await dialog.getByRole("checkbox", { name: "Monday" }).check();
   await dialog.getByRole("checkbox", { name: "Sunday" }).check();
   await dialog.getByLabel("Time of day").fill("07:35");

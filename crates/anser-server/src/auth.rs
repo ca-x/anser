@@ -690,7 +690,7 @@ pub fn random_secret() -> Zeroizing<String> {
 
 fn new_token(id: Option<&str>) -> (String, Zeroizing<String>) {
     let id = id.map_or_else(new_id, ToOwned::to_owned);
-    let token = Zeroizing::new(format!("{id}.{}", &*random_secret()));
+    let token = Zeroizing::new(format!("{id}.{}", random_secret().as_str()));
     (id, token)
 }
 

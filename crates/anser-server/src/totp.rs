@@ -115,7 +115,8 @@ pub async fn setup(
     // Usernames are limited to URL-safe ASCII by account validation.
     let uri = Zeroizing::new(format!(
         "otpauth://totp/Anser:{}?secret={}&issuer=Anser&algorithm=SHA1&digits=6&period=30",
-        user.username, &*secret
+        user.username,
+        secret.as_str()
     ));
     Ok(no_store(Setup {
         secret,

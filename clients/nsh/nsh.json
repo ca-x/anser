@@ -1,12 +1,15 @@
 {
   "name": "雁字",
   "id": "io.github.cax.anser",
-  "version": "0.10.0",
-  "build": 21,
+  "version": "0.11.0",
+  "build": 22,
   "icon": "assets/logo.png",
   "theme": "theme.json",
   "dependencies": {
-    "anser-client-native": { "path": "./native" }
+    "anser-client-native": { "path": "./native" },
+    "nsh-ui": { "github": "native-shell/nsh-ui", "rev": "eecc489a88380abb39e5d07a77f4a8a261301714" },
+    "nsh-icon": "^0.2.6",
+    "nsh-icon-kubai": "^0.2.6"
   },
   "appearance": "system",
   "schemes": ["anser"],

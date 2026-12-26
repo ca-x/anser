@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
         with:
           repository: longbridge/nsh
-          ref: b799cb02bf7b01ffec81b2d2df6b42fee56f9b74
+          ref: 02c8f4fbae450c705340178e1ce34e49a44961c8
           path: .nsh-upstream
           persist-credentials: false
       - name: Install Linux build dependencies
@@ -85,6 +85,7 @@ jobs:
           test "${#linux[@]}" -eq 1
           tar -xzf "${linux[0]}" -C "$RUNNER_TEMP/client-linux" --one-top-level=archive
           cp vendor/blink1rs/LICENSE "$RUNNER_TEMP/client-linux/archive/LICENSE-blink1rs.txt"
+          cp clients/nsh/LICENSE-Kubai.txt "$RUNNER_TEMP/client-linux/archive/"
           tar -C "$RUNNER_TEMP/client-linux/archive" -czf client-dist/anser-client-linux-x86_64.tar.gz .
           mapfile -t web < <(find "$RUNNER_TEMP/client-web" -type f -name index.html)
           test "${#web[@]}" -eq 1
@@ -95,6 +96,7 @@ jobs:
           url=http://127.0.0.1:17474/
           curl --fail --retry 4 --retry-connrefused --silent --show-error "$url" -o /dev/null
           node clients/nsh/tests/web-package.mjs "$RUNNER_TEMP/nsh-ts/node_modules/playwright-core/index.mjs" "$url"
+          cp clients/nsh/LICENSE-Kubai.txt "$web_dir/"
           tar -C "$web_dir" -czf client-dist/anser-client-web.tar.gz .
       - name: Package macOS desktop client
         if: runner.os == 'macOS'
@@ -110,7 +112,7 @@ jobs:
           mkdir -p client-dist
           ditto -c -k --keepParent "${apps[0]}" "client-dist/anser-client-macos-$ARCH.zip"
           cp vendor/blink1rs/LICENSE "$out/LICENSE-blink1rs.txt"
-          zip -jq "client-dist/anser-client-macos-$ARCH.zip" "$out/LICENSE-blink1rs.txt"
+          zip -jq "client-dist/anser-client-macos-$ARCH.zip" "$out/LICENSE-blink1rs.txt" clients/nsh/LICENSE-Kubai.txt
       - name: Package Windows desktop client
         if: runner.os == 'Windows'
         run: |
@@ -123,7 +125,8 @@ jobs:
           mkdir -p client-dist
           cp "${packages[0]}" client-dist/anser-client-windows-x86_64.zip
           cp vendor/blink1rs/LICENSE "$out/LICENSE-blink1rs.txt"
-          (cd "$out" && 7z a "$GITHUB_WORKSPACE/client-dist/anser-client-windows-x86_64.zip" LICENSE-blink1rs.txt)
+          cp clients/nsh/LICENSE-Kubai.txt "$out/"
+          (cd "$out" && 7z a "$GITHUB_WORKSPACE/client-dist/anser-client-windows-x86_64.zip" LICENSE-blink1rs.txt LICENSE-Kubai.txt)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: anser-native-client-${{ matrix.platform }}-${{ matrix.arch }}

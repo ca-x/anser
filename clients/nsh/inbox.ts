@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { announce, cleanup, effect, lifecycle, Notifications, platform, signal, wakeCount } from "nsh";
+import { announce, cleanup, computed, effect, lifecycle, Notifications, platform, signal, wakeCount } from "nsh";
 import { blink1Notifications } from "./blink1";
 import type { Preferences } from "./preferences";
 import { ApiError, messageFor, type AnserApi } from "./api";
@@ -178,7 +178,10 @@ export function inboxState(
   const items = signal<InboxItem[]>([]);
   const loading = signal(true);
   const problem = signal("");
-  const unread = () => items().filter((item) => item.read_at == null).length;
+  const unreadOnly = signal(false);
+  const unreadItems = computed(() => items().filter((item) => item.read_at == null));
+  const unread = () => unreadItems().length;
+  const visible = computed(() => unreadOnly() ? unreadItems() : items());
   let cursor: string | null = null;
   let controller: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -211,6 +214,11 @@ export function inboxState(
       problem.set("");
       failures = 0;
       cursor = page.next_cursor ?? cursor;
+      // An idle poll can still advance the cursor. Keep the list and its cells intact.
+      if (!page.items.length && !latest?.items.length) {
+        initialized = true;
+        return;
+      }
       const previous = items();
       const known = new Map(previous.map((item) => [item.id, item]));
       const fresh = page.items.filter((item) => !known.has(item.id));
@@ -270,6 +278,8 @@ export function inboxState(
     loading,
     problem,
     unread,
+    unreadOnly,
+    visible,
     markRead,
     // The initial page is a trailing window. Reuse the cursor so refreshing
     // during a burst never jumps past the unseen messages before that window.

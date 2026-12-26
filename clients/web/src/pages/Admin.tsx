@@ -8,7 +8,7 @@ import { Api, segment, type Account, type ApiKey, type Channel, type IssuedKey, 
 import { RowAction, Confirm, useDate, Drawer, Empty, Failure, More, PageTitle, Progress, Tags } from "../components/Common";
 import { PolicyFields } from "../components/PolicyFields";
 import { useMutation, usePage, useResource } from "../resources";
-import { MessageTable } from "./Delivery";
+import { failedHistory, MessageTable } from "./Delivery";
 
 export function Dashboard({ api, navigate }: { api: Api; navigate: (path: string) => void }) {
   const t = useT();
@@ -31,7 +31,10 @@ export function Dashboard({ api, navigate }: { api: Api; navigate: (path: string
       <dd><strong>{stats.data ? new Intl.NumberFormat(language).format(stats.data[key] ?? 0) : "—"}</strong><small>{detail}</small></dd>
     </div>)}</dl>
     <section className="stack">
-      <div className="section-header"><h2>{t("最近投递")}</h2><EuiButtonEmpty size="s" onClick={() => navigate("/admin/messages")}>{t("全部记录")}</EuiButtonEmpty></div>
+      <div className="section-header"><h2>{t("最近投递")}</h2><div className="row-actions">
+        <EuiButtonEmpty size="s" onClick={() => navigate(failedHistory)}>{t("投递失败")}</EuiButtonEmpty>
+        <EuiButtonEmpty size="s" onClick={() => navigate("/admin/messages")}>{t("全部记录")}</EuiButtonEmpty>
+      </div></div>
       <Failure message={latest.error} retry={latest.reload} />
       {latest.loading ? <Progress /> : latest.data?.items.length ? <div className="data-surface"><MessageTable api={api} onDeleted={() => { latest.reload(); stats.reload(); }} items={latest.data.items} navigate={navigate} /></div>
         : !latest.error && <Empty title={t("还没有投递记录")} description={t("发送消息后，会在这里显示当前状态。")} />}

@@ -158,6 +158,7 @@ ANSER_REQUIRE_WEB=1 cargo build --locked --release -p anser-server
 - 管理员可在管理台和 NSH 客户端打开各渠道插件的设置页，启用、禁用或重载插件，并用该插件专属的表单配置账号。禁用状态重启后仍然生效，该插件的账号会从新投递的候选集中跳过。
 - `POST /v1/send` 或 `POST /v1/topics/{name}/publish` 持久化入队，支持 `Idempotency-Key` 和 `?wait=true`。API Key 使用 `Authorization: Bearer ...`。
 - `POST /v1/inbox/send` 按用户名直发，支持 `Idempotency-Key`。回执中的 `id` 用于操作收件箱条目，`message_id` 用于查询发送结果。升级前的直发消息仍保留在收件人的收件箱中。
+- `GET /v1/messages?outcome=failed` 只列出投递失败（`failed`、`dead`，不含已取消）的消息，可搭配 `limit` 和 `cursor` 分页。省略 `outcome` 则返回全部可见记录。
 - `GET /v1/messages/{id}` 查看路由投递和历史尝试。管理台可配置广播、有序故障转移、按权重选择、加权首选再故障转移、限流和退避。
 - 官方 SDK 支持发送、模板发布、投递查询和订阅管理。查看 [Rust](https://crates.io/crates/anser-sdk)、[Go](https://github.com/lib-x/anser-sdk-go)、[TypeScript](https://github.com/lib-x/anser-sdk-ts) 与[双语使用说明](https://ca-x.github.io/anser/?lang=zh-CN#sdk)。
 - 终端用户可通过 `anser api --help` 查看管理命令与示例。

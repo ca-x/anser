@@ -990,6 +990,19 @@ async fn direct_notification_keeps_one_sender_receipt_across_retries_and_restart
             .status(),
         StatusCode::NOT_FOUND
     );
+    let failures: Value = server
+        .get("/v1/messages?outcome=failed&limit=1", Some(&alice))
+        .await;
+    assert_eq!(failures["items"], json!([]));
+    assert_eq!(
+        server
+            .request(Method::GET, "/v1/messages?outcome=unknown", Some(&alice))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
     let history: Value = server.get("/v1/messages", Some(&bob)).await;
     assert_eq!(history["items"], json!([]));
 

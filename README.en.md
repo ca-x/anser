@@ -158,6 +158,7 @@ Open Anser through your signed-in LazyCat app and create a LazyCat channel accou
 - Administrators can open a plugin's settings in the console or NSH client to enable it, disable it, reload it, or configure its accounts. Disabled plugins stay disabled after restart, and new deliveries skip their accounts.
 - `POST /v1/send` and `POST /v1/topics/{name}/publish` durably queue messages and accept `Idempotency-Key` and `?wait=true`. Send API keys in `Authorization: Bearer ...`.
 - `POST /v1/inbox/send` sends directly to a username and accepts an `Idempotency-Key`. The receipt contains the recipient’s inbox item `id` and a sender-visible `message_id` for delivery history. Direct messages sent before the upgrade remain in their recipients’ inboxes.
+- `GET /v1/messages?outcome=failed` lists only failed and dead-letter messages, excluding cancellations. Keep `outcome=failed` when paging with `cursor` and `limit`. Omit it to list all visible messages.
 - `GET /v1/messages/{id}` shows deliveries and their attempts. The console supports broadcast, priority failover, weighted selection, weighted failover, rate limits, and retry backoff.
 - Official SDKs support sending notifications, publishing templates, checking delivery status, and managing subscriptions. See [Rust on crates.io](https://crates.io/crates/anser-sdk), [Go](https://github.com/lib-x/anser-sdk-go), [TypeScript](https://github.com/lib-x/anser-sdk-ts), and the [SDK guide](https://ca-x.github.io/anser/?lang=en#sdk).
 - Use `anser api --help` to find management commands and examples.

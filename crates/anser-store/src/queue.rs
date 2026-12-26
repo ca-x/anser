@@ -16,6 +16,14 @@ use crate::{DataError, Result, Store, new_id, now_ms};
 const MAX_TARGETS: usize = 256;
 const LEASE_MS: i64 = 90_000;
 
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageOutcome {
+    #[default]
+    All,
+    Failed,
+}
+
 pub struct ReplaySelection {
     pub message_id: String,
     pub delivery_ids: Option<Vec<String>>,
@@ -549,9 +557,24 @@ impl Store {
         key_id: Option<&str>,
         prefix: Option<&str>,
     ) -> Result<Page<MessageDetail>> {
+        self.messages_by_outcome(after, limit, key_id, prefix, MessageOutcome::All)
+            .await
+    }
+
+    pub async fn messages_by_outcome(
+        &self,
+        after: Option<&str>,
+        limit: u32,
+        key_id: Option<&str>,
+        prefix: Option<&str>,
+        outcome: MessageOutcome,
+    ) -> Result<Page<MessageDetail>> {
         let mut query = QueryBuilder::<Sqlite>::new(
             "SELECT id,topic,status,body,created_at,inbox_deliveries,inbox_recipient,history_deleted FROM messages WHERE history_deleted=0",
         );
+        if matches!(outcome, MessageOutcome::Failed) {
+            query.push(" AND status IN ('failed','dead')");
+        }
         if let Some(cursor) = after {
             // Resolve the opaque cursor in the same snapshot as the page query.
             query
@@ -1916,6 +1939,30 @@ mod tests {
         .await
         .unwrap();
 
+        sqlx::raw_sql(
+            "UPDATE messages SET status='failed' WHERE id != 'a';
+            UPDATE messages SET status='dead' WHERE id='c';",
+        )
+        .execute(&store.0)
+        .await
+        .unwrap();
+        let failed = store
+            .messages_by_outcome(None, 1, Some("new"), Some("ops/"), MessageOutcome::Failed)
+            .await
+            .unwrap();
+        assert_eq!(failed.items[0].id, "d");
+        let rest = store
+            .messages_by_outcome(
+                failed.next_cursor.as_deref(),
+                1,
+                Some("new"),
+                Some("ops/"),
+                MessageOutcome::Failed,
+            )
+            .await
+            .unwrap();
+        assert_eq!(rest.items[0].id, "c");
+        assert!(rest.next_cursor.is_none());
         let first = store
             .messages(None, 1, Some("new"), Some("ops/"))
             .await
@@ -1953,6 +2000,21 @@ mod tests {
                 .items
                 .is_empty()
         );
+
+        sqlx::raw_sql(
+            "UPDATE messages SET history_deleted=1 WHERE id='d';
+             UPDATE messages SET status='cancelled' WHERE id='b';
+             UPDATE messages SET status='success' WHERE id='a';",
+        )
+        .execute(&store.0)
+        .await
+        .unwrap();
+        let visible = store
+            .messages_by_outcome(None, 10, Some("new"), None, MessageOutcome::Failed)
+            .await
+            .unwrap();
+        assert_eq!(visible.items.len(), 1);
+        assert_eq!(visible.items[0].id, "c");
     }
 
     #[tokio::test]

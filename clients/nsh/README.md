@@ -2,6 +2,8 @@
 
 客户端提供用户名和密码或 API Key 登录、通知发送、Topic 与订阅、渠道账号、默认路由和投递记录。以个人账号登录时，收件箱接收服务器通知，也能按用户名发送给另一位用户。主题可设置订阅与发布密码。客户端在会话内存中处理个人密码、API Key 和填写中的渠道凭据。
 
+收件箱可在「全部」和当前连接已加载的「未读」通知间切换。连接支持 `message_outcome` 的服务端（0.11.0 起）时，投递记录可直接筛选失败和死信，翻页时保留筛选。旧服务端仍可查看全部记录。界面使用 nsh-ui 组件与 Kubai 图标。
+
 「服务器」页可新增、编辑和移除已保存的服务器。列表与侧栏显示备注，地址可在编辑时查看。未填备注时显示主机名。客户端会记住已保存的服务器、默认发送列表、上次使用的服务器和桌面侧栏折叠状态。密码、API Key 和登录会话只保存在本次应用运行的内存中。
 
 直接发送通知时，可以用标签勾选多台服务器。没有配置默认发送列表时，会先选中当前服务器。为目标服务器分别登录后，客户端将通知提交给各服务器默认路由中明确配置的目标；默认路由未配置目标时不会自动匹配全部账号。若部分服务器失败，使用同一草稿重新发送只会重试失败项。主题、专属渠道和渠道账号仍按当前连接使用。
@@ -20,13 +22,13 @@ Linux 检测到有效的 Omarchy 配色时，外观菜单会额外显示「Omarc
 
 ## 开发与打包
 
-客户端使用 [NSH 0.10.1](https://github.com/longbridge/nsh/releases/tag/v0.10.1) 和 `nsh-omarchy 0.5.0`。CI 从固定标签对应的提交构建 CLI 和客户端宿主。Linux 开发需要 GTK、WebKitGTK 6.0、GStreamer、GStreamer Base、ALSA 和 libudev 的开发包。打包 Web 还需要 Clang、LLVM 和 Rust 的 `wasm32-unknown-unknown` 目标。
+客户端使用 [NSH 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0) 和 `nsh-omarchy 0.6.0`。CI 从固定标签对应的提交构建 CLI 和客户端宿主。Linux 开发需要 GTK、WebKitGTK 6.0、GStreamer、GStreamer Base、ALSA 和 libudev 的开发包。打包 Web 还需要 Clang、LLVM 和 Rust 的 `wasm32-unknown-unknown` 目标。
 
 从 Anser 仓库根目录执行以下命令。保留 NSH 源码和 `target` 目录，CLI 会从同一份源码构建宿主。
 
 ```sh
 git init ../nsh-anser
-git -C ../nsh-anser fetch --depth 1 https://github.com/longbridge/nsh.git b799cb02bf7b01ffec81b2d2df6b42fee56f9b74
+git -C ../nsh-anser fetch --depth 1 https://github.com/longbridge/nsh.git 02c8f4fbae450c705340178e1ce34e49a44961c8
 git -C ../nsh-anser checkout --detach FETCH_HEAD
 rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown
 export RUSTUP_TOOLCHAIN=1.100.0

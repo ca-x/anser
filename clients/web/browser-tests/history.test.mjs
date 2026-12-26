@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+import { chromium } from "playwright-core";
+
+test("triage failures across pages, detail, refresh and browser history", async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ locale: "en", viewport: { width: 360, height: 780 } });
+  const site = "https://anser.test";
+  const dist = new URL("../dist/", import.meta.url);
+  const message = (id, status) => ({ id, status, message: { title: id, body: id }, created_at: 1780000000000 });
+  const failed = message("backup", "failed");
+  let empty = false;
+  await page.route(site + "/**", (route) => {
+    const { pathname: path, searchParams } = new URL(route.request().url());
+    if (path.startsWith("/admin")) return route.fulfill({ path: fileURLToPath(new URL("index.html", dist)) });
+    if (path.startsWith("/assets/anser/")) return route.fulfill({ path: fileURLToPath(new URL(path.slice(14), dist)) });
+    if (path === "/v1/auth/me") return route.fulfill({ json: { id: "1", username: "editor", enabled: true, admin: true } });
+    if (path === "/v1/messages/backup") return route.fulfill({ json: { ...failed, deliveries: [] } });
+    if (path === "/v1/messages") {
+      if (searchParams.get("outcome") !== "failed") return route.fulfill({ json: { items: [message("delivered", "success")] } });
+      if (empty) return route.fulfill({ json: { items: [] } });
+      return route.fulfill({ json: searchParams.get("cursor") === "a+b"
+        ? { items: [message("report", "dead")] } : { items: [failed], next_cursor: "a+b" } });
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.addInitScript(() => sessionStorage.setItem("anser.auth.session", "fixture"));
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const subject = (name) => page.getByRole("link", { name, exact: true });
+  await page.goto(site + "/admin");
+  await button("Failed deliveries").click();
+  await button("Load more").click();
+  await subject("report").waitFor();
+  assert.equal(await subject("delivered").count(), 0);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await subject("backup").click();
+  await button("Failed deliveries").click();
+  await subject("backup").waitFor();
+  empty = true;
+  await button("Refresh").click();
+  await page.getByText("No failed deliveries").waitFor();
+  await button("All deliveries").click();
+  await subject("delivered").waitFor();
+  await page.goBack();
+  await page.getByText("No failed deliveries").waitFor();
+});

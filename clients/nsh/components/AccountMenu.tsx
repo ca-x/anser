@@ -1,7 +1,8 @@
 import { Text, View } from "nsh";
 import { Button, Menu, MenuItem } from "nsh/base";
 import { t } from "nsh/i18n";
-import { Icon } from "./Icon";
+import { Icon } from "nsh-icon";
+import { ChevronDown } from "nsh-icon-kubai";
 import { ProfileAvatar } from "./ProfileAvatar";
 
 export function AccountMenu(props: {
@@ -41,7 +42,7 @@ export function AccountMenu(props: {
               </Text>
             </If>
           </View>
-          <Icon name="chevron-down" class="size-4 tint-muted-foreground" />
+          <Icon icon={ChevronDown} class="text-muted-foreground" />
           </If>
         </Button>
       }

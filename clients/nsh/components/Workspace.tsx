@@ -3,7 +3,7 @@ import { Image, Scroll, Text, View, type JSX } from "nsh";
 import { NavPage } from "nsh/base";
 import { Action } from "./Controls";
 import logo from "../assets/logo.png";
-import chevronLeftIcon from "../assets/icons/chevron-left.svg";
+import { ChevronLeft } from "nsh-icon-kubai";
 
 export function Brand(props: { compact?: boolean; iconOnly?: boolean }) {
   return (
@@ -50,7 +50,7 @@ export function WorkspacePage(props: {
               <Action
                 label={t("workspace.back")}
                 accessibilityLabel={t("workspace.back")}
-                icon={chevronLeftIcon}
+                icon={ChevronLeft}
                 onPress={() => props.back?.()}
                 kind="quiet"
               />

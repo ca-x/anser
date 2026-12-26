@@ -318,6 +318,9 @@ pub async fn document(
                     json!({"name":"cursor","in":"query","schema":{"type":"integer","minimum":1,"maximum":50}}),
                 ]);
             }
+            if path == "/v1/messages" {
+                method_params.push(json!({"name":"outcome","in":"query","description":"failed includes failed and dead messages, not cancellations.","schema":{"type":"string","enum":["all","failed"],"default":"all"}}));
+            }
             if path == "/v1/inbox" {
                 method_params.push(json!({"name":"wait","in":"query","schema":{"type":"boolean"}}));
             }
@@ -590,7 +593,7 @@ fn success_schema(path: &str, method: &str) -> Option<(&'static str, Value)> {
         ("POST", "/v1/auth/totp/confirm") => ("200", reference("TotpConfirmation")),
         ("GET", "/v1/info") => (
             "200",
-            json!({"type":"object","required":["version"],"properties":{"version":{"type":"string","example":env!("CARGO_PKG_VERSION")},"features":{"type":"object","properties":{"speech_publish":{"type":"boolean"}}}}}),
+            json!({"type":"object","required":["version"],"properties":{"version":{"type":"string","example":env!("CARGO_PKG_VERSION")},"features":{"type":"object","properties":{"speech_publish":{"type":"boolean"},"message_outcome":{"type":"boolean"}}}}}),
         ),
         ("GET" | "PUT", "/v1/auth/profile") => ("200", reference("UserProfile")),
         ("GET", "/v1/auth/me") | ("PUT", "/v1/users/{id}") => ("200", reference("User")),

@@ -1,5 +1,5 @@
 import { t } from "nsh/i18n";
-import { announce, cleanup, signal, Text, View } from "nsh";
+import { announce, cleanup, List, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { messageFor, type AnserApi } from "../api";
 import type { Format, InboxInteraction, InboxItem, InteractionReply } from "../contracts";
@@ -10,13 +10,15 @@ import {
   Choice,
   Field,
   Hint,
+  ListFilter,
   Panel,
   Problem,
   ReadState,
   Toggle,
 } from "../components/Controls";
 import { localTime } from "../components/DeliveryStatus";
-import { Icon } from "../components/Icon";
+import { Icon } from "nsh-icon";
+import { ChevronRight } from "nsh-icon-kubai";
 import {
   messagePreview,
   WorkspacePage,
@@ -49,43 +51,33 @@ export function Inbox(props: {
     return t(notifications.enabled() || lightEnabled ? "inbox.notification_settings" : "inbox.notification_settings_off");
   };
   return (
-    <WorkspacePage title={t("common.inbox")}>
+    <WorkspacePage title={t("common.inbox")} headerAction={
+      <Action label={t("inbox.message_a_user")} kind="primary" onPress={props.onSend} />
+    }>
       <View class="flex-row flex-wrap items-center justify-between gap-2">
+        <ListFilter label={t("common.inbox")} filter={t("inbox.unread")} count={state.unread()}
+          active={state.unreadOnly()} onChange={(active) => state.unreadOnly.set(active)} />
         <View class="min-w-0 flex-row flex-wrap items-center gap-1">
-          <Action
-            label={t("common.refresh")}
-            kind="quiet"
-            onPress={state.reload}
-            disabled={state.loading()}
-          />
-          <Action
-            label={notificationLabel()}
-            kind="quiet"
-            onPress={props.onNotificationSettings}
-          />
+          <Action label={notificationLabel()} kind="quiet" onPress={props.onNotificationSettings} />
+          <Action label={t("common.refresh")} kind="quiet" onPress={state.reload} disabled={state.loading()} />
         </View>
-        <Action
-          label={t("inbox.message_a_user")}
-          kind="primary"
-          onPress={props.onSend}
-        />
       </View>
       <ReadState
         loading={state.loading()}
         problem={state.problem()}
-        empty={!state.items().length}
-        emptyLabel={t("inbox.no_incoming_notifications")}
+        empty={!state.visible().length}
+        emptyLabel={t(state.unreadOnly() ? "inbox.no_unread" : "inbox.no_incoming_notifications")}
       />
-      <If when={state.items().length > 0}>
+      <If when={state.visible().length > 0}>
         <View class="rounded-(--radius) border border-border bg-card">
-          <Each of={state.items()} key={(item) => item.id}>
+          <List viewport="parent" each={state.visible()} estimatedItemSize={68} keyExtractor={(item) => String(item.id)}>
             {(item, index) => {
               const title = () => canPlaySpeech(item().audio_path)
                 ? item().title.trim() || t("speech.notification")
                 : messagePreview(item()) ?? t("history.notification");
               const unread = () => item().read_at == null;
               const subtitle = () => `${sender(item())} · ${localTime(item().created_at)}`;
-              const divider = () => index() < state.items().length - 1 ? "border-b border-border" : "";
+              const divider = () => index() < state.visible().length - 1 ? "border-b border-border" : "";
               const accessibleLabel = () => [
                 t("inbox.open_message", { title: title() }),
                 unread() ? t("inbox.unread") : "",
@@ -96,20 +88,22 @@ export function Inbox(props: {
                   testID={`inbox-item-${item().id}`}
                   accessibilityLabel={accessibleLabel()}
                   onPress={() => props.onOpen(item().id)}
-                  class={`min-h-16 min-w-0 flex-row items-center gap-3 rounded-(--radius) px-3 py-2.5 hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-100 motion-reduce:transition-none ${divider()}`}
+                  class={`min-h-16 min-w-0 flex-row items-center gap-3 px-3 py-2.5 hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-100 motion-reduce:transition-none ${divider()}`}
                 >
                   <View class="min-w-0 flex-1 gap-0.5">
-                    <Text class={`line-clamp-2 text-base text-card-foreground ${unread() ? "font-semibold" : "font-medium"}`}>{title()}</Text>
+                    <Text class={`line-clamp-2 text-base text-card-foreground ${unread() ? "font-semibold" : "font-normal"}`}>{title()}</Text>
                     <Text class="line-clamp-1 text-sm text-muted-foreground">{subtitle()}</Text>
                   </View>
                   <If when={unread()}>
-                    <Text class="text-xs font-semibold text-warning">{t("inbox.unread")}</Text>
+                    <View class="rounded-full bg-accent px-2 py-1">
+                      <Text class="text-xs font-semibold text-accent-foreground">{t("inbox.unread")}</Text>
+                    </View>
                   </If>
-                  <Icon name="chevron-right" class="size-4 tint-muted-foreground" />
+                  <Icon icon={ChevronRight} class="text-muted-foreground" />
                 </Button>
               );
             }}
-          </Each>
+          </List>
         </View>
       </If>
     </WorkspacePage>

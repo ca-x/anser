@@ -568,6 +568,54 @@ test("signs in separately and retries only the failed server for the same notifi
   await app.waitFor("alice");
 });
 
+test("unread filter follows read receipts and survives returning from detail", async () => {
+  const app = await open("./App.tsx", {
+    platform: "linux", locale: "zh-CN", width: 1120, height: 760,
+    network: {
+      ...baseNetwork(),
+      [`${endpoints}/inbox`]: { body: page([inboxItem, { ...inboxItem, id: 2, title: "Earlier", read_at: 1780000000001 }], "2") },
+      [`${endpoints}/inbox?*`]: { body: page([], "2") },
+      [`POST ${endpoints}/inbox/1/read`]: { status: 204 },
+    },
+  });
+  await login(app);
+  await app.press("收件箱 (1)");
+  await app.waitFor("id:inbox-item-2");
+  await app.press("id:filter-only");
+  await app.waitUntil(() => !app.shows("id:inbox-item-2"));
+  await app.press("id:inbox-item-1");
+  await app.waitFor("Hello Alice");
+  await app.press("返回");
+  await app.waitFor("已加载的通知都读完了。");
+  await app.press("id:filter-all");
+  await app.waitFor("id:inbox-item-1");
+});
+
+test("failed delivery history keeps the filter on subsequent pages and resets the cursor", async () => {
+  const entry = (id: string, status: string) => ({ id, status, message: { title: id, body: id }, created_at: 1780000000000 });
+  const app = await open("./App.tsx", {
+    platform: "linux", locale: "zh-CN", width: 1120, height: 760,
+    network: {
+      ...baseNetwork(),
+      [`${endpoints}/info`]: { body: { version: "0.11.0", features: { message_outcome: true } } },
+      [`${endpoints}/messages`]: { body: page([entry("delivered", "success")]) },
+      [`${endpoints}/messages?outcome=failed`]: { body: page([entry("backup", "failed")], "cursor1") },
+      [`${endpoints}/messages?outcome=failed&cursor=cursor1`]: { body: page([entry("report", "dead")]) },
+    },
+  });
+  await login(app);
+  await app.press("role:button[投递]");
+  await app.waitFor("delivered");
+  await app.press("id:filter-only");
+  await app.waitFor("backup");
+  expect(app.shows("delivered")).toBe(false);
+  await app.press("加载更多");
+  await app.waitFor("report");
+  await app.press("id:filter-all");
+  await app.waitFor("delivered");
+  expect(app.shows("report")).toBe(false);
+});
+
 test("renders an inbox interaction and submits a declared response", async () => {
   const app = await open("./App.tsx", {
     storage: chinesePreferences,
@@ -1946,6 +1994,7 @@ test("tests a saved channel account and replays a dead letter from delivery hist
   await app.waitFor("渠道已接收测试通知。");
   await app.press("role:button[投递]");
   await app.waitFor("Desk alert");
+  expect(app.shows("仅失败")).toBe(false);
   await app.press("查看");
   await app.waitFor("重放通知");
   await app.press("重放通知");

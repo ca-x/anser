@@ -1,6 +1,6 @@
 import { speechBody, type SpeechPlayback } from "../components/Speech";
 import { t } from "nsh/i18n";
-import { cleanup, effect, reduceMotion, resource, Scroll, signal, Text, View, windowSize } from "nsh";
+import { cleanup, effect, List, reduceMotion, resource, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog } from "nsh/base";
 import { channelName } from "../channelNames";
 import { messageFor, type AnserApi } from "../api";
@@ -8,6 +8,7 @@ import type { Channel, Delivery, HistoryEntry } from "../contracts";
 import {
   Action,
   Hint,
+  ListFilter,
   Panel,
   Problem,
   ReadState,
@@ -48,23 +49,33 @@ export function History(props: {
   api: AnserApi;
   onOpen: (id: string) => void;
 }) {
-  const list = paged(props.api.history.bind(props.api));
+  const failedOnly = signal(false);
+  // Older servers ignore unknown query parameters. Never label their unfiltered history as failures.
+  const info = resource(() => props.api, (api, { signal }) => api.info(signal).catch(() => undefined));
+  const list = paged((cursor, signal) => props.api.history(cursor, signal, failedOnly()));
+  function changeFilter(active: boolean) {
+    if (active === failedOnly()) return;
+    failedOnly.set(active);
+    list.items.set([]);
+    list.next.set(null);
+    void list.reload();
+  }
   return (
     <WorkspacePage title={t("history.delivery_history")}>
-      <Action
-        label={t("common.refresh")}
-        onPress={list.reload}
-        kind="quiet"
-        disabled={list.loading()}
-        class="self-start"
-      />
+      <View class="flex-row flex-wrap items-center justify-between gap-2">
+        <If when={info()?.features?.message_outcome}>
+          <ListFilter label={t("history.delivery_history")} filter={t("history.failed_only")}
+            active={failedOnly()} onChange={changeFilter} />
+        </If>
+        <Action label={t("common.refresh")} onPress={list.reload} kind="quiet" disabled={list.loading()} />
+      </View>
       <ReadState
         loading={list.loading()}
         problem={list.problem()}
         empty={!list.items().length}
-        emptyLabel={t("history.no_notification_deliveries_yet")}
+        emptyLabel={t(failedOnly() ? "history.no_failed" : "history.no_notification_deliveries_yet")}
       />
-      <Each of={list.items()} key={(message) => message.id}>
+      <List viewport="parent" each={list.items()} estimatedItemSize={72} keyExtractor={(message) => message.id}>
         {(message) => (
           <RecordRow
             title={messagePreview(message().message) ?? message().id}
@@ -73,7 +84,7 @@ export function History(props: {
             status={<DeliveryStatus value={message().status} />}
           />
         )}
-      </Each>
+      </List>
       <If when={list.next()}>
         <Action
           label={t("common.load_more")}
