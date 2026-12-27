@@ -118,6 +118,12 @@ jobs:
           for tool in sips iconutil; do
             ln -s "$GITHUB_WORKSPACE/.github/scripts/nsh-icon.py" "$RUNNER_TEMP/icon-tools/$tool"
           done
+          # Use one copy of stdatomic.h: the host header's include_next otherwise
+          # hits the Apple header with the same guard, hiding QuickJS's atomics.
+          resource_dir="${APPLE_CLANG_RT_OSX%/lib/darwin/*}"
+          test -s "$resource_dir/include/stdatomic.h"
+          export CFLAGS_aarch64_apple_darwin="$CFLAGS_aarch64_apple_darwin -resource-dir=$resource_dir"
+          export CFLAGS_x86_64_apple_darwin="$CFLAGS_x86_64_apple_darwin -resource-dir=$resource_dir"
           PATH="$RUNNER_TEMP/icon-tools:$PATH" nsh package clients/nsh --target macos --arch "$ARCH" --sign - --out "$out"
           apps=("$out"/*.app)
           test "${#apps[@]}" -eq 1
