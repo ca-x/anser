@@ -118,12 +118,10 @@ jobs:
           for tool in sips iconutil; do
             ln -s "$GITHUB_WORKSPACE/.github/scripts/nsh-icon.py" "$RUNNER_TEMP/icon-tools/$tool"
           done
-          # Use one copy of stdatomic.h: the host header's include_next otherwise
-          # hits the Apple header with the same guard, hiding QuickJS's atomics.
-          resource_dir="${APPLE_CLANG_RT_OSX%/lib/darwin/*}"
-          test -s "$resource_dir/include/stdatomic.h"
-          export CFLAGS_aarch64_apple_darwin="$CFLAGS_aarch64_apple_darwin -resource-dir=$resource_dir"
-          export CFLAGS_x86_64_apple_darwin="$CFLAGS_x86_64_apple_darwin -resource-dir=$resource_dir"
+          # Keep the action's target CFLAGS (triple and SDK) and linker. Use
+          # clang's own builtins for QuickJS atomics and zstd SIMD, not two
+          # different copies of stdatomic.h or mismatched intrinsic headers.
+          export CC_aarch64_apple_darwin=clang CC_x86_64_apple_darwin=clang
           # NSH's built-in signing requires macOS xattr APIs. Assemble the app
           # first, then sign the complete bundle with the Linux codesign shim.
           PATH="$RUNNER_TEMP/icon-tools:$PATH" nsh package clients/nsh --target macos --arch "$ARCH" --out "$out"
