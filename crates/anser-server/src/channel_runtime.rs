@@ -109,10 +109,9 @@ async fn apply(
         }
         Change::SetDirections { ingress, egress } => {
             let direction = host
-                .describe(id)
-                .await
+                .channel_spec(id)
                 .map_err(ApiError::channel)?
-                .direction;
+                .direction();
             if (ingress.is_some() && !direction.supports_ingress())
                 || (egress.is_some() && !direction.supports_egress())
             {

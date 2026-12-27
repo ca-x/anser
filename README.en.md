@@ -144,6 +144,8 @@ List both the proxy host and the notification destination host in `ANSER_OUTBOUN
 
 ## Plugins and voice notifications
 
+As of `v0.12.0`, all built-in plugins use [plugin protocol V2](docs/plugin-protocol-v2.md) (in Chinese). Run `anser plugin-manifests` to inspect the versions and capabilities in your build. Sign in and use `GET /v1/plugins` for runtime status. Upgrades preserve plugin IDs, accounts, and direction switches. Marketplace listings never install plugins automatically.
+
 The plugin page groups installed plugins into channels, tasks, and content transforms. The certificate task checks multiple HTTPS sites with a configurable warning window. wttr.in provides current conditions, today, tomorrow, and custom forecasts of 1 to 3 days. The separate Open-Meteo task supports weekly and custom forecasts of 1 to 16 days. Under **Scheduled tasks**, choose a task and destination, then set an interval in minutes, hours, or days, a weekly schedule, or a one-time date and time. The server publishes its output to the selected Topic or to targets explicitly configured on the default route; an empty default route delivers to no accounts. The marketplace searches public GitHub repositories tagged `anser-plugin`. Topic announcements are a separate view within the marketplace.
 
 Under **Content transforms → OpenAI TTS**, choose a model and voice and save the settings. Turn on **Send voice notification** when composing to use that model and voice. In the console, play stored audio from **Delivery details**. Connected Anser clients play new voice notifications in order. Recipients can turn off autoplay under Notification settings in the inbox. Other channels receive the text and an expiring audio link. Set `ANSER_PUBLIC_URL` to a reachable HTTPS origin for topic and default-route voice sends.
@@ -218,4 +220,4 @@ anser api delete-history MESSAGE_ID
 
 In **System settings**, change how many days to keep delivery history or turn automatic cleanup off. When cleanup is enabled, a Topic's own retention settings take precedence. Personal inboxes and voice attachments follow their existing retention rules.
 
-The server, Web console, and NSH client share one `x.y.z` version. Each notification channel plugin maintains its own version. A matching `vX.Y.Z` tag builds Linux amd64 and arm64 images for GHCR and publishes Docker archives, server binaries, NSH packages, and SHA-256 checksums to GitHub Releases.
+The server, Web console, and NSH client share one `x.y.z` version. Each plugin maintains its own version. A matching `vX.Y.Z` tag builds Linux amd64 and arm64 images for GHCR and publishes Docker archives, server binaries, NSH packages, and SHA-256 checksums to GitHub Releases.

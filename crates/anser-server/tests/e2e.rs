@@ -346,8 +346,37 @@ async fn compiled_plugins_declare_safe_account_forms_and_own_their_capability_sc
     let temp = tempfile::tempdir().unwrap();
     let server = Server::start(&temp.path().join("catalog.sqlite3"));
     let catalog: Value = server.get("/v1/plugins", Some(BOOTSTRAP_KEY)).await;
-    for plugin in catalog["items"].as_array().unwrap() {
+    let channels: Value = server.get("/v1/channels", Some(BOOTSTRAP_KEY)).await;
+    let channels = channels["items"].as_array().unwrap();
+    let installed = catalog["items"].as_array().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_anser"))
+        .arg("plugin-manifests")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let manifests: Vec<anser_plugin_api::PluginManifest> =
+        serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(manifests.len(), installed.len());
+    if cfg!(feature = "default") {
+        assert_eq!(channels.len(), if cfg!(unix) { 17 } else { 16 });
+        assert_eq!(installed.len(), channels.len() + 4);
+    }
+    for (plugin, manifest) in installed.iter().zip(manifests) {
         let id = json_string(plugin, "id");
+        manifest.validate().unwrap();
+        assert_eq!(manifest.id, id);
+        assert_eq!(plugin["kind"], manifest.kind().as_str());
+        assert_eq!(plugin["version"], manifest.version);
+        assert_eq!(plugin["protocol_version"], 2, "{id}");
+        assert_eq!(plugin["features"], json!(manifest.features()), "{id}");
+        assert_eq!(plugin["config_schema"], manifest.client_schema(), "{id}");
+        assert!(plugin.get("service").is_none() && plugin.get("editor").is_none());
+        assert!(manifest.config_schema.get("x-anser-version").is_none());
+        assert!(
+            manifest.config_schema["x-anser-ui"]
+                .get("account_editor")
+                .is_none()
+        );
         let version = json_string(plugin, "version");
         assert!(semver::Version::parse(version).is_ok(), "{id}");
         let schema = &plugin["config_schema"];
@@ -358,6 +387,30 @@ async fn compiled_plugins_declare_safe_account_forms_and_own_their_capability_sc
             assert!(schema["x-anser-ui"]["label"]["zh-CN"].is_string(), "{id}");
             continue;
         }
+        let channel = channels.iter().find(|channel| channel["id"] == id).unwrap();
+        for key in [
+            "version",
+            "protocol_version",
+            "features",
+            "capabilities",
+            "direction",
+            "ingress_routes",
+            "config_schema",
+        ] {
+            assert_eq!(channel[key], plugin[key], "{id}: {key}");
+        }
+        assert_eq!(schema["x-anser-version"], version);
+        let features = plugin["features"].as_array().unwrap();
+        assert!(features.contains(&json!("send")));
+        assert_eq!(
+            features.contains(&json!("receive")),
+            matches!(id, "bark" | "chanify" | "serverchan" | "ntfy")
+        );
+        assert_eq!(
+            features.contains(&json!("proxy")),
+            props.contains_key("proxy")
+        );
+        assert_eq!(features.contains(&json!("account_editor")), id != "lazycat");
         if schema["x-anser-ui"]["widget"] == "lazycat_devices" {
             assert_eq!(id, "lazycat");
             continue;
@@ -3115,10 +3168,10 @@ async fn installed_plugins_group_typed_actions_and_require_global_admin_to_run()
     let inventory: Value = server.get("/v1/plugins", Some(sender)).await;
     let installed = inventory["items"].as_array().unwrap();
     for (kind, expected, version) in [
-        ("task", "certificate-expiration", "0.1.0"),
-        ("task", "wttr-weather", "0.2.0"),
-        ("task", "open-meteo-weather", "0.1.0"),
-        ("content_transform", "openai-tts", "0.2.0"),
+        ("task", "certificate-expiration", "0.2.0"),
+        ("task", "wttr-weather", "0.3.0"),
+        ("task", "open-meteo-weather", "0.2.0"),
+        ("content_transform", "openai-tts", "0.3.0"),
     ] {
         assert!(installed.iter().any(|plugin| {
             plugin["id"] == expected

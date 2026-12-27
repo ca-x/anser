@@ -73,7 +73,7 @@ export function ChannelFields({ channel, value, update, savedCredentials, dynami
     const isRequired = !saved && (required.has(key) || matchesCondition(ui?.required_when, value, fields));
     const choices = dynamicChoices?.[key];
     let control;
-    if (ui?.dynamic_options && (choices?.items?.length || choices?.loading)) {
+    if (!secret && (choices?.items?.length || choices?.loading)) {
       const selected = String(entry);
       const options = (choices.items ?? []).map(({ label, value }) => ({ label, key: value }));
       const current = options.find(({ key }) => key === selected) ?? { label: selected, key: selected };

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { EuiButton, EuiCallOut, EuiFieldText, EuiFormRow, EuiLink, EuiSelect, EuiTextArea } from "@elastic/eui";
 import { Api, segment, type InstalledPlugin, type JsonObject, type Message, type Receipt } from "../api";
-import { configDefaults, dynamicOptionInputs, serializeConfig } from "../form-values";
+import { acceptsTaskInput, configDefaults, dynamicOptionInputs, serializeConfig, supportsTransformSettings } from "../form-values";
 import { PluginHelp } from "./PluginHelp";
 import { useT } from "../preferences";
 import { useMutation, useResource } from "../resources";
@@ -89,9 +89,8 @@ export function PluginRunner({ api, plugin, close }: { api: Api; plugin: Install
     setReceipt(undefined);
   }
   const transform = plugin.kind === "content_transform";
-  const metadata = plugin.config_schema["x-anser-ui"] as { task_input?: string; persistent_settings?: boolean } | undefined;
   const path = `/plugins/${plugin.kind}/${segment(plugin.id)}`;
-  const persistent = transform && metadata?.persistent_settings === true;
+  const persistent = transform && supportsTransformSettings(plugin);
   const settingsPath = persistent ? `${path}/config` : undefined;
   const settings = useResource<SavedConfig>(api, settingsPath);
   const saved = savedOverride ?? settings.data;
@@ -100,7 +99,7 @@ export function PluginRunner({ api, plugin, close }: { api: Api; plugin: Install
   const ready = !persistent || !!saved;
   const choices = usePluginChoices(api, path,
     JSON.stringify(persistent && ready ? dynamicOptionInputs(plugin, config, saved) : {}), revision);
-  const taskInput = !transform && metadata?.task_input !== "none";
+  const taskInput = !transform && acceptsTaskInput(plugin);
   const speech = transform && plugin.id === "openai-tts";
   const sending = speech && destination !== "preview";
   const saveConfig = () => saving.run(async () => {

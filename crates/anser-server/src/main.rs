@@ -47,6 +47,8 @@ enum Command {
     Serve(ServerConfig),
     /// Manage a running Anser server over its API.
     Api(cli::Remote),
+    /// Print validated, static plugin manifests without opening the database.
+    PluginManifests,
     /// Show a compiled channel's configuration schema.
     ChannelSchema { channel: String },
     /// Send a notification directly using a local account configuration file.
@@ -133,8 +135,12 @@ async fn dispatch(host: Arc<ChannelHost>, command: Command) -> anyhow::Result<()
     match command {
         Command::Serve(config) => serve(config, host).await?,
         Command::Api(config) => cli::run(config).await?,
+        Command::PluginManifests => {
+            let manifests: Vec<_> = host.plugins().map(|(manifest, _)| manifest).collect();
+            println!("{}", serde_json::to_string_pretty(&manifests)?);
+        }
         Command::ChannelSchema { channel } => {
-            let schema = host.config_schema(&channel).await?;
+            let schema = host.channel_manifest(&channel)?.client_schema();
             println!("{}", serde_json::to_string_pretty(&schema)?);
         }
         Command::TestSend {

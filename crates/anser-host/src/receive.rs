@@ -9,7 +9,7 @@ use rutis_bridge::session::call_service;
 use serde_json::Value;
 use tokio::sync::RwLockReadGuard;
 
-use super::{Channel, ChannelHost, HostError, channel_error, service_name};
+use super::{ChannelHost, HostError, channel_error, service_name};
 
 impl ChannelHost {
     pub fn set_directions(&self, id: &str, ingress: bool, egress: bool) -> Result<(), HostError> {
@@ -21,19 +21,17 @@ impl ChannelHost {
     }
     pub fn ingress_enabled(&self, id: &str) -> bool {
         self.channels.get(id).is_some_and(|c| {
-            c.description.direction.supports_ingress()
-                && c.directions.load(Ordering::Acquire) & 1 != 0
+            c.spec().receive.is_some() && c.directions.load(Ordering::Acquire) & 1 != 0
         })
     }
     pub fn supports_egress(&self, id: &str) -> bool {
         self.channels
             .get(id)
-            .is_some_and(|c| c.description.direction.supports_egress())
+            .is_some_and(|c| c.spec().delivery.is_some())
     }
     pub fn egress_enabled(&self, id: &str) -> bool {
         self.channels.get(id).is_some_and(|c| {
-            c.description.direction.supports_egress()
-                && c.directions.load(Ordering::Acquire) & 2 != 0
+            c.spec().delivery.is_some() && c.directions.load(Ordering::Acquire) & 2 != 0
         })
     }
     pub fn egress_available(&self, id: &str) -> bool {
@@ -44,8 +42,8 @@ impl ChannelHost {
     pub fn receive_header_names(&self) -> impl Iterator<Item = &str> {
         self.channels
             .values()
-            .filter(|channel| channel.description.direction.supports_ingress())
-            .flat_map(|channel| channel.headers.iter().chain(channel.token_header.iter()))
+            .filter_map(|channel| channel.spec().receive.as_ref())
+            .flat_map(|protocol| protocol.headers.iter().chain(protocol.token_header.iter()))
             .map(String::as_str)
     }
 
@@ -54,7 +52,8 @@ impl ChannelHost {
         let admission = channel.lifecycle.admit().ok()?;
         self.ingress_enabled(id).then_some(ReceiveSession {
             host: self,
-            channel,
+            protocol: channel.spec().receive.as_ref()?,
+            id: &channel.manifest.id,
             _admission: admission,
         })
     }
@@ -62,31 +61,40 @@ impl ChannelHost {
 
 pub struct ReceiveSession<'a> {
     host: &'a ChannelHost,
-    channel: &'a Channel,
+    protocol: &'a anser_plugin_api::ReceiveProtocol,
+    id: &'a str,
     _admission: RwLockReadGuard<'a, Option<FiberView>>,
 }
 
 impl ReceiveSession<'_> {
     pub fn routes(&self) -> &[RouteInfo] {
-        &self.channel.description.ingress_routes
+        &self.protocol.routes
     }
     pub fn headers(&self) -> &[String] {
-        &self.channel.headers
+        &self.protocol.headers
     }
     pub fn token_header(&self) -> Option<&str> {
-        self.channel.token_header.as_deref()
+        self.protocol.token_header.as_deref()
     }
 
     pub async fn decode(
         &self,
         method: &str,
         path: &str,
-        headers: BTreeMap<String, String>,
+        mut headers: BTreeMap<String, String>,
         body: &[u8],
     ) -> Result<IngressMessage, HostError> {
+        if !self
+            .routes()
+            .iter()
+            .any(|route| route.method == method && route.matches_path(path))
+        {
+            return Err(HostError::PluginNotFound);
+        }
+        headers.retain(|name, _| self.headers().contains(name));
         call_service(
             &self.host.root,
-            &service_name(&self.channel.description.id),
+            &service_name(self.id),
             "decodeIngress",
             (method, path, headers, body),
         )
@@ -100,7 +108,7 @@ impl ReceiveSession<'_> {
     ) -> Result<Value, HostError> {
         call_service(
             &self.host.root,
-            &service_name(&self.channel.description.id),
+            &service_name(self.id),
             "ingressResponse",
             (message, receipt),
         )

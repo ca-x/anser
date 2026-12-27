@@ -3,7 +3,7 @@ import { EuiBasicTable, EuiBadge, EuiButton, EuiButtonEmpty, EuiCheckboxGroup, E
 import { Api, segment, type InstalledPlugin, type JsonObject, type Page, type Topic } from "../api";
 import { ChannelFields } from "../components/ChannelFields";
 import { RowAction, Confirm, Drawer, Empty, Failure, JsonInput, More, object, PageTitle, Progress, useDate } from "../components/Common";
-import { configDefaults, pluginLabel, serializeConfig } from "../form-values";
+import { acceptsTaskInput, configDefaults, hasFeature, pluginLabel, serializeConfig } from "../form-values";
 import { useLanguage, useT } from "../preferences";
 import { useMutation, usePage, useResource } from "../resources";
 
@@ -45,7 +45,7 @@ export default function Schedules({ api }: { api: Api }) {
   const list = usePage<Schedule>(api, "/schedules");
   const language = useLanguage();
   const catalog = useResource<Page<InstalledPlugin>>(api, "/plugins");
-  const plugins = (catalog.data?.items ?? []).filter((plugin) => plugin.kind === "task");
+  const plugins = (catalog.data?.items ?? []).filter((plugin) => plugin.kind === "task" && hasFeature(plugin, "run"));
   const cadence = (rule: ScheduleRule) => {
     if (rule.kind === "once") return t("单次执行");
     if (rule.kind === "weekly") {
@@ -150,7 +150,7 @@ function ScheduleEditor({ api, plugins, preset, nameOf, close, done, schedule }:
   const samePlugin = pluginId === schedule?.plugin_id;
   const storedConfig = samePlugin ? schedule?.config : undefined;
   const fields = config ?? storedConfig ?? (plugin ? configDefaults(plugin.config_schema) : {});
-  const taskInput = plugin && (plugin.config_schema["x-anser-ui"] as { task_input?: string } | undefined)?.task_input !== "none";
+  const taskInput = plugin && acceptsTaskInput(plugin);
   const canSave = !!plugin || samePlugin;
 
   return <Drawer title={t(schedule ? "编辑定时任务" : "创建定时推送")} close={close}

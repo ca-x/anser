@@ -7,7 +7,10 @@ use anser_channel_http::{
     token::TokenCache, truncate, validate_proxy, validate_url,
 };
 use anser_core::{ChannelAccount, Message, MessageFormat};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendFuture, SendOutcome};
+use anser_plugin_api::{
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, Plugin, PluginManifest, PluginService,
+    SendError, SendFuture, SendOutcome,
+};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use hmac::{Hmac, Mac};
@@ -137,53 +140,62 @@ fn invalid_config() -> SendError {
     )
 }
 
+impl Plugin for Feishu {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "feishu",
+            "飞书 / Lark",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![MessageFormat::Text, MessageFormat::Markdown],
+                    max_title_chars: Some(TITLE_LIMIT as u32),
+                    max_body_chars: Some(BODY_LIMIT as u32),
+                    attachments: false,
+                    user_target: true,
+                }),
+                proxy: true,
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(
+            ConfigEditor::new(&["mode", "app_id", "receive_id", "receive_id_type", "region"])
+                .credential("webhook", &["mode"])
+                .credential("signing_secret", &["mode", "webhook"])
+                .credential("app_secret", &["mode", "app_id", "region"]),
+        )
+    }
+}
+
+fn config_schema() -> Value {
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "x-anser-ui": {"label":{"en":"Lark","zh-CN":"飞书"}},
+        "properties": {
+            "mode":{"x-anser-ui":{"label":{"en":"Connection method","zh-CN":"接入方式"},"option_labels":{"app":{"en":"Application","zh-CN":"应用"},"webhook":{"en":"Custom bot","zh-CN":"自定义机器人"}}},"type":"string","enum":["webhook","app"]},
+            "webhook":{"type":"string","format":"uri","writeOnly":true,"x-anser-ui":{"label":{"en":"Webhook URL","zh-CN":"机器人回调地址"},"visible_when":{"field":"mode","equals":"webhook"},"required_when":{"field":"mode","equals":"webhook"}}},
+            "signing_secret":{"type":"string","minLength":1,"maxLength":512,"format":"password","writeOnly":true,"x-anser-ui":{"label":{"en":"Signing secret","zh-CN":"签名密钥"},"visible_when":{"field":"mode","equals":"webhook"}}},
+            "app_id":{"type":"string","minLength":1,"maxLength":512,"x-anser-ui":{"label":{"en":"Application ID","zh-CN":"应用 ID"},"visible_when":{"field":"mode","equals":"app"},"required_when":{"field":"mode","equals":"app"}}},
+            "app_secret":{"type":"string","minLength":1,"maxLength":512,"format":"password","writeOnly":true,"x-anser-ui":{"label":{"en":"Application secret","zh-CN":"应用密钥"},"visible_when":{"field":"mode","equals":"app"},"required_when":{"field":"mode","equals":"app"}}},
+            "receive_id":{"type":"string","minLength":1,"maxLength":512,"x-anser-ui":{"label":{"en":"Recipient ID","zh-CN":"接收目标 ID"},"visible_when":{"field":"mode","equals":"app"},"required_when":{"field":"mode","equals":"app"}}},
+            "receive_id_type":{"type":"string","enum":["open_id","user_id","union_id","email","chat_id"],"default":"open_id","x-anser-ui":{"label":{"en":"Recipient ID type","zh-CN":"接收目标类型"},"option_labels":{"chat_id":{"en":"Chat ID","zh-CN":"会话 ID"},"email":{"en":"Email","zh-CN":"电子邮箱"},"open_id":{"en":"Open ID","zh-CN":"Open ID"},"union_id":{"en":"Union ID","zh-CN":"Union ID"},"user_id":{"en":"User ID","zh-CN":"用户 ID"}},"visible_when":{"field":"mode","equals":"app"}}},
+            "region":{"type":"string","enum":["feishu","lark"],"default":"feishu","x-anser-ui":{"label":{"en":"Provider region","zh-CN":"服务区域"},"option_labels":{"feishu":{"en":"China","zh-CN":"中国站"},"lark":{"en":"International","zh-CN":"国际站"}},"visible_when":{"field":"mode","equals":"app"}}},
+            "proxy":{"type":"string","format":"uri","writeOnly":true}
+        },
+        "required":["mode"],
+        "oneOf":[
+            {"properties":{"mode":{"const":"webhook"}},"required":["webhook"],"not":{"anyOf":[{"required":["app_id"]},{"required":["app_secret"]},{"required":["receive_id"]},{"required":["receive_id_type"]},{"required":["region"]}]}},
+            {"properties":{"mode":{"const":"app"}},"required":["app_id","app_secret","receive_id"],"not":{"anyOf":[{"required":["webhook"]},{"required":["signing_secret"]}]}}
+        ],
+        "additionalProperties":false
+    })
+}
+
 impl ChannelService for Feishu {
-    fn id(&self) -> &'static str {
-        "feishu"
-    }
-
-    fn display_name(&self) -> &'static str {
-        "飞书 / Lark"
-    }
-
-    fn config_schema(&self) -> Value {
-        json!({
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type": "object",
-            "x-anser-ui": {"label":{"en":"Lark","zh-CN":"飞书"},"account_editor": {"fields":["mode","app_id","receive_id","receive_id_type","region"],"credentials":{"webhook":["mode"],"signing_secret":["mode","webhook"],"app_secret":["mode","app_id","region"]}}},
-            "properties": {
-                "mode":{"x-anser-ui":{"label":{"en":"Connection method","zh-CN":"接入方式"},"option_labels":{"app":{"en":"Application","zh-CN":"应用"},"webhook":{"en":"Custom bot","zh-CN":"自定义机器人"}}},"type":"string","enum":["webhook","app"]},
-                "webhook":{"type":"string","format":"uri","writeOnly":true,"x-anser-ui":{"label":{"en":"Webhook URL","zh-CN":"机器人回调地址"},"visible_when":{"field":"mode","equals":"webhook"},"required_when":{"field":"mode","equals":"webhook"}}},
-                "signing_secret":{"type":"string","minLength":1,"maxLength":512,"format":"password","writeOnly":true,"x-anser-ui":{"label":{"en":"Signing secret","zh-CN":"签名密钥"},"visible_when":{"field":"mode","equals":"webhook"}}},
-                "app_id":{"type":"string","minLength":1,"maxLength":512,"x-anser-ui":{"label":{"en":"Application ID","zh-CN":"应用 ID"},"visible_when":{"field":"mode","equals":"app"},"required_when":{"field":"mode","equals":"app"}}},
-                "app_secret":{"type":"string","minLength":1,"maxLength":512,"format":"password","writeOnly":true,"x-anser-ui":{"label":{"en":"Application secret","zh-CN":"应用密钥"},"visible_when":{"field":"mode","equals":"app"},"required_when":{"field":"mode","equals":"app"}}},
-                "receive_id":{"type":"string","minLength":1,"maxLength":512,"x-anser-ui":{"label":{"en":"Recipient ID","zh-CN":"接收目标 ID"},"visible_when":{"field":"mode","equals":"app"},"required_when":{"field":"mode","equals":"app"}}},
-                "receive_id_type":{"type":"string","enum":["open_id","user_id","union_id","email","chat_id"],"default":"open_id","x-anser-ui":{"label":{"en":"Recipient ID type","zh-CN":"接收目标类型"},"option_labels":{"chat_id":{"en":"Chat ID","zh-CN":"会话 ID"},"email":{"en":"Email","zh-CN":"电子邮箱"},"open_id":{"en":"Open ID","zh-CN":"Open ID"},"union_id":{"en":"Union ID","zh-CN":"Union ID"},"user_id":{"en":"User ID","zh-CN":"用户 ID"}},"visible_when":{"field":"mode","equals":"app"}}},
-                "region":{"type":"string","enum":["feishu","lark"],"default":"feishu","x-anser-ui":{"label":{"en":"Provider region","zh-CN":"服务区域"},"option_labels":{"feishu":{"en":"China","zh-CN":"中国站"},"lark":{"en":"International","zh-CN":"国际站"}},"visible_when":{"field":"mode","equals":"app"}}},
-                "proxy":{"type":"string","format":"uri","writeOnly":true}
-            },
-            "required":["mode"],
-            "oneOf":[
-                {"properties":{"mode":{"const":"webhook"}},"required":["webhook"],"not":{"anyOf":[{"required":["app_id"]},{"required":["app_secret"]},{"required":["receive_id"]},{"required":["receive_id_type"]},{"required":["region"]}]}},
-                {"properties":{"mode":{"const":"app"}},"required":["app_id","app_secret","receive_id"],"not":{"anyOf":[{"required":["webhook"]},{"required":["signing_secret"]}]}}
-            ],
-            "additionalProperties":false
-        })
-    }
-
     fn validate_config(&self, config: &Value) -> Result<(), SendError> {
         Config::parse(config).map(|_| ())
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![MessageFormat::Text, MessageFormat::Markdown],
-            max_title_chars: Some(TITLE_LIMIT as u32),
-            max_body_chars: Some(BODY_LIMIT as u32),
-            attachments: false,
-            user_target: true,
-        }
     }
 
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {

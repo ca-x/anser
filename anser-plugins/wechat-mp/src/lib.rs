@@ -5,7 +5,10 @@ use anser_channel_http::{
     token::TokenCache, truncate, validate_proxy,
 };
 use anser_core::{ChannelAccount, Message, MessageFormat};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendFuture, SendOutcome};
+use anser_plugin_api::{
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, Plugin, PluginManifest, PluginService,
+    SendError, SendFuture, SendOutcome,
+};
 use reqwest::{Client, Url};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -80,47 +83,60 @@ fn invalid_config() -> SendError {
     )
 }
 
+impl Plugin for WechatMp {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "wechat-mp",
+            "微信公众号",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![MessageFormat::Text, MessageFormat::Markdown],
+                    max_title_chars: Some(TITLE_LIMIT as u32),
+                    max_body_chars: Some(BODY_LIMIT as u32),
+                    attachments: false,
+                    user_target: true,
+                }),
+                proxy: true,
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(
+            ConfigEditor::new(&[
+                "appid",
+                "template_id",
+                "openid",
+                "title_field",
+                "body_field",
+            ])
+            .credential("secret", &["appid"]),
+        )
+    }
+}
+
+fn config_schema() -> Value {
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "x-anser-ui": {"label":{"en":"WeChat Official Account","zh-CN":"微信公众号"}},
+        "properties": {
+            "appid":{"x-anser-ui":{"label":{"en":"Application ID","zh-CN":"应用 ID"}},"type":"string","minLength":1,"maxLength":256},
+            "secret":{"x-anser-ui":{"label":{"en":"Application secret","zh-CN":"应用密钥"}},"type":"string","minLength":1,"maxLength":512,"format":"password","writeOnly":true},
+            "template_id":{"x-anser-ui":{"label":{"en":"Template ID","zh-CN":"模板 ID"}},"type":"string","minLength":1,"maxLength":256},
+            "openid":{"x-anser-ui":{"label":{"en":"OpenID","zh-CN":"用户 OpenID"}},"type":"string","minLength":1,"maxLength":256},
+            "title_field":{"x-anser-ui":{"label":{"en":"Template title field","zh-CN":"模板标题字段"}},"type":"string","default":"first"},
+            "body_field":{"x-anser-ui":{"label":{"en":"Template body field","zh-CN":"模板正文字段"}},"type":"string","default":"remark"},
+            "proxy":{"type":"string","format":"uri","writeOnly":true}
+        },
+        "required": ["appid", "secret", "template_id", "openid"],
+        "additionalProperties": false
+    })
+}
+
 impl ChannelService for WechatMp {
-    fn id(&self) -> &'static str {
-        "wechat-mp"
-    }
-
-    fn display_name(&self) -> &'static str {
-        "微信公众号"
-    }
-
-    fn config_schema(&self) -> Value {
-        json!({
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type": "object",
-            "x-anser-ui": {"label":{"en":"WeChat Official Account","zh-CN":"微信公众号"},"account_editor": {"fields":["appid","template_id","openid","title_field","body_field"],"credentials":{"secret":["appid"]}}},
-            "properties": {
-                "appid":{"x-anser-ui":{"label":{"en":"Application ID","zh-CN":"应用 ID"}},"type":"string","minLength":1,"maxLength":256},
-                "secret":{"x-anser-ui":{"label":{"en":"Application secret","zh-CN":"应用密钥"}},"type":"string","minLength":1,"maxLength":512,"format":"password","writeOnly":true},
-                "template_id":{"x-anser-ui":{"label":{"en":"Template ID","zh-CN":"模板 ID"}},"type":"string","minLength":1,"maxLength":256},
-                "openid":{"x-anser-ui":{"label":{"en":"OpenID","zh-CN":"用户 OpenID"}},"type":"string","minLength":1,"maxLength":256},
-                "title_field":{"x-anser-ui":{"label":{"en":"Template title field","zh-CN":"模板标题字段"}},"type":"string","default":"first"},
-                "body_field":{"x-anser-ui":{"label":{"en":"Template body field","zh-CN":"模板正文字段"}},"type":"string","default":"remark"},
-                "proxy":{"type":"string","format":"uri","writeOnly":true}
-            },
-            "required": ["appid", "secret", "template_id", "openid"],
-            "additionalProperties": false
-        })
-    }
-
     fn validate_config(&self, config: &Value) -> Result<(), SendError> {
         Config::parse(config).map(|_| ())
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![MessageFormat::Text, MessageFormat::Markdown],
-            max_title_chars: Some(TITLE_LIMIT as u32),
-            max_body_chars: Some(BODY_LIMIT as u32),
-            attachments: false,
-            user_target: true,
-        }
     }
 
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {

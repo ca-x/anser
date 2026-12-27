@@ -7,8 +7,8 @@ use anser_core::Message;
 use anser_core::api::Page;
 use anser_host::HostError;
 use anser_plugin_api::{
-    ChannelDirection, MAX_TRANSFORM_ARTIFACT_BYTES, PluginDescriptor, PluginKind, RouteInfo,
-    TaskOutput, TransformOutput,
+    Capabilities, ChannelDirection, MAX_TRANSFORM_ARTIFACT_BYTES, PluginFeature, PluginKind,
+    PluginManifest, RouteInfo, TaskOutput, TransformOutput,
 };
 use axum::Json;
 use axum::extract::State;
@@ -30,18 +30,55 @@ const MAX_TASK_NOTIFICATIONS: usize = 32;
 const MAX_ARTIFACTS: usize = 8;
 static ACTION_SLOTS: Semaphore = Semaphore::const_new(4);
 
+/// The two HTTP inventories share one projection. Internal receive header
+/// policy and binding decisions are never sourced from the client schema.
+#[derive(Serialize)]
+pub(crate) struct PluginDescription {
+    protocol_version: u16,
+    id: String,
+    kind: PluginKind,
+    display_name: String,
+    version: String,
+    features: Vec<PluginFeature>,
+    config_schema: Value,
+    #[serde(flatten)]
+    channel: Option<ChannelDetails>,
+}
+
+#[derive(Serialize)]
+struct ChannelDetails {
+    direction: ChannelDirection,
+    capabilities: Capabilities,
+    ingress_routes: Vec<RouteInfo>,
+}
+
+impl From<&PluginManifest> for PluginDescription {
+    fn from(manifest: &PluginManifest) -> Self {
+        Self {
+            protocol_version: manifest.protocol_version,
+            id: manifest.id.clone(),
+            kind: manifest.kind(),
+            display_name: manifest.display_name.clone(),
+            version: manifest.version.clone(),
+            features: manifest.features(),
+            config_schema: manifest.client_schema(),
+            channel: manifest.channel().map(|spec| ChannelDetails {
+                direction: spec.direction(),
+                capabilities: spec.delivery.clone().unwrap_or_default(),
+                ingress_routes: spec.routes().to_vec(),
+            }),
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub(crate) struct InstalledPlugin {
     #[serde(flatten)]
-    descriptor: PluginDescriptor,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    direction: Option<ChannelDirection>,
+    description: PluginDescription,
     #[serde(skip_serializing_if = "Option::is_none")]
     ingress_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     egress_enabled: Option<bool>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    ingress_routes: Vec<RouteInfo>,
     enabled: bool,
     available: bool,
 }
@@ -51,40 +88,21 @@ pub(crate) async fn list(
     _identity: Identity,
 ) -> ApiResult<Json<Page<InstalledPlugin>>> {
     let settings = app.store.channel_settings().await?;
-    let mut items = Vec::with_capacity(app.host.ids().len());
-    for &id in app.host.ids() {
-        let channel = app.host.describe(id).await.map_err(plugin_error)?;
-        items.push(InstalledPlugin {
-            descriptor: PluginDescriptor {
-                kind: PluginKind::Channel,
-                id: channel.id,
-                display_name: channel.display_name,
-                version: channel.config_schema["x-anser-version"]
-                    .as_str()
-                    .map(str::to_owned),
-                config_schema: channel.config_schema,
-            },
-            direction: Some(channel.direction),
-            ingress_enabled: Some(app.host.ingress_enabled(id)),
-            egress_enabled: Some(app.host.egress_enabled(id)),
-            ingress_routes: channel.ingress_routes,
-            enabled: settings.get(id).is_none_or(|state| state.enabled),
-            available: app.host.available(id),
-        });
-    }
-    items.extend(
-        app.host
-            .actions()
-            .map(|(descriptor, available)| InstalledPlugin {
-                descriptor: descriptor.clone(),
-                direction: None,
-                ingress_enabled: None,
-                egress_enabled: None,
-                ingress_routes: Vec::new(),
-                enabled: true,
+    let items = app
+        .host
+        .plugins()
+        .map(|(manifest, available)| {
+            let channel = manifest.channel();
+            let id = &manifest.id;
+            InstalledPlugin {
+                description: manifest.into(),
+                ingress_enabled: channel.map(|_| app.host.ingress_enabled(id)),
+                egress_enabled: channel.map(|_| app.host.egress_enabled(id)),
+                enabled: channel.is_none() || settings.get(id).is_none_or(|state| state.enabled),
                 available,
-            }),
-    );
+            }
+        })
+        .collect();
     Ok(Json(Page {
         items,
         next_cursor: None,

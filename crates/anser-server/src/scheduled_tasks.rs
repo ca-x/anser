@@ -225,7 +225,7 @@ fn require_task(app: &App, id: &str) -> ApiResult<()> {
     if !app
         .host
         .actions()
-        .any(|(descriptor, _)| descriptor.kind == PluginKind::Task && descriptor.id == id)
+        .any(|(descriptor, _)| descriptor.kind() == PluginKind::Task && descriptor.id == id)
     {
         return Err(ApiError::bad("Select an installed task plugin"));
     }

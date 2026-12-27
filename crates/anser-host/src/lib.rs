@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use anser_core::{ChannelAccount, Message};
 use anser_plugin_api::{
-    Capabilities, PluginDescriptor, SendError, SendOutcome, TaskOutput, TransformOutput,
+    ChannelSpec, DeviceDiscovery, PluginKind, PluginManifest, SendError, SendOutcome, TaskOutput,
+    TransformOutput,
 };
 use rutis::Ctx;
 use rutis::host::CtxHost;
@@ -25,6 +26,10 @@ mod lazycat;
 
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
+    #[error("invalid plugin registration: {0}")]
+    Registration(String),
+    #[error("{0}: {1}")]
+    Manifest(String, #[source] anser_plugin_api::ManifestError),
     #[error("plugin is not installed for this capability")]
     PluginNotFound,
     #[error("channel runtime could not start")]
@@ -50,10 +55,8 @@ pub struct ChannelHost {
 
 struct Channel {
     lifecycle: Arc<Lifecycle>,
-    description: ChannelDescription,
+    manifest: PluginManifest,
     directions: std::sync::atomic::AtomicU8,
-    headers: Vec<String>,
-    token_header: Option<String>,
 }
 
 impl ChannelHost {
@@ -69,6 +72,10 @@ impl ChannelHost {
         let mut ids = Vec::with_capacity(factories.len());
         let mut channels = HashMap::with_capacity(factories.len());
         for &(id, factory) in factories {
+            if channels.contains_key(id) {
+                let _ = root.shutdown().await;
+                return Err(HostError::Registration(service_name(id)));
+            }
             let channel = match Channel::mount(&root, id, factory).await {
                 Ok(channel) => channel,
                 Err(error) => {
@@ -125,8 +132,20 @@ impl ChannelHost {
             .await
     }
 
-    pub async fn describe(&self, channel: &str) -> Result<ChannelDescription, HostError> {
-        Ok(self.channel(channel)?.description.clone())
+    /// Discovery stays available while a plugin is suspended; it never invokes a provider.
+    pub fn channel_manifest(&self, id: &str) -> Result<&PluginManifest, HostError> {
+        Ok(&self.channel(id)?.manifest)
+    }
+
+    pub fn channel_spec(&self, id: &str) -> Result<&ChannelSpec, HostError> {
+        Ok(self.channel(id)?.spec())
+    }
+
+    pub fn plugins(&self) -> impl Iterator<Item = (&PluginManifest, bool)> {
+        self.ids
+            .iter()
+            .map(|&id| (&self.channels[id].manifest, self.available(id)))
+            .chain(self.actions())
     }
 
     pub async fn validate(&self, channel: &str, config: &Value) -> Result<(), HostError> {
@@ -141,13 +160,20 @@ impl ChannelHost {
         .map_err(channel_error)
     }
 
-    pub async fn config_schema(&self, channel: &str) -> Result<Value, HostError> {
-        Ok(self.channel(channel)?.description.config_schema.clone())
+    fn device_channel(&self, id: &str, devices: DeviceDiscovery) -> Result<&Channel, HostError> {
+        let channel = self.channel(id)?;
+        if channel.spec().devices != Some(devices) {
+            return Err(HostError::PluginNotFound);
+        }
+        Ok(channel)
     }
 
     /// Lists the serials of server-attached blink(1) lights while the channel is mounted.
     pub async fn blink1_devices(&self) -> Result<Vec<String>, HostError> {
-        let _admission = self.channel("blink1")?.lifecycle.admit()?;
+        let _admission = self
+            .device_channel("blink1", DeviceDiscovery::Blink1)?
+            .lifecycle
+            .admit()?;
         call_service(&self.root, "anser.channel.blink1", "devices", ())
             .await
             .map_err(channel_error)
@@ -157,7 +183,10 @@ impl ChannelHost {
         &self,
         user_id: &str,
     ) -> Result<Vec<anser_core::api::LazycatDevice>, HostError> {
-        let _admission = self.channel("lazycat")?.lifecycle.admit()?;
+        let _admission = self
+            .device_channel("lazycat", DeviceDiscovery::Lazycat)?
+            .lifecycle
+            .admit()?;
         call_service(&self.root, "anser.channel.lazycat", "devices", (user_id,))
             .await
             .map_err(channel_error)
@@ -183,12 +212,12 @@ impl ChannelHost {
         .map_err(channel_error)
     }
 
-    /// Installed task and transform descriptors with current runtime availability.
-    pub fn actions(&self) -> impl Iterator<Item = (&PluginDescriptor, bool)> {
+    /// Installed task and transform manifests with current runtime availability.
+    pub fn actions(&self) -> impl Iterator<Item = (&PluginManifest, bool)> {
         self.actions
             .installed()
             .iter()
-            .map(|action| (&action.descriptor, action.available()))
+            .map(|action| (&action.manifest, action.available()))
     }
 
     /// Run one registered task and return message drafts.
@@ -256,51 +285,43 @@ impl Channel {
         let lifecycle = Lifecycle::mount(root, factory)
             .await
             .map_err(|_| HostError::Startup)?;
-        let name = service_name(id);
-        // Built-ins have immutable descriptors, including while suspended.
-        let protocol: anser_plugin_api::ReceiveProtocol =
-            call_service(root, &name, "receiveProtocol", ())
-                .await
-                .map_err(HostError::Call)?;
-        if !protocol.valid_headers() {
-            return Err(HostError::Startup);
-        }
-        let description = ChannelDescription {
-            direction: protocol.direction,
-            ingress_routes: protocol.routes,
-            id: id.into(),
-            display_name: call_service(root, &name, "displayName", ())
-                .await
-                .map_err(HostError::Call)?,
-            config_schema: call_service(root, &name, "configSchema", ())
-                .await
-                .map_err(HostError::Call)?,
-            capabilities: call_service(root, &name, "capabilities", ())
-                .await
-                .map_err(HostError::Call)?,
-        };
+        let manifest = load_manifest(root, &service_name(id), PluginKind::Channel, id).await?;
         Ok(Self {
             lifecycle: Arc::new(lifecycle),
             directions: std::sync::atomic::AtomicU8::new(2),
-            headers: protocol.headers,
-            token_header: protocol.token_header,
-            description,
+            manifest,
         })
     }
+
+    fn spec(&self) -> &ChannelSpec {
+        self.manifest
+            .channel()
+            .expect("channel kind checked at mount")
+    }
+}
+
+/// One discovery call per immutable, statically registered service. Never use a
+/// plugin-supplied name to select the service or to dispatch the next call.
+async fn load_manifest(
+    root: &Ctx,
+    service: &str,
+    kind: PluginKind,
+    id: &str,
+) -> Result<PluginManifest, HostError> {
+    let manifest: PluginManifest = call_service(root, service, "manifest", ())
+        .await
+        .map_err(HostError::Call)?;
+    manifest
+        .validate()
+        .map_err(|error| HostError::Manifest(service.into(), error))?;
+    if manifest.kind() != kind || manifest.id != id {
+        return Err(HostError::Registration(service.into()));
+    }
+    Ok(manifest)
 }
 
 fn service_name(channel: &str) -> String {
     format!("anser.channel.{channel}")
-}
-
-#[derive(Clone, serde::Serialize)]
-pub struct ChannelDescription {
-    pub direction: anser_plugin_api::ChannelDirection,
-    pub ingress_routes: Vec<anser_plugin_api::RouteInfo>,
-    pub id: String,
-    pub display_name: String,
-    pub config_schema: Value,
-    pub capabilities: Capabilities,
 }
 
 fn channel_error(error: BridgeError) -> HostError {

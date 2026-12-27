@@ -5,7 +5,10 @@ use std::time::Duration;
 
 use anser_channel_http::{plain_body, resolve_host, truncate};
 use anser_core::{ChannelAccount, Message, MessageFormat};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendFuture, SendOutcome};
+use anser_plugin_api::{
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, Plugin, PluginManifest, PluginService,
+    SendError, SendFuture, SendOutcome,
+};
 use lettre::message::{Mailbox, MultiPart, header::ContentType};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
@@ -178,75 +181,89 @@ fn invalid_config() -> SendError {
     )
 }
 
+impl Plugin for Email {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "email",
+            "SMTP 邮件",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![
+                        MessageFormat::Text,
+                        MessageFormat::Markdown,
+                        MessageFormat::Html,
+                    ],
+                    max_title_chars: Some(TITLE_LIMIT as u32),
+                    max_body_chars: Some(BODY_LIMIT as u32),
+                    attachments: false,
+                    user_target: true,
+                }),
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(
+            ConfigEditor::new(&[
+                "host",
+                "port",
+                "encryption",
+                "username",
+                "from",
+                "from_name",
+                "to",
+                "email_style",
+            ])
+            .credential("password", &["host", "port", "encryption", "username"]),
+        )
+    }
+}
+
+fn config_schema() -> Value {
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "x-anser-ui": {"label":{"en":"SMTP email","zh-CN":"SMTP 邮件"},
+            "presets": [
+                smtp_preset("qq", ("QQ Mail", "QQ 邮箱"), ("smtp.qq.com", 465, "tls"), ("Use an SMTP authorization code.", "请使用 SMTP 授权码。")),
+                smtp_preset("163", ("NetEase 163", "网易 163 邮箱"), ("smtp.163.com", 465, "tls"), ("Use the client authorization code.", "请使用客户端授权码。")),
+                smtp_preset("126", ("NetEase 126", "网易 126 邮箱"), ("smtp.126.com", 465, "tls"), ("Use the client authorization code.", "请使用客户端授权码。")),
+                smtp_preset("tencent_exmail", ("Tencent Exmail", "腾讯企业邮"), ("smtp.exmail.qq.com", 465, "tls"), ("Use a client password if required by your organization.", "如组织要求，请使用客户端专用密码。")),
+                smtp_preset("gmail", ("Gmail", "Gmail"), ("smtp.gmail.com", 465, "tls"), ("Use a Google app password with 2-step verification enabled.", "开启两步验证后，使用 Google 应用专用密码。")),
+                smtp_preset("icloud", ("iCloud Mail", "iCloud 邮件"), ("smtp.mail.me.com", 587, "starttls"), ("Use an Apple app-specific password.", "请使用 Apple 应用专用密码。")),
+                smtp_preset("yahoo", ("Yahoo Mail", "Yahoo 邮箱"), ("smtp.mail.yahoo.com", 465, "tls"), ("Use a Yahoo app password.", "请使用 Yahoo 应用专用密码。"))
+            ]
+        },
+        "properties": {
+            "host": {"x-anser-ui":{"label":{"en":"SMTP host","zh-CN":"SMTP 主机"}},"type": "string", "minLength": 1},
+            "port": {"x-anser-ui":{"label":{"en":"SMTP port","zh-CN":"SMTP 端口"}},"type": "integer", "minimum": 1, "maximum": 65535},
+            "encryption": {"x-anser-ui":{"label":{"en":"Connection encryption","zh-CN":"连接加密"},"option_labels":{"none":{"en":"None","zh-CN":"无加密"},"starttls":{"en":"STARTTLS","zh-CN":"STARTTLS"},"tls":{"en":"TLS","zh-CN":"TLS"}}},"type": "string", "enum": ["starttls", "tls", "none"], "default": "starttls"},
+            "username": {"x-anser-ui":{"label":{"en":"Username","zh-CN":"用户名"}},"type": "string", "minLength": 1},
+            "password": {"x-anser-ui":{"label":{"en":"Password","zh-CN":"密码"}},"type": "string", "minLength": 1, "writeOnly": true, "format": "password"},
+            "from": {"x-anser-ui":{"label":{"en":"Sender address","zh-CN":"发件地址"}},"type": "string", "minLength": 1},
+            "from_name": {"type": "string", "maxLength": 128, "x-anser-ui": {
+                "label": {"en":"Sender display name", "zh-CN":"发件人显示名称"},
+                "description": {"en":"Shown beside the From address in most mail apps.", "zh-CN":"显示在邮件的发件人地址旁。"}
+            }},
+            "to": {"x-anser-ui":{"label":{"en":"Recipient addresses","zh-CN":"收件地址列表"}},"type": "array", "minItems": 1, "maxItems": 100, "items": {"type": "string", "minLength": 1}},
+            "email_style": {"type": "string", "enum": ["styled", "plain"], "default": "styled", "x-anser-ui": {
+                "label": {"en":"Email style", "zh-CN":"邮件样式"},
+                "description": {"en":"Applies to text and Markdown notifications. HTML messages keep their own layout.", "zh-CN":"适用于文本和 Markdown 通知。HTML 消息沿用其原有排版。"},
+                "option_labels": {
+                    "styled": {"en":"Anser template", "zh-CN":"雁字模板"},
+                    "plain": {"en":"Plain text", "zh-CN":"纯文本"}
+                }
+            }}
+        },
+        "required": ["host", "from", "to"],
+        "dependentRequired": {"username": ["password"], "password": ["username"]},
+        "additionalProperties": false
+    })
+}
+
 impl ChannelService for Email {
-    fn id(&self) -> &'static str {
-        "email"
-    }
-
-    fn display_name(&self) -> &'static str {
-        "SMTP 邮件"
-    }
-
-    fn config_schema(&self) -> Value {
-        json!({
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type": "object",
-            "x-anser-ui": {"label":{"en":"SMTP email","zh-CN":"SMTP 邮件"},
-                "account_editor": {"fields":["host","port","encryption","username","from","from_name","to","email_style"],"credentials":{"password":["host","port","encryption","username"]}},
-                "presets": [
-                    smtp_preset("qq", ("QQ Mail", "QQ 邮箱"), ("smtp.qq.com", 465, "tls"), ("Use an SMTP authorization code.", "请使用 SMTP 授权码。")),
-                    smtp_preset("163", ("NetEase 163", "网易 163 邮箱"), ("smtp.163.com", 465, "tls"), ("Use the client authorization code.", "请使用客户端授权码。")),
-                    smtp_preset("126", ("NetEase 126", "网易 126 邮箱"), ("smtp.126.com", 465, "tls"), ("Use the client authorization code.", "请使用客户端授权码。")),
-                    smtp_preset("tencent_exmail", ("Tencent Exmail", "腾讯企业邮"), ("smtp.exmail.qq.com", 465, "tls"), ("Use a client password if required by your organization.", "如组织要求，请使用客户端专用密码。")),
-                    smtp_preset("gmail", ("Gmail", "Gmail"), ("smtp.gmail.com", 465, "tls"), ("Use a Google app password with 2-step verification enabled.", "开启两步验证后，使用 Google 应用专用密码。")),
-                    smtp_preset("icloud", ("iCloud Mail", "iCloud 邮件"), ("smtp.mail.me.com", 587, "starttls"), ("Use an Apple app-specific password.", "请使用 Apple 应用专用密码。")),
-                    smtp_preset("yahoo", ("Yahoo Mail", "Yahoo 邮箱"), ("smtp.mail.yahoo.com", 465, "tls"), ("Use a Yahoo app password.", "请使用 Yahoo 应用专用密码。"))
-                ]
-            },
-            "properties": {
-                "host": {"x-anser-ui":{"label":{"en":"SMTP host","zh-CN":"SMTP 主机"}},"type": "string", "minLength": 1},
-                "port": {"x-anser-ui":{"label":{"en":"SMTP port","zh-CN":"SMTP 端口"}},"type": "integer", "minimum": 1, "maximum": 65535},
-                "encryption": {"x-anser-ui":{"label":{"en":"Connection encryption","zh-CN":"连接加密"},"option_labels":{"none":{"en":"None","zh-CN":"无加密"},"starttls":{"en":"STARTTLS","zh-CN":"STARTTLS"},"tls":{"en":"TLS","zh-CN":"TLS"}}},"type": "string", "enum": ["starttls", "tls", "none"], "default": "starttls"},
-                "username": {"x-anser-ui":{"label":{"en":"Username","zh-CN":"用户名"}},"type": "string", "minLength": 1},
-                "password": {"x-anser-ui":{"label":{"en":"Password","zh-CN":"密码"}},"type": "string", "minLength": 1, "writeOnly": true, "format": "password"},
-                "from": {"x-anser-ui":{"label":{"en":"Sender address","zh-CN":"发件地址"}},"type": "string", "minLength": 1},
-                "from_name": {"type": "string", "maxLength": 128, "x-anser-ui": {
-                    "label": {"en":"Sender display name", "zh-CN":"发件人显示名称"},
-                    "description": {"en":"Shown beside the From address in most mail apps.", "zh-CN":"显示在邮件的发件人地址旁。"}
-                }},
-                "to": {"x-anser-ui":{"label":{"en":"Recipient addresses","zh-CN":"收件地址列表"}},"type": "array", "minItems": 1, "maxItems": 100, "items": {"type": "string", "minLength": 1}},
-                "email_style": {"type": "string", "enum": ["styled", "plain"], "default": "styled", "x-anser-ui": {
-                    "label": {"en":"Email style", "zh-CN":"邮件样式"},
-                    "description": {"en":"Applies to text and Markdown notifications. HTML messages keep their own layout.", "zh-CN":"适用于文本和 Markdown 通知。HTML 消息沿用其原有排版。"},
-                    "option_labels": {
-                        "styled": {"en":"Anser template", "zh-CN":"雁字模板"},
-                        "plain": {"en":"Plain text", "zh-CN":"纯文本"}
-                    }
-                }}
-            },
-            "required": ["host", "from", "to"],
-            "dependentRequired": {"username": ["password"], "password": ["username"]},
-            "additionalProperties": false
-        })
-    }
-
     fn validate_config(&self, config: &Value) -> Result<(), SendError> {
         Config::parse(config).map(|_| ())
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![
-                MessageFormat::Text,
-                MessageFormat::Markdown,
-                MessageFormat::Html,
-            ],
-            max_title_chars: Some(TITLE_LIMIT as u32),
-            max_body_chars: Some(BODY_LIMIT as u32),
-            attachments: false,
-            user_target: true,
-        }
     }
 
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {

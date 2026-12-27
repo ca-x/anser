@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "anser-blink1"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "blink1rs",
  "libc",
@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "anser-channel-http"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anser-core",
  "anser-plugin-api",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "anser-core"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "jiff",
  "serde",
@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "anser-host"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anser-core",
  "anser-plugin-api",
@@ -136,17 +136,19 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-api"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anser-core",
+ "semver",
  "serde",
  "serde_json",
  "thiserror",
+ "url",
 ]
 
 [[package]]
 name = "anser-plugin-bark"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "aes",
  "anser-channel-http",
@@ -162,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-blink1"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anser-blink1",
  "anser-core",
@@ -173,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-certificate-expiration"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -192,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-chanify"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -205,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-dingtalk"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -220,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-discord"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -232,7 +234,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-email"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -249,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-feishu"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -265,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-gotify"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -277,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-ifttt"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -289,7 +291,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-lazycat"
-version = "0.5.8"
+version = "0.6.0"
 dependencies = [
  "anser-core",
  "anser-plugin-api",
@@ -310,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-ntfy"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -322,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-openai-tts"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -335,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-qqbot"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -348,7 +350,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-serverchan"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -361,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-slack"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -373,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-telegram"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -385,18 +387,6 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-weather-open-meteo"
-version = "0.1.0"
-dependencies = [
- "anser-channel-http",
- "anser-core",
- "anser-plugin-api",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "anser-plugin-weather-wttr"
 version = "0.2.0"
 dependencies = [
  "anser-channel-http",
@@ -408,8 +398,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "anser-plugin-weather-wttr"
+version = "0.3.0"
+dependencies = [
+ "anser-channel-http",
+ "anser-core",
+ "anser-plugin-api",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "anser-plugin-wechat-mp"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -423,7 +425,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-wecom"
-version = "0.5.6"
+version = "0.6.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -438,7 +440,7 @@ dependencies = [
 
 [[package]]
 name = "anser-queue"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -458,7 +460,7 @@ dependencies = [
 
 [[package]]
 name = "anser-sdk"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -473,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "anser-server"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -512,7 +514,7 @@ dependencies = [
 
 [[package]]
 name = "anser-store"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anser-core",
  "anser-mcd",
@@ -2793,9 +2795,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkcs1"
@@ -3696,9 +3698,9 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -3706,18 +3708,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",

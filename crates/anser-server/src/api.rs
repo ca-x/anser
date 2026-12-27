@@ -2,12 +2,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::plugins::PluginDescription;
 use anser_core::api::{
     MessageDetail, Page, Policy, Receipt, Selector, Subscription, SubscriptionInput, Target, Topic,
 };
 use anser_core::template::{MAX_BODY_BYTES, MAX_TITLE_BYTES};
 use anser_core::{Account, ChannelAccount, Message};
-use anser_host::{ChannelDescription, ChannelHost};
+use anser_host::ChannelHost;
+use anser_plugin_api::ConfigEditor;
 use anser_queue::{Cipher, Enqueuer};
 use anser_store::queue::Submission;
 use anser_store::{DataError, Store, new_id, now_ms};
@@ -235,7 +237,7 @@ async fn health(State(app): State<Arc<App>>) -> (StatusCode, Json<Value>) {
 #[derive(Serialize)]
 struct ChannelView {
     #[serde(flatten)]
-    description: ChannelDescription,
+    description: PluginDescription,
     #[serde(flatten)]
     runtime: RuntimeState,
     can_manage: bool,
@@ -249,7 +251,11 @@ async fn channels(
     let can_manage = identity.admin_global().is_ok();
     let mut items = Vec::with_capacity(app.host.ids().len());
     for &id in app.host.ids() {
-        let description = app.host.describe(id).await.map_err(ApiError::channel)?;
+        let description = app
+            .host
+            .channel_manifest(id)
+            .map_err(ApiError::channel)?
+            .into();
         items.push(ChannelView {
             description,
             runtime: RuntimeState::current(
@@ -287,7 +293,11 @@ async fn channel(
         return Err(DataError::Missing.into());
     }
     Ok(Json(ChannelView {
-        description: app.host.describe(&id).await.map_err(ApiError::channel)?,
+        description: app
+            .host
+            .channel_manifest(&id)
+            .map_err(ApiError::channel)?
+            .into(),
         runtime: RuntimeState::current(&app.host, &id, app.store.channel_enabled(&id).await?),
         can_manage: identity.admin_global().is_ok(),
     }))
@@ -411,42 +421,13 @@ async fn account(
     Ok(Json(app.store.account(&id).await?.public()?))
 }
 
-#[derive(Deserialize)]
-pub(crate) struct AccountEditor {
-    fields: Vec<String>,
-    #[serde(default)]
-    credentials: std::collections::BTreeMap<String, Vec<String>>,
-    #[serde(default)]
-    reset_on_credential_change: std::collections::BTreeMap<String, Vec<String>>,
-}
-
-async fn account_editor(app: &App, channel: &str) -> ApiResult<AccountEditor> {
-    let schema = app
-        .host
-        .config_schema(channel)
-        .await
-        .map_err(ApiError::channel)?;
-    config_editor(&schema)
-}
-
-pub(crate) fn config_editor(schema: &Value) -> ApiResult<AccountEditor> {
-    let editor: AccountEditor =
-        serde_json::from_value(schema["x-anser-ui"]["account_editor"].clone())
-            .map_err(|_| ApiError::from(DataError::Missing))?;
-    let writable_secret = |key: &str| {
-        schema["properties"][key]["writeOnly"].as_bool() == Some(true)
-            || schema["properties"][key]["format"].as_str() == Some("password")
-    };
-    if editor.fields.iter().any(|key| {
-        key == "proxy" || schema["properties"].get(key).is_none() || writable_secret(key)
-    }) || editor
-        .credentials
-        .keys()
-        .any(|key| key == "proxy" || !writable_secret(key))
-    {
-        return Err(DataError::Missing.into());
-    }
-    Ok(editor)
+fn account_editor<'a>(app: &'a App, channel: &str) -> ApiResult<&'a ConfigEditor> {
+    app.host
+        .channel_manifest(channel)
+        .map_err(ApiError::channel)?
+        .editor
+        .as_ref()
+        .ok_or_else(|| DataError::Missing.into())
 }
 
 async fn account_config(
@@ -456,23 +437,19 @@ async fn account_config(
 ) -> ApiResult<impl IntoResponse> {
     identity.admin_global()?;
     let account = app.store.account(&id).await?;
-    let editor = account_editor(&app, &account.channel).await?;
+    let editor = account_editor(&app, &account.channel)?;
     let saved = app.cipher.open(&id, &account.encrypted_config)?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(config_view(
-            &editor,
+            editor,
             &saved,
             Some(config_revision(&account.encrypted_config)),
         )),
     ))
 }
 
-pub(crate) fn config_view(
-    editor: &AccountEditor,
-    saved: &Value,
-    revision: Option<String>,
-) -> Value {
+pub(crate) fn config_view(editor: &ConfigEditor, saved: &Value, revision: Option<String>) -> Value {
     let config: serde_json::Map<String, Value> = editor
         .fields
         .iter()
@@ -496,7 +473,7 @@ pub(crate) fn config_revision(encrypted: &[u8]) -> String {
 }
 
 pub(crate) fn merge_account_config(
-    editor: &AccountEditor,
+    editor: &ConfigEditor,
     saved: &Value,
     draft: Value,
 ) -> ApiResult<Value> {
@@ -561,7 +538,7 @@ async fn create_account(
         proxy_id: input.proxy_id,
     };
     validate_account(&account)?;
-    validate_account_proxy(&app, &account.channel, account.proxy_id.as_deref()).await?;
+    validate_account_proxy(&app, &account.channel, account.proxy_id.as_deref())?;
     let encrypted = seal_account(&app, &account, &input.config).await?;
     app.store.create_account(&account, &encrypted).await?;
     Ok((StatusCode::CREATED, Json(account)))
@@ -585,12 +562,12 @@ async fn update_account(
                 "Channel settings changed. Reopen the editor and try again.",
             ));
         }
-        let editor = account_editor(&app, &account.channel).await?;
+        let editor = account_editor(&app, &account.channel)?;
         let draft = config.take().ok_or_else(|| {
             ApiError::bad("A configuration revision requires a channel configuration")
         })?;
         let saved = app.cipher.open(&id, &previous.encrypted_config)?;
-        config = Some(merge_account_config(&editor, &saved, draft)?);
+        config = Some(merge_account_config(editor, &saved, draft)?);
     }
     if input
         .channel
@@ -617,7 +594,7 @@ async fn update_account(
         account.rate_limit = rate_limit;
     }
     if let Some(proxy_id) = &input.proxy_id {
-        validate_account_proxy(&app, &account.channel, proxy_id.as_deref()).await?;
+        validate_account_proxy(&app, &account.channel, proxy_id.as_deref())?;
         account.proxy_id.clone_from(proxy_id);
     }
     validate_account(&account)?;
@@ -659,16 +636,16 @@ async fn update_account(
     ))
 }
 
-async fn validate_account_proxy(app: &App, channel: &str, proxy_id: Option<&str>) -> ApiResult<()> {
+fn validate_account_proxy(app: &App, channel: &str, proxy_id: Option<&str>) -> ApiResult<()> {
     if proxy_id.is_none() {
         return Ok(());
     }
-    let schema = app
+    if !app
         .host
-        .config_schema(channel)
-        .await
-        .map_err(ApiError::channel)?;
-    if schema["properties"].get("proxy").is_none() {
+        .channel_spec(channel)
+        .map_err(ApiError::channel)?
+        .proxy
+    {
         return Err(ApiError::bad(
             "This channel does not support an outbound proxy",
         ));

@@ -9,36 +9,27 @@ use serde_json::Value;
 
 mod actions;
 mod ingress;
+mod manifest;
+mod validation;
+
 pub use ingress::{
     ChannelDirection, IngressMessage, IngressRequest, IngressRoute, ReceiveProtocol, RouteInfo,
 };
+pub use manifest::{
+    ChannelSpec, ConfigEditor, DeviceDiscovery, PLUGIN_PROTOCOL_VERSION, Plugin, PluginFeature,
+    PluginKind, PluginManifest, PluginService, TaskInput, valid_plugin_id,
+};
+pub use validation::ManifestError;
 
 pub use actions::{
-    ConfigOption, ContentTransformService, MAX_TRANSFORM_ARTIFACT_BYTES, PluginDescriptor,
-    PluginError, PluginFuture, PluginKind, TaskOutput, TaskService, TransformArtifact,
-    TransformOutput,
+    ConfigOption, ContentTransformService, MAX_TRANSFORM_ARTIFACT_BYTES, PluginError, PluginFuture,
+    TaskOutput, TaskService, TransformArtifact, TransformOutput,
 };
 
 pub type SendFuture<'a> = Pin<Box<dyn Future<Output = Result<SendOutcome, SendError>> + Send + 'a>>;
 
-pub trait ChannelService: Send + Sync + 'static {
-    fn id(&self) -> &'static str;
-    fn display_name(&self) -> &'static str;
-    fn config_schema(&self) -> Value;
+pub trait ChannelService: Plugin {
     fn validate_config(&self, config: &Value) -> Result<(), SendError>;
-    fn capabilities(&self) -> Capabilities;
-    fn direction(&self) -> ChannelDirection {
-        ChannelDirection::Egress
-    }
-    fn ingress_routes(&self) -> &'static [IngressRoute] {
-        &[]
-    }
-    fn ingress_headers(&self) -> &'static [&'static str] {
-        &[]
-    }
-    fn ingress_token_header(&self) -> Option<&'static str> {
-        None
-    }
     fn decode_ingress(&self, _request: IngressRequest<'_>) -> Result<IngressMessage, &'static str> {
         Err("This plugin has no receive protocol")
     }
@@ -61,6 +52,7 @@ pub trait ChannelService: Send + Sync + 'static {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Capabilities {
     pub formats: Vec<MessageFormat>,
     pub max_title_chars: Option<u32>,

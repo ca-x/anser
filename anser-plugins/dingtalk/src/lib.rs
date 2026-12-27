@@ -7,7 +7,10 @@ use anser_channel_http::{
     provider_error, reqwest::Url, response, truncate, truncate_bytes, url, validate_proxy,
 };
 use anser_core::{ChannelAccount, Message, MessageFormat};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendFuture, SendOutcome};
+use anser_plugin_api::{
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, Plugin, PluginManifest, PluginService,
+    SendError, SendFuture, SendOutcome,
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
@@ -66,38 +69,50 @@ fn valid_secret(secret: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
 }
 
+impl Plugin for Dingtalk {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "dingtalk",
+            "钉钉",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![MessageFormat::Text, MessageFormat::Markdown],
+                    max_title_chars: Some(MAX_TITLE as u32),
+                    max_body_chars: None,
+                    attachments: false,
+                    user_target: false,
+                }),
+                proxy: true,
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(
+            ConfigEditor::new(&[])
+                .credential("webhook", &[])
+                .credential("signing_secret", &["webhook"]),
+        )
+    }
+}
+
+fn config_schema() -> Value {
+    json!({
+        "$schema":"https://json-schema.org/draft/2020-12/schema",
+        "type":"object",
+        "x-anser-ui": {"label":{"en":"DingTalk","zh-CN":"钉钉"}},
+        "properties":{
+            "webhook":{"x-anser-ui":{"label":{"en":"Webhook URL","zh-CN":"机器人回调地址"}},"type":"string","format":"uri","writeOnly":true},
+            "signing_secret":{"x-anser-ui":{"label":{"en":"Signing secret","zh-CN":"签名密钥"}},"type":"string","format":"password","writeOnly":true,"maxLength":512},
+            "proxy":{"type":"string","format":"uri","writeOnly":true}
+        },
+        "required":["webhook"],"additionalProperties":false
+    })
+}
+
 impl ChannelService for Dingtalk {
-    fn id(&self) -> &'static str {
-        "dingtalk"
-    }
-    fn display_name(&self) -> &'static str {
-        "钉钉"
-    }
-    fn config_schema(&self) -> Value {
-        json!({
-            "$schema":"https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type":"object",
-            "x-anser-ui": {"label":{"en":"DingTalk","zh-CN":"钉钉"},"account_editor": {"fields":[],"credentials":{"webhook":[],"signing_secret":["webhook"]}}},
-            "properties":{
-                "webhook":{"x-anser-ui":{"label":{"en":"Webhook URL","zh-CN":"机器人回调地址"}},"type":"string","format":"uri","writeOnly":true},
-                "signing_secret":{"x-anser-ui":{"label":{"en":"Signing secret","zh-CN":"签名密钥"}},"type":"string","format":"password","writeOnly":true,"maxLength":512},
-                "proxy":{"type":"string","format":"uri","writeOnly":true}
-            },
-            "required":["webhook"],"additionalProperties":false
-        })
-    }
     fn validate_config(&self, value: &Value) -> Result<(), SendError> {
         Config::parse(value).map(|_| ())
-    }
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![MessageFormat::Text, MessageFormat::Markdown],
-            max_title_chars: Some(MAX_TITLE as u32),
-            max_body_chars: None,
-            attachments: false,
-            user_target: false,
-        }
     }
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {
         Box::pin(async move {

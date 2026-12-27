@@ -2,12 +2,19 @@ import { t, type TranslationKey } from "nsh/i18n";
 import { locale, openUrl, signal, View } from "nsh";
 import { ApiError } from "../api";
 import { builtInChannel } from "../channelNames";
-import type { Channel, JsonObject, PluginChoice, SavedTransformConfig } from "../contracts";
+import type { Channel, JsonObject, PluginFeature, PluginChoice, SavedTransformConfig } from "../contracts";
 import { parseObject } from "../forms";
 import { Action, Choice, Field, Hint, Panel, Problem, Toggle } from "./Controls";
 import { ColorPaletteField } from "./ColorPaletteField";
 
-type ConfigSchema = Pick<Channel, "id" | "config_schema">;
+type ConfigSchema = Pick<Channel, "id" | "config_schema" | "protocol_version" | "features">;
+
+// Only pre-V2 servers omit the protocol. UI annotations cannot opt a V2 plugin in.
+export function hasFeature(plugin: ConfigSchema | undefined, feature: PluginFeature, legacy = true) {
+  if (!plugin) return false;
+  if (plugin.protocol_version === undefined) return legacy;
+  return plugin.protocol_version === 2 && Array.isArray(plugin.features) && plugin.features.includes(feature);
+}
 type LocaleText = Partial<Record<"en" | "zh-CN", string>>;
 type ConditionValue = string | number | boolean;
 type Condition = { field: string } & ({ equals: ConditionValue } | { one_of: ConditionValue[] });
@@ -77,12 +84,12 @@ export function pluginLabel(plugin: ConfigSchema): string | undefined {
 
 export function supportsAccountEditor(plugin?: ConfigSchema) {
   const ui = plugin?.config_schema["x-anser-ui"] as Presentation | undefined;
-  return Array.isArray(ui?.account_editor?.fields);
+  return hasFeature(plugin, "account_editor", Array.isArray(ui?.account_editor?.fields));
 }
 
 export function supportsTransformSettings(plugin: ConfigSchema) {
   const ui = plugin.config_schema["x-anser-ui"] as Presentation | undefined;
-  return ui?.persistent_settings === true;
+  return hasFeature(plugin, "persistent_settings", ui?.persistent_settings === true);
 }
 
 export function transformDraft(plugin: ConfigSchema, saved: SavedTransformConfig) {
@@ -94,6 +101,7 @@ export function transformDraft(plugin: ConfigSchema, saved: SavedTransformConfig
 }
 
 export function dynamicOptionInputs(plugin: ConfigSchema, draft: Record<string, string>, saved: SavedTransformConfig) {
+  if (!hasFeature(plugin, "config_options")) return {};
   const editor = (plugin.config_schema["x-anser-ui"] as Presentation | undefined)?.account_editor;
   return Object.fromEntries(fields(plugin).flatMap(({ name, schema }) => {
     const inputs = schema["x-anser-ui"]?.dynamic_options?.fields;
@@ -121,6 +129,7 @@ function helpLinks(property: Property) {
 
 export function usesDevicePicker(plugin?: ConfigSchema): boolean {
   const ui = plugin?.config_schema["x-anser-ui"] as Presentation | undefined;
+  if (plugin?.protocol_version !== undefined) return plugin.id === "lazycat" && hasFeature(plugin, "devices");
   return ui?.widget === "lazycat_devices" || (ui?.widget == null && plugin?.id === "lazycat");
 }
 
@@ -191,9 +200,7 @@ function secretField(name: string, property: Property) {
 
 export function supportsProxy(channel?: Channel) {
   const properties = channel?.config_schema.properties;
-  return Boolean(
-    properties && typeof properties === "object" && "proxy" in properties,
-  );
+  return hasFeature(channel, "proxy", !!properties && typeof properties === "object" && "proxy" in properties);
 }
 
 export function channelConfigDraft(channel: () => ConfigSchema | undefined, savedCredentials: () => string[] = () => []) {

@@ -5,7 +5,10 @@ use anser_channel_http::{
     reqwest::Url, response, url, validate_proxy,
 };
 use anser_core::{ChannelAccount, Message, MessageFormat};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendFuture, SendOutcome};
+use anser_plugin_api::{
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, Plugin, PluginManifest, PluginService,
+    SendError, SendFuture, SendOutcome,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -57,37 +60,45 @@ impl Config {
     }
 }
 
+impl Plugin for Discord {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "discord",
+            "Discord",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![MessageFormat::Text],
+                    max_title_chars: None,
+                    max_body_chars: Some(MAX_CONTENT as u32),
+                    attachments: false,
+                    user_target: false,
+                }),
+                proxy: true,
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(ConfigEditor::new(&[]).credential("webhook", &[]))
+    }
+}
+
+fn config_schema() -> Value {
+    json!({
+        "$schema":"https://json-schema.org/draft/2020-12/schema",
+        "type":"object",
+        "x-anser-ui": {"label":{"en":"Discord","zh-CN":"Discord"}},
+        "properties":{
+            "webhook":{"x-anser-ui":{"label":{"en":"Webhook URL","zh-CN":"机器人回调地址"}},"type":"string","format":"uri","writeOnly":true},
+            "proxy":{"type":"string","format":"uri","writeOnly":true}
+        },
+        "required":["webhook"],"additionalProperties":false
+    })
+}
+
 impl ChannelService for Discord {
-    fn id(&self) -> &'static str {
-        "discord"
-    }
-    fn display_name(&self) -> &'static str {
-        "Discord"
-    }
-    fn config_schema(&self) -> Value {
-        json!({
-            "$schema":"https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type":"object",
-            "x-anser-ui": {"label":{"en":"Discord","zh-CN":"Discord"},"account_editor": {"fields":[],"credentials":{"webhook":[]}}},
-            "properties":{
-                "webhook":{"x-anser-ui":{"label":{"en":"Webhook URL","zh-CN":"机器人回调地址"}},"type":"string","format":"uri","writeOnly":true},
-                "proxy":{"type":"string","format":"uri","writeOnly":true}
-            },
-            "required":["webhook"],"additionalProperties":false
-        })
-    }
     fn validate_config(&self, value: &Value) -> Result<(), SendError> {
         Config::parse(value).map(|_| ())
-    }
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![MessageFormat::Text],
-            max_title_chars: None,
-            max_body_chars: Some(MAX_CONTENT as u32),
-            attachments: false,
-            user_target: false,
-        }
     }
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {
         Box::pin(async move {
@@ -178,7 +189,17 @@ mod tests {
                 .retryable
         );
         let request = &requests.await.unwrap()[0];
-        assert_eq!(Discord.capabilities().formats, [MessageFormat::Text]);
+        assert_eq!(
+            Discord
+                .manifest()
+                .channel()
+                .unwrap()
+                .delivery
+                .as_ref()
+                .unwrap()
+                .formats,
+            [MessageFormat::Text]
+        );
         assert!(request.headers.starts_with("POST /?wait=true HTTP/1.1"));
         assert_eq!(
             decode::<Value>(&request.body).unwrap(),

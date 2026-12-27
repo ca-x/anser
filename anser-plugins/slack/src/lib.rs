@@ -5,7 +5,10 @@ use anser_channel_http::{
     reqwest::Url, response, url, validate_proxy,
 };
 use anser_core::{ChannelAccount, Message, MessageFormat};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendFuture, SendOutcome};
+use anser_plugin_api::{
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, Plugin, PluginManifest, PluginService,
+    SendError, SendFuture, SendOutcome,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -51,38 +54,46 @@ impl Config {
     }
 }
 
+impl Plugin for Slack {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "slack",
+            "Slack",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![MessageFormat::Text],
+                    max_title_chars: None,
+                    max_body_chars: Some(MAX_TEXT as u32),
+                    attachments: false,
+                    user_target: true,
+                }),
+                proxy: true,
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(ConfigEditor::new(&["channel_id"]).credential("bot_token", &[]))
+    }
+}
+
+fn config_schema() -> Value {
+    json!({
+        "$schema":"https://json-schema.org/draft/2020-12/schema",
+        "type":"object",
+        "x-anser-ui": {"label":{"en":"Slack","zh-CN":"Slack"}},
+        "properties":{
+            "bot_token":{"x-anser-ui":{"label":{"en":"Bot token","zh-CN":"机器人令牌"}},"type":"string","pattern":"^xoxb-[A-Za-z0-9-]+$","maxLength":512,"writeOnly":true,"format":"password"},
+            "channel_id":{"x-anser-ui":{"label":{"en":"Channel ID","zh-CN":"频道 ID"}},"type":"string","pattern":"^[CGDU][A-Z0-9]+$","maxLength":64},
+            "proxy":{"type":"string","format":"uri","writeOnly":true}
+        },
+        "required":["bot_token","channel_id"],"additionalProperties":false
+    })
+}
+
 impl ChannelService for Slack {
-    fn id(&self) -> &'static str {
-        "slack"
-    }
-    fn display_name(&self) -> &'static str {
-        "Slack"
-    }
-    fn config_schema(&self) -> Value {
-        json!({
-            "$schema":"https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type":"object",
-            "x-anser-ui": {"label":{"en":"Slack","zh-CN":"Slack"},"account_editor": {"fields":["channel_id"],"credentials":{"bot_token":[]}}},
-            "properties":{
-                "bot_token":{"x-anser-ui":{"label":{"en":"Bot token","zh-CN":"机器人令牌"}},"type":"string","pattern":"^xoxb-[A-Za-z0-9-]+$","maxLength":512,"writeOnly":true,"format":"password"},
-                "channel_id":{"x-anser-ui":{"label":{"en":"Channel ID","zh-CN":"频道 ID"}},"type":"string","pattern":"^[CGDU][A-Z0-9]+$","maxLength":64},
-                "proxy":{"type":"string","format":"uri","writeOnly":true}
-            },
-            "required":["bot_token","channel_id"],"additionalProperties":false
-        })
-    }
     fn validate_config(&self, value: &Value) -> Result<(), SendError> {
         Config::parse(value).map(|_| ())
-    }
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![MessageFormat::Text],
-            max_title_chars: None,
-            max_body_chars: Some(MAX_TEXT as u32),
-            attachments: false,
-            user_target: true,
-        }
     }
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {
         Box::pin(async move {

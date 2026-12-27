@@ -9,7 +9,7 @@ import { useMutation, usePage, useResource } from "../resources";
 import { RowAction, Confirm, Drawer, Empty, Failure, More, PageTitle, Progress, split, Tags } from "../components/Common";
 import { blankMessage, Composer } from "../components/Composer";
 import { LazycatDeviceField, useDeviceDirectory } from "../components/LazycatDeviceField";
-import { initialProxyChoice, proxySettings, serializeConfig, serializeDeviceTarget, supportsAccountEditor, usesDevicePicker, type DeviceTarget } from "../form-values";
+import { hasFeature, initialProxyChoice, proxySettings, serializeConfig, serializeDeviceTarget, supportsAccountEditor, usesDevicePicker, type DeviceTarget } from "../form-values";
 import { ChannelFields } from "../components/ChannelFields";
 
 interface EditableAccountConfig {
@@ -84,7 +84,7 @@ export function AccountList({ api, catalog, channel }: {
 }
 
 export function channelAvailable(channel?: Channel) {
-  return !!channel && channel.egress_enabled !== false && channel.direction !== "ingress" && channel.available !== false && channel.enabled !== false;
+  return !!channel && channel.egress_enabled !== false && hasFeature(channel, "send", channel.direction !== "ingress") && channel.available !== false && channel.enabled !== false;
 }
 
 export function AccountEditor({ api, account, channels, close, onDone }: {
@@ -111,7 +111,7 @@ export function AccountEditor({ api, account, channels, close, onDone }: {
   const savedConfig = useResource<EditableAccountConfig>(api, editConfig && account ? `/accounts/${segment(account.id)}/config` : undefined);
   const [configDraft, setConfigDraft] = useState<JsonObject>();
   const properties = channel?.config_schema.properties;
-  const supportsProxy = !!properties && typeof properties === "object" && Object.hasOwn(properties, "proxy");
+  const supportsProxy = hasFeature(channel, "proxy", !!properties && typeof properties === "object" && Object.hasOwn(properties, "proxy"));
   const proxies = usePage<OutboundProxy>(api, supportsProxy ? "/proxies" : undefined);
   const selectedProxyId = proxyChoice.startsWith("profile:") ? proxyChoice.slice("profile:".length) : undefined;
   const unlistedProxy = selectedProxyId && !proxies.items.some(({ id }) => id === selectedProxyId) ? selectedProxyId : undefined;
@@ -120,7 +120,7 @@ export function AccountEditor({ api, account, channels, close, onDone }: {
   const lazycat = usesDevicePicker(channel);
   const discover = lazycat && channelAvailable(channel);
   const devices = useDeviceDirectory(api, discover, account?.id);
-  const blink1 = channelId === "blink1" && channelAvailable(channel);
+  const blink1 = channelId === "blink1" && hasFeature(channel, "devices") && channelAvailable(channel);
   const usb = useResource<string[]>(api, blink1 ? "/channels/blink1/devices" : undefined);
   const usbChoices = blink1 ? { serial: {
     items: usb.data?.map((serial) => ({ value: serial, label: serial })), loading: usb.fetching ?? usb.loading,

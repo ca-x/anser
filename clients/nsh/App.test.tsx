@@ -1125,9 +1125,10 @@ test("configures a transform with saved credentials and provider voice choices",
       ...baseNetwork(),
       [`${endpoints}/plugins`]: { body: page([{
         id: "openai-tts", kind: "content_transform", display_name: "TTS", available: true, enabled: true,
+        protocol_version: 2, features: ["transform", "persistent_settings", "config_options"],
         config_schema: {
           "x-anser-ui": {
-            label: { "zh-CN": "文本转语音" }, persistent_settings: true,
+            label: { "zh-CN": "文本转语音" },
             account_editor: { fields: ["server_url", "model", "voice"], credentials: { api_key: ["server_url"] } },
           },
           properties: {
@@ -1855,8 +1856,8 @@ test("opens a saved plugin form with settings filled and credentials empty", asy
       [`${endpoints}/accounts`]: { body: page([account]) },
       [`${endpoints}/channels`]: { body: page([{
         ...channel, id: "email", display_name: "邮件", can_manage: true,
+        protocol_version: 2, features: ["send", "account_editor"],
         config_schema: {
-          "x-anser-ui": { account_editor: { fields: ["host", "from_name"] } },
           properties: {
             host: { type: "string" },
             password: { type: "string", writeOnly: true },

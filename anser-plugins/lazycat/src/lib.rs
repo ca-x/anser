@@ -9,7 +9,10 @@ use std::time::Duration;
 
 use anser_core::api::{LAZYCAT_DEVICE_LIMIT, LazycatDevice};
 use anser_core::{ChannelAccount, Message, MessageFormat};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendFuture, SendOutcome};
+use anser_plugin_api::{
+    Capabilities, ChannelService, ChannelSpec, DeviceDiscovery, Plugin, PluginManifest,
+    PluginService, SendError, SendFuture, SendOutcome,
+};
 use futures_util::future::join_all;
 use lzc_sdk::proto::common::{EndDevice, ListEndDeviceRequest};
 use lzc_sdk::proto::localdevice::NotifyRequest;
@@ -95,45 +98,48 @@ fn invalid_config() -> SendError {
     )
 }
 
+impl Plugin for Lazycat {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "lazycat",
+            "懒猫微服通知",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![MessageFormat::Text, MessageFormat::Markdown],
+                    max_title_chars: Some(TITLE_LIMIT),
+                    max_body_chars: Some(BODY_LIMIT),
+                    attachments: false,
+                    user_target: true,
+                }),
+                devices: Some(DeviceDiscovery::Lazycat),
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+    }
+}
+
+fn config_schema() -> Value {
+    let id = json!({"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"});
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "x-anser-ui": {"label":{"en":"LazyCat Notifications","zh-CN":"懒猫微服通知"}},
+        "properties": {
+            "user_id": id,
+            "device_id": id,
+            "device_ids": {"type":"array", "items":id, "minItems":1, "maxItems":LAZYCAT_DEVICE_LIMIT, "uniqueItems":true}
+        },
+        "required": ["user_id"],
+        "oneOf":[{"required":["device_id"]},{"required":["device_ids"]}],
+        "additionalProperties": false
+    })
+}
+
 impl ChannelService for Lazycat {
-    fn id(&self) -> &'static str {
-        "lazycat"
-    }
-
-    fn display_name(&self) -> &'static str {
-        "懒猫微服通知"
-    }
-
-    fn config_schema(&self) -> Value {
-        let id = json!({"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[!-~]+$"});
-        json!({
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type": "object",
-            "x-anser-ui": {"label":{"en":"LazyCat Notifications","zh-CN":"懒猫微服通知"},"widget": "lazycat_devices"},
-            "properties": {
-                "user_id": id,
-                "device_id": id,
-                "device_ids": {"type":"array", "items":id, "minItems":1, "maxItems":LAZYCAT_DEVICE_LIMIT, "uniqueItems":true}
-            },
-            "required": ["user_id"],
-            "oneOf":[{"required":["device_id"]},{"required":["device_ids"]}],
-            "additionalProperties": false
-        })
-    }
-
     fn validate_config(&self, config: &Value) -> Result<(), SendError> {
         Config::parse(config).map(|_| ())
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![MessageFormat::Text, MessageFormat::Markdown],
-            max_title_chars: Some(TITLE_LIMIT),
-            max_body_chars: Some(BODY_LIMIT),
-            attachments: false,
-            user_target: true,
-        }
     }
 
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {

@@ -5,7 +5,10 @@ use anser_channel_http::{
     token::TokenCache, truncate_bytes, validate_proxy,
 };
 use anser_core::{ChannelAccount, Message, MessageFormat};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendFuture, SendOutcome};
+use anser_plugin_api::{
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, Plugin, PluginManifest, PluginService,
+    SendError, SendFuture, SendOutcome,
+};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use reqwest::{Client, Url, multipart};
@@ -72,45 +75,52 @@ fn invalid_config() -> SendError {
     )
 }
 
+impl Plugin for Wecom {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "wecom",
+            "企业微信应用",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![MessageFormat::Text, MessageFormat::Markdown],
+                    max_title_chars: None,
+                    max_body_chars: None,
+                    attachments: true,
+                    user_target: true,
+                }),
+                proxy: true,
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(
+            ConfigEditor::new(&["corpid", "agentid", "touser"])
+                .credential("secret", &["corpid", "agentid"]),
+        )
+    }
+}
+
+fn config_schema() -> Value {
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "x-anser-ui": {"label":{"en":"WeCom","zh-CN":"企业微信应用"}},
+        "properties": {
+            "corpid":{"x-anser-ui":{"label":{"en":"Organization ID","zh-CN":"企业 ID"}},"type":"string","minLength":1,"maxLength":128},
+            "agentid":{"x-anser-ui":{"label":{"en":"Application agent ID","zh-CN":"自建应用 ID"}},"type":"integer","minimum":1,"maximum":2147483647},
+            "secret":{"x-anser-ui":{"label":{"en":"Application secret","zh-CN":"应用密钥"}},"type":"string","minLength":1,"maxLength":512,"format":"password","writeOnly":true},
+            "touser":{"x-anser-ui":{"label":{"en":"Default recipients","zh-CN":"默认接收人"}},"type":"string","minLength":1,"maxLength":2048,"default":"@all"},
+            "proxy":{"type":"string","format":"uri","writeOnly":true}
+        },
+        "required": ["corpid", "agentid", "secret"],
+        "additionalProperties":false
+    })
+}
+
 impl ChannelService for Wecom {
-    fn id(&self) -> &'static str {
-        "wecom"
-    }
-
-    fn display_name(&self) -> &'static str {
-        "企业微信应用"
-    }
-
-    fn config_schema(&self) -> Value {
-        json!({
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type": "object",
-            "x-anser-ui": {"label":{"en":"WeCom","zh-CN":"企业微信应用"},"account_editor": {"fields":["corpid","agentid","touser"],"credentials":{"secret":["corpid","agentid"]}}},
-            "properties": {
-                "corpid":{"x-anser-ui":{"label":{"en":"Organization ID","zh-CN":"企业 ID"}},"type":"string","minLength":1,"maxLength":128},
-                "agentid":{"x-anser-ui":{"label":{"en":"Application agent ID","zh-CN":"自建应用 ID"}},"type":"integer","minimum":1,"maximum":2147483647},
-                "secret":{"x-anser-ui":{"label":{"en":"Application secret","zh-CN":"应用密钥"}},"type":"string","minLength":1,"maxLength":512,"format":"password","writeOnly":true},
-                "touser":{"x-anser-ui":{"label":{"en":"Default recipients","zh-CN":"默认接收人"}},"type":"string","minLength":1,"maxLength":2048,"default":"@all"},
-                "proxy":{"type":"string","format":"uri","writeOnly":true}
-            },
-            "required": ["corpid", "agentid", "secret"],
-            "additionalProperties":false
-        })
-    }
-
     fn validate_config(&self, config: &Value) -> Result<(), SendError> {
         Config::parse(config).map(|_| ())
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![MessageFormat::Text, MessageFormat::Markdown],
-            max_title_chars: None,
-            max_body_chars: None,
-            attachments: true,
-            user_target: true,
-        }
     }
 
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {

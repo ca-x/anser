@@ -10,7 +10,10 @@ use anser_channel_http::{
     plain_body, provider_error, response, truncate_bytes, url, validate_proxy,
 };
 use anser_core::{ChannelAccount, Message, MessageFormat};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendFuture, SendOutcome};
+use anser_plugin_api::{
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, Plugin, PluginManifest, PluginService,
+    ReceiveProtocol, SendError, SendFuture, SendOutcome,
+};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -106,47 +109,64 @@ fn config_error() -> SendError {
     )
 }
 
+impl Plugin for Bark {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "bark",
+            "Bark",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![MessageFormat::Text],
+                    max_title_chars: Some(TITLE_LIMIT as u32),
+                    max_body_chars: Some(MESSAGE_LIMIT as u32),
+                    attachments: false,
+                    user_target: true,
+                }),
+                receive: Some(ReceiveProtocol::new(ingress::ROUTES, &[], None)),
+                proxy: true,
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(
+            ConfigEditor::new(&["server_url", "group", "sound", "level"])
+                .credential("device_key", &["server_url", "device_keys"])
+                .credential("device_keys", &["server_url", "device_key"])
+                .credential(
+                    "encryption_key",
+                    &["server_url", "device_key", "device_keys"],
+                ),
+        )
+    }
+}
+
+fn config_schema() -> Value {
+    let device_key = json!({"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$","writeOnly":true});
+    json!({
+        "$schema":"https://json-schema.org/draft/2020-12/schema",
+        "type":"object",
+        "x-anser-ui": {"help":{"zh-CN":"入口接收 Bark JSON 消息，可填写标题、正文、链接、分组和级别。使用雁字密钥认证，可省略设备密钥或填写 default。通过 X-Anser-Topic 指定主题，否则使用默认路由。成功回执表示已入队。出口账号使用真实 Bark 设备密钥。","en":"Receive Bark JSON with title, body, url, group and level. Authenticate with an Anser key. Omit device_key or use default. Set X-Anser-Topic to publish to a topic, or use the default route. Success means queued. Outbound accounts use real Bark device keys."},"label":{"en":"Bark","zh-CN":"Bark"}},
+        "properties":{
+            "server_url":{"x-anser-ui":{"label":{"en":"Server URL","zh-CN":"服务器地址"}},"type":"string","format":"uri","default":default_server()},
+            "device_key":device_key,
+            "device_keys":{"x-anser-ui":{"label":{"en":"Device keys","zh-CN":"设备密钥列表"}},"type":"array","minItems":1,"maxItems":MAX_DEVICES,"uniqueItems":true,"items":device_key,"writeOnly":true},
+            "group":{"x-anser-ui":{"label":{"en":"Notification group","zh-CN":"通知分组"}},"type":"string","maxLength":128},
+            "sound":{"x-anser-ui":{"label":{"en":"Notification sound","zh-CN":"通知铃声"}},"type":"string","maxLength":128},
+            "level":{"x-anser-ui":{"label":{"en":"Interruption level","zh-CN":"打扰级别"},"option_labels":{"active":{"en":"Active","zh-CN":"主动"},"critical":{"en":"Critical","zh-CN":"重要警报"},"passive":{"en":"Passive","zh-CN":"静默"},"timeSensitive":{"en":"Time sensitive","zh-CN":"时效性"}}},"enum":["passive","active","timeSensitive","critical"]},
+            "encryption_key":{"x-anser-ui":{"label":{"en":"Encryption key","zh-CN":"加密密钥"},"description":{"en":"Use an AES-CBC key of 16, 24, or 32 UTF-8 bytes.","zh-CN":"请使用长度为 16、24 或 32 个 UTF-8 字节的 AES-CBC 密钥。"}},"type":"string","minLength":1,"maxLength":32,"description":"AES-CBC key. UTF-8 byte length must be 16, 24 or 32.","writeOnly":true},
+            "proxy":{"type":"string","format":"uri","writeOnly":true}
+        },
+        "oneOf":[{"required":["device_key"]},{"required":["device_keys"]}],
+        "additionalProperties":false
+    })
+}
+
 impl ChannelService for Bark {
-    fn id(&self) -> &'static str {
-        "bark"
-    }
-    fn display_name(&self) -> &'static str {
-        "Bark"
-    }
-
-    fn config_schema(&self) -> Value {
-        let device_key =
-            json!({"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$","writeOnly":true});
-        json!({
-            "$schema":"https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type":"object",
-            "x-anser-ui": {"help":{"zh-CN":"入口接收 Bark JSON 消息，可填写标题、正文、链接、分组和级别。使用雁字密钥认证，可省略设备密钥或填写 default。通过 X-Anser-Topic 指定主题，否则使用默认路由。成功回执表示已入队。出口账号使用真实 Bark 设备密钥。","en":"Receive Bark JSON with title, body, url, group and level. Authenticate with an Anser key. Omit device_key or use default. Set X-Anser-Topic to publish to a topic, or use the default route. Success means queued. Outbound accounts use real Bark device keys."},"label":{"en":"Bark","zh-CN":"Bark"},"account_editor": {"fields":["server_url","group","sound","level"],"credentials":{"device_key":["server_url","device_keys"],"device_keys":["server_url","device_key"],"encryption_key":["server_url","device_key","device_keys"]}}},
-            "properties":{
-                "server_url":{"x-anser-ui":{"label":{"en":"Server URL","zh-CN":"服务器地址"}},"type":"string","format":"uri","default":default_server()},
-                "device_key":device_key,
-                "device_keys":{"x-anser-ui":{"label":{"en":"Device keys","zh-CN":"设备密钥列表"}},"type":"array","minItems":1,"maxItems":MAX_DEVICES,"uniqueItems":true,"items":device_key,"writeOnly":true},
-                "group":{"x-anser-ui":{"label":{"en":"Notification group","zh-CN":"通知分组"}},"type":"string","maxLength":128},
-                "sound":{"x-anser-ui":{"label":{"en":"Notification sound","zh-CN":"通知铃声"}},"type":"string","maxLength":128},
-                "level":{"x-anser-ui":{"label":{"en":"Interruption level","zh-CN":"打扰级别"},"option_labels":{"active":{"en":"Active","zh-CN":"主动"},"critical":{"en":"Critical","zh-CN":"重要警报"},"passive":{"en":"Passive","zh-CN":"静默"},"timeSensitive":{"en":"Time sensitive","zh-CN":"时效性"}}},"enum":["passive","active","timeSensitive","critical"]},
-                "encryption_key":{"x-anser-ui":{"label":{"en":"Encryption key","zh-CN":"加密密钥"},"description":{"en":"Use an AES-CBC key of 16, 24, or 32 UTF-8 bytes.","zh-CN":"请使用长度为 16、24 或 32 个 UTF-8 字节的 AES-CBC 密钥。"}},"type":"string","minLength":1,"maxLength":32,"description":"AES-CBC key. UTF-8 byte length must be 16, 24 or 32.","writeOnly":true},
-                "proxy":{"type":"string","format":"uri","writeOnly":true}
-            },
-            "oneOf":[{"required":["device_key"]},{"required":["device_keys"]}],
-            "additionalProperties":false
-        })
-    }
-
     fn validate_config(&self, config: &Value) -> Result<(), SendError> {
         Config::parse(config).map(|_| ())
     }
 
-    fn direction(&self) -> anser_plugin_api::ChannelDirection {
-        anser_plugin_api::ChannelDirection::Bidirectional
-    }
-    fn ingress_routes(&self) -> &'static [anser_plugin_api::IngressRoute] {
-        ingress::ROUTES
-    }
     fn decode_ingress(
         &self,
         request: anser_plugin_api::IngressRequest<'_>,
@@ -164,16 +184,6 @@ impl ChannelService for Bark {
             .as_secs();
         json!({"code":200,"message":"success","timestamp":timestamp,"data":{"message_id":receipt.message_id}})
     }
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![MessageFormat::Text],
-            max_title_chars: Some(TITLE_LIMIT as u32),
-            max_body_chars: Some(MESSAGE_LIMIT as u32),
-            attachments: false,
-            user_target: true,
-        }
-    }
-
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {
         Box::pin(async move {
             send(

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anser_plugin_api::{PluginDescriptor, PluginKind};
+use anser_plugin_api::{ConfigEditor, PluginKind, PluginManifest};
 use anser_store::DataError;
 use axum::Json;
 use axum::extract::State;
@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
-use crate::api::{App, config_editor, config_revision, config_view, merge_account_config};
+use crate::api::{App, config_revision, config_view, merge_account_config};
 use crate::auth::Identity;
 use crate::error::{ApiError, ApiJson, ApiPath, ApiResult};
 use crate::plugins::{plugin_error, validate_config};
@@ -27,15 +27,18 @@ pub(crate) struct SettingsDraft {
     config_revision: Option<String>,
 }
 
-fn descriptor<'a>(app: &'a App, id: &str) -> ApiResult<&'a PluginDescriptor> {
+fn manifest<'a>(app: &'a App, id: &str) -> ApiResult<&'a PluginManifest> {
     app.host
         .actions()
         .map(|(plugin, _)| plugin)
-        .find(|plugin| {
-            plugin.id == id
-                && plugin.kind == PluginKind::ContentTransform
-                && plugin.config_schema["x-anser-ui"]["persistent_settings"] == true
-        })
+        .find(|plugin| plugin.id == id && plugin.kind() == PluginKind::ContentTransform)
+        .ok_or_else(|| DataError::Missing.into())
+}
+
+fn editor<'a>(app: &'a App, id: &str) -> ApiResult<&'a ConfigEditor> {
+    manifest(app, id)?
+        .editor
+        .as_ref()
         .ok_or_else(|| DataError::Missing.into())
 }
 
@@ -60,7 +63,7 @@ pub(crate) async fn settings(
     ApiPath(id): ApiPath<String>,
 ) -> ApiResult<impl IntoResponse> {
     identity.admin_global()?;
-    let editor = config_editor(&descriptor(&app, &id)?.config_schema)?;
+    let editor = editor(&app, &id)?;
     let encrypted = app.store.transform_settings(&id).await?;
     let saved = match encrypted.as_deref() {
         Some(bytes) => app.cipher.open(&context(&id), bytes)?,
@@ -69,7 +72,7 @@ pub(crate) async fn settings(
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(config_view(
-            &editor,
+            editor,
             &saved,
             encrypted.as_deref().map(config_revision),
         )),
@@ -83,7 +86,7 @@ pub(crate) async fn save(
     ApiJson(draft): ApiJson<SettingsDraft>,
 ) -> ApiResult<impl IntoResponse> {
     identity.admin_global()?;
-    let editor = config_editor(&descriptor(&app, &id)?.config_schema)?;
+    let editor = editor(&app, &id)?;
     let config = draft
         .config
         .ok_or_else(|| ApiError::bad("A plugin configuration is required"))?;
@@ -95,7 +98,7 @@ pub(crate) async fn save(
         Some(bytes) => app.cipher.open(&binding, bytes)?,
         None => json!({}),
     };
-    let config = merge_account_config(&editor, &saved, config)?;
+    let config = merge_account_config(editor, &saved, config)?;
     validate_config(&config)?;
     app.host
         .validate_transform_settings(&id, &config)
@@ -108,7 +111,7 @@ pub(crate) async fn save(
         .await?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(config_view(&editor, &config, Some(revision))),
+        Json(config_view(editor, &config, Some(revision))),
     ))
 }
 
@@ -125,7 +128,7 @@ pub(crate) async fn resolve(
         }
         (config, _) => config,
     };
-    let plugin = descriptor(app, id)?;
+    let editor = editor(app, id)?;
     let encrypted = app.store.transform_settings(id).await?;
     if revision.is_some() {
         check_revision(encrypted.as_deref(), revision)?;
@@ -135,7 +138,7 @@ pub(crate) async fn resolve(
     let saved = app.cipher.open(&context(id), &encrypted)?;
     if let Some(config) = config {
         validate_config(&config)?;
-        let config = merge_account_config(&config_editor(&plugin.config_schema)?, &saved, config)?;
+        let config = merge_account_config(editor, &saved, config)?;
         validate_config(&config)?;
         Ok(config)
     } else {
@@ -150,20 +153,9 @@ pub(crate) async fn options(
     ApiJson(draft): ApiJson<SettingsDraft>,
 ) -> ApiResult<impl IntoResponse> {
     identity.admin_global()?;
-    let plugin = descriptor(&app, &id)?;
-    let fields =
-        plugin.config_schema["properties"][&field]["x-anser-ui"]["dynamic_options"]["fields"]
-            .as_array()
-            .ok_or(DataError::Missing)?;
+    let plugin = manifest(&app, &id)?;
+    plugin.option_fields(&field).ok_or(DataError::Missing)?;
     let config = resolve(&app, &id, draft.config, draft.config_revision.as_deref()).await?;
-    let config: serde_json::Map<String, Value> = fields
-        .iter()
-        .filter_map(|name| {
-            let name = name.as_str()?;
-            Some((name.to_owned(), config.get(name)?.clone()))
-        })
-        .collect();
-    let config = Value::Object(config);
     let _permit = OPTION_SLOTS
         .try_acquire()
         .map_err(|_| ApiError::limited())?;

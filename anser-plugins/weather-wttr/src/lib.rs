@@ -6,7 +6,8 @@ use anser_channel_http::{
 };
 use anser_core::Message;
 use anser_plugin_api::{
-    PluginDescriptor, PluginFuture, PluginKind, SendError, TaskOutput, TaskService,
+    Plugin, PluginFuture, PluginManifest, PluginService, SendError, TaskInput, TaskOutput,
+    TaskService,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -57,64 +58,72 @@ enum Units {
     Us,
 }
 
-impl TaskService for WttrWeather {
-    fn descriptor(&self) -> PluginDescriptor {
-        PluginDescriptor {
-            kind: PluginKind::Task,
-            id: "wttr-weather".into(),
-            display_name: "wttr.in Weather".into(),
-            version: Some(env!("CARGO_PKG_VERSION").into()),
-            config_schema: json!({
-                "type":"object",
-                "x-anser-ui":{"label":{"en":"wttr.in Weather","zh-CN":"wttr.in 天气"},"task_input":"none"},
-                "properties":{
-                    "location":{
-                        "type":"string","maxLength":128,
-                        "x-anser-ui":{
-                            "label":{"en":"City or airport code","zh-CN":"城市或机场代码"},
-                            "description":{"en":"Examples: Shanghai, Paris, MUC","zh-CN":"例如上海、巴黎或 MUC"}
-                        }
-                    },
-                    "language":{
-                        "type":"string","enum":["en","zh"],"default":"en",
-                        "x-anser-ui":{
-                            "label":{"en":"Notification language","zh-CN":"通知语言"},
-                            "option_labels":{"en":{"en":"English","zh-CN":"英文"},"zh":{"en":"Simplified Chinese","zh-CN":"简体中文"}}
-                        }
-                    },
-                    "forecast":{
-                        "type":"string","enum":["current","today","tomorrow","custom"],"default":"current",
-                        "x-anser-ui":{
-                            "label":{"en":"Forecast period","zh-CN":"预报范围"},
-                            "option_labels":{
-                                "current":{"en":"Current conditions","zh-CN":"实时天气"},
-                                "today":{"en":"Today","zh-CN":"当天"},
-                                "tomorrow":{"en":"Tomorrow","zh-CN":"次日"},
-                                "custom":{"en":"Custom days","zh-CN":"自定义天数"}
-                            }
-                        }
-                    },
-                    "forecast_days":{
-                        "type":"integer","minimum":1,"maximum":MAX_FORECAST_DAYS,"default":3,
-                        "x-anser-ui":{
-                            "label":{"en":"Forecast days","zh-CN":"预报天数"},
-                            "description":{"en":"Counts from today, up to 3 days.","zh-CN":"从当天起算，最多 3 天。"},
-                            "visible_when":{"field":"forecast","equals":"custom"}
-                        }
-                    },
-                    "units":{
-                        "type":"string","enum":["metric","us"],"default":"metric",
-                        "x-anser-ui":{
-                            "label":{"en":"Units","zh-CN":"单位"},
-                            "option_labels":{"metric":{"en":"Metric","zh-CN":"公制"},"us":{"en":"US customary","zh-CN":"美制"}}
-                        }
-                    }
-                },
-                "required":["location"],"additionalProperties":false
-            }),
-        }
+impl Plugin for WttrWeather {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "wttr-weather",
+            "wttr.in Weather",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Task {
+                input: TaskInput::None,
+            },
+            config_schema(),
+        )
     }
+}
 
+fn config_schema() -> Value {
+    json!({
+        "type":"object",
+        "x-anser-ui":{"label":{"en":"wttr.in Weather","zh-CN":"wttr.in 天气"}},
+        "properties":{
+            "location":{
+                "type":"string","maxLength":128,
+                "x-anser-ui":{
+                    "label":{"en":"City or airport code","zh-CN":"城市或机场代码"},
+                    "description":{"en":"Examples: Shanghai, Paris, MUC","zh-CN":"例如上海、巴黎或 MUC"}
+                }
+            },
+            "language":{
+                "type":"string","enum":["en","zh"],"default":"en",
+                "x-anser-ui":{
+                    "label":{"en":"Notification language","zh-CN":"通知语言"},
+                    "option_labels":{"en":{"en":"English","zh-CN":"英文"},"zh":{"en":"Simplified Chinese","zh-CN":"简体中文"}}
+                }
+            },
+            "forecast":{
+                "type":"string","enum":["current","today","tomorrow","custom"],"default":"current",
+                "x-anser-ui":{
+                    "label":{"en":"Forecast period","zh-CN":"预报范围"},
+                    "option_labels":{
+                        "current":{"en":"Current conditions","zh-CN":"实时天气"},
+                        "today":{"en":"Today","zh-CN":"当天"},
+                        "tomorrow":{"en":"Tomorrow","zh-CN":"次日"},
+                        "custom":{"en":"Custom days","zh-CN":"自定义天数"}
+                    }
+                }
+            },
+            "forecast_days":{
+                "type":"integer","minimum":1,"maximum":MAX_FORECAST_DAYS,"default":3,
+                "x-anser-ui":{
+                    "label":{"en":"Forecast days","zh-CN":"预报天数"},
+                    "description":{"en":"Counts from today, up to 3 days.","zh-CN":"从当天起算，最多 3 天。"},
+                    "visible_when":{"field":"forecast","equals":"custom"}
+                }
+            },
+            "units":{
+                "type":"string","enum":["metric","us"],"default":"metric",
+                "x-anser-ui":{
+                    "label":{"en":"Units","zh-CN":"单位"},
+                    "option_labels":{"metric":{"en":"Metric","zh-CN":"公制"},"us":{"en":"US customary","zh-CN":"美制"}}
+                }
+            }
+        },
+        "required":["location"],"additionalProperties":false
+    })
+}
+
+impl TaskService for WttrWeather {
     fn run<'a>(&'a self, settings: &'a Value, input: &'a Value) -> PluginFuture<'a, TaskOutput> {
         Box::pin(async move {
             if !(input.is_null() || input.as_object().is_some_and(serde_json::Map::is_empty)) {

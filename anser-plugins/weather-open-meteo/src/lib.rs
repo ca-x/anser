@@ -5,7 +5,8 @@ use anser_channel_http::{
 };
 use anser_core::Message;
 use anser_plugin_api::{
-    PluginDescriptor, PluginFuture, PluginKind, SendError, TaskOutput, TaskService,
+    Plugin, PluginFuture, PluginManifest, PluginService, SendError, TaskInput, TaskOutput,
+    TaskService,
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -57,41 +58,49 @@ enum Period {
     Custom,
 }
 
-impl TaskService for OpenMeteoWeather {
-    fn descriptor(&self) -> PluginDescriptor {
-        PluginDescriptor {
-            kind: PluginKind::Task,
-            id: "open-meteo-weather".into(),
-            display_name: "Open-Meteo Weather".into(),
-            version: Some(env!("CARGO_PKG_VERSION").into()),
-            config_schema: json!({
-                "type":"object","required":["location"],"additionalProperties":false,
-                "x-anser-ui":{"label":{"en":"Open-Meteo Weather","zh-CN":"Open-Meteo 天气"},"task_input":"none"},
-                "properties":{
-                    "location":{"type":"string","minLength":2,"maxLength":128,"x-anser-ui":{
-                        "label":{"en":"City or postal code","zh-CN":"城市或邮编"}}},
-                    "country_code":{"type":"string","pattern":"^[A-Za-z]{2}$","x-anser-ui":{
-                        "label":{"en":"Country code (optional)","zh-CN":"国家代码（可选）"},
-                        "description":{"en":"Use two letters, such as CN or US, to distinguish cities with the same name.","zh-CN":"同名城市可用两位代码区分，例如 CN 或 US。"}}},
-                    "language":{"type":"string","enum":["en","zh"],"default":"en","x-anser-ui":{
-                        "label":{"en":"Notification language","zh-CN":"通知语言"},
-                        "option_labels":{"en":{"en":"English","zh-CN":"英文"},"zh":{"en":"Simplified Chinese","zh-CN":"简体中文"}}}},
-                    "units":{"type":"string","enum":["metric","us"],"default":"metric","x-anser-ui":{
-                        "label":{"en":"Units","zh-CN":"单位"},
-                        "option_labels":{"metric":{"en":"Metric","zh-CN":"公制"},"us":{"en":"US customary","zh-CN":"美制"}}}},
-                    "forecast":{"type":"string","enum":["today","tomorrow","week","custom"],"default":"week","x-anser-ui":{
-                        "label":{"en":"Forecast period","zh-CN":"预报范围"},"option_labels":{
-                            "today":{"en":"Today","zh-CN":"当天"},"tomorrow":{"en":"Tomorrow","zh-CN":"次日"},
-                            "week":{"en":"7 days","zh-CN":"一周"},"custom":{"en":"Custom days","zh-CN":"自定义天数"}}}},
-                    "forecast_days":{"type":"integer","minimum":1,"maximum":MAX_DAYS,"default":7,"x-anser-ui":{
-                        "label":{"en":"Forecast days","zh-CN":"预报天数"},
-                        "description":{"en":"Counts from today, up to 16 days.","zh-CN":"从当天起算，最多 16 天。"},
-                        "visible_when":{"field":"forecast","equals":"custom"}}}
-                }
-            }),
-        }
+impl Plugin for OpenMeteoWeather {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "open-meteo-weather",
+            "Open-Meteo Weather",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Task {
+                input: TaskInput::None,
+            },
+            config_schema(),
+        )
     }
+}
 
+fn config_schema() -> Value {
+    json!({
+        "type":"object","required":["location"],"additionalProperties":false,
+        "x-anser-ui":{"label":{"en":"Open-Meteo Weather","zh-CN":"Open-Meteo 天气"}},
+        "properties":{
+            "location":{"type":"string","minLength":2,"maxLength":128,"x-anser-ui":{
+                "label":{"en":"City or postal code","zh-CN":"城市或邮编"}}},
+            "country_code":{"type":"string","pattern":"^[A-Za-z]{2}$","x-anser-ui":{
+                "label":{"en":"Country code (optional)","zh-CN":"国家代码（可选）"},
+                "description":{"en":"Use two letters, such as CN or US, to distinguish cities with the same name.","zh-CN":"同名城市可用两位代码区分，例如 CN 或 US。"}}},
+            "language":{"type":"string","enum":["en","zh"],"default":"en","x-anser-ui":{
+                "label":{"en":"Notification language","zh-CN":"通知语言"},
+                "option_labels":{"en":{"en":"English","zh-CN":"英文"},"zh":{"en":"Simplified Chinese","zh-CN":"简体中文"}}}},
+            "units":{"type":"string","enum":["metric","us"],"default":"metric","x-anser-ui":{
+                "label":{"en":"Units","zh-CN":"单位"},
+                "option_labels":{"metric":{"en":"Metric","zh-CN":"公制"},"us":{"en":"US customary","zh-CN":"美制"}}}},
+            "forecast":{"type":"string","enum":["today","tomorrow","week","custom"],"default":"week","x-anser-ui":{
+                "label":{"en":"Forecast period","zh-CN":"预报范围"},"option_labels":{
+                    "today":{"en":"Today","zh-CN":"当天"},"tomorrow":{"en":"Tomorrow","zh-CN":"次日"},
+                    "week":{"en":"7 days","zh-CN":"一周"},"custom":{"en":"Custom days","zh-CN":"自定义天数"}}}},
+            "forecast_days":{"type":"integer","minimum":1,"maximum":MAX_DAYS,"default":7,"x-anser-ui":{
+                "label":{"en":"Forecast days","zh-CN":"预报天数"},
+                "description":{"en":"Counts from today, up to 16 days.","zh-CN":"从当天起算，最多 16 天。"},
+                "visible_when":{"field":"forecast","equals":"custom"}}}
+        }
+    })
+}
+
+impl TaskService for OpenMeteoWeather {
     fn run<'a>(&'a self, settings: &'a Value, input: &'a Value) -> PluginFuture<'a, TaskOutput> {
         Box::pin(async move {
             if !input.is_null() && !input.as_object().is_some_and(serde_json::Map::is_empty) {

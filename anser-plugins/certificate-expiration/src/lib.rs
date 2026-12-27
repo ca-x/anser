@@ -7,7 +7,8 @@ use std::time::Duration;
 use anser_channel_http::{NetworkPolicy, resolve_host_with_policy};
 use anser_core::Message;
 use anser_plugin_api::{
-    PluginDescriptor, PluginError, PluginFuture, PluginKind, TaskOutput, TaskService,
+    Plugin, PluginError, PluginFuture, PluginManifest, PluginService, TaskInput, TaskOutput,
+    TaskService,
 };
 use futures_util::{StreamExt, stream};
 use rustls::pki_types::{ServerName, UnixTime};
@@ -82,39 +83,47 @@ impl Target {
     }
 }
 
-impl TaskService for CertificateExpiration {
-    fn descriptor(&self) -> PluginDescriptor {
-        PluginDescriptor {
-            kind: PluginKind::Task,
-            id: "certificate-expiration".into(),
-            display_name: "TLS certificate expiration".into(),
-            version: Some(env!("CARGO_PKG_VERSION").into()),
-            config_schema: json!({
-                "type": "object",
-                "required": ["urls"],
-                "additionalProperties": false,
-                "x-anser-ui": {"label":{"en":"TLS certificate expiration","zh-CN":"网站证书到期检查"},"task_input":"none"},
-                "properties": {
-                    "urls": {
-                        "type": "array", "items": {"type": "string", "format": "uri", "maxLength": 2048},
-                        "minItems": 1, "maxItems": MAX_WEBSITES, "uniqueItems": true,
-                        "x-anser-ui": {
-                            "label": {"en":"Website URLs","zh-CN":"网站地址"},
-                            "description": {
-                                "en":"Enter HTTPS origins separated by commas. Include a port if needed.",
-                                "zh-CN":"输入 HTTPS 网站地址，多个地址以逗号分隔，可带端口。"
-                            }
-                        }
-                    },
-                    "warning_days": {
-                        "type": "integer", "minimum": 0, "maximum": MAX_WARNING_DAYS, "default": default_warning_days(),
-                        "x-anser-ui": {"label": {"en":"Warn before expiry (days)","zh-CN":"到期前提醒天数"}}
+impl Plugin for CertificateExpiration {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "certificate-expiration",
+            "TLS certificate expiration",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Task {
+                input: TaskInput::None,
+            },
+            config_schema(),
+        )
+    }
+}
+
+fn config_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["urls"],
+        "additionalProperties": false,
+        "x-anser-ui": {"label":{"en":"TLS certificate expiration","zh-CN":"网站证书到期检查"}},
+        "properties": {
+            "urls": {
+                "type": "array", "items": {"type": "string", "format": "uri", "maxLength": 2048},
+                "minItems": 1, "maxItems": MAX_WEBSITES, "uniqueItems": true,
+                "x-anser-ui": {
+                    "label": {"en":"Website URLs","zh-CN":"网站地址"},
+                    "description": {
+                        "en":"Enter HTTPS origins separated by commas. Include a port if needed.",
+                        "zh-CN":"输入 HTTPS 网站地址，多个地址以逗号分隔，可带端口。"
                     }
                 }
-            }),
+            },
+            "warning_days": {
+                "type": "integer", "minimum": 0, "maximum": MAX_WARNING_DAYS, "default": default_warning_days(),
+                "x-anser-ui": {"label": {"en":"Warn before expiry (days)","zh-CN":"到期前提醒天数"}}
+            }
         }
-    }
+    })
+}
 
+impl TaskService for CertificateExpiration {
     fn run<'a>(&'a self, config: &'a Value, input: &'a Value) -> PluginFuture<'a, TaskOutput> {
         Box::pin(async move {
             if !(input.is_null() || input.as_object().is_some_and(serde_json::Map::is_empty)) {

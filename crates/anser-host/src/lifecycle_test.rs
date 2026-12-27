@@ -12,6 +12,7 @@ struct Gate {
     entered: Notify,
     release: Notify,
     mounts: AtomicUsize,
+    invalid: bool,
 }
 
 struct FixturePlugin;
@@ -30,25 +31,24 @@ struct Fixture(Arc<Gate>);
 
 #[rutis::service(name = "anser.channel.fixture")]
 impl Fixture {
-    pub fn display_name(&self) -> String {
-        "Fixture".into()
-    }
-
-    pub fn config_schema(&self) -> Value {
-        json!({"type": "object"})
-    }
-
-    pub fn receive_protocol(&self) -> anser_plugin_api::ReceiveProtocol {
-        anser_plugin_api::ReceiveProtocol::default()
-    }
-    pub fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![MessageFormat::Text],
-            max_title_chars: None,
-            max_body_chars: None,
-            attachments: false,
-            user_target: false,
+    pub fn manifest(&self) -> PluginManifest {
+        let mut manifest = PluginManifest::new(
+            "fixture",
+            "Fixture",
+            "1.0.0",
+            anser_plugin_api::PluginService::Channel(ChannelSpec {
+                delivery: Some(anser_plugin_api::Capabilities {
+                    formats: vec![MessageFormat::Text],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            json!({"type":"object","properties":{}}),
+        );
+        if self.0.invalid {
+            manifest.protocol_version = 1;
         }
+        manifest
     }
 
     pub async fn send(
@@ -113,7 +113,7 @@ async fn suspend_drains_started_calls_then_resume_and_reload_restore_the_service
     assert_eq!(host.ids(), ["fixture"]);
     assert!(!host.available("fixture"));
     assert_eq!(
-        host.describe("fixture").await.unwrap().display_name,
+        host.channel_manifest("fixture").unwrap().display_name,
         "Fixture"
     );
     assert!(matches!(
@@ -128,5 +128,48 @@ async fn suspend_drains_started_calls_then_resume_and_reload_restore_the_service
     assert!(!host.available("missing"));
     assert_eq!(gate.mounts.load(Ordering::Relaxed), 3);
     let host = Arc::into_inner(host).expect("fixture tasks returned");
+    host.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn rejects_obsolete_and_duplicate_services_before_admission() {
+    let root = Ctx::root().unwrap();
+    root.provide(Gate {
+        invalid: true,
+        ..Default::default()
+    })
+    .unwrap();
+    let factory: Factory = |root| root.plugin(FixturePlugin);
+    assert!(matches!(
+        ChannelHost::start_with(root, &[("fixture", factory)]).await,
+        Err(HostError::Manifest(
+            _,
+            anser_plugin_api::ManifestError::Protocol
+        ))
+    ));
+    let root = Ctx::root().unwrap();
+    root.provide(Gate::default()).unwrap();
+    assert!(matches!(
+        ChannelHost::start_with(root, &[("fixture", factory); 2]).await,
+        Err(HostError::Registration(_))
+    ));
+}
+
+#[tokio::test]
+async fn service_cannot_claim_a_different_registration() {
+    let root = Ctx::root().unwrap();
+    root.provide(Gate::default()).unwrap();
+    let host = ChannelHost::start_with(root, &[("fixture", |ctx| ctx.plugin(FixturePlugin))])
+        .await
+        .unwrap();
+    for (kind, id) in [
+        (PluginKind::Task, "fixture"),
+        (PluginKind::Channel, "other"),
+    ] {
+        assert!(matches!(
+            load_manifest(&host.root, "anser.channel.fixture", kind, id).await,
+            Err(HostError::Registration(_))
+        ));
+    }
     host.shutdown().await.unwrap();
 }

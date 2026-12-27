@@ -5,7 +5,10 @@ use anser_channel_http::{
     reqwest::Url, response, truncate, url, validate_proxy,
 };
 use anser_core::{ChannelAccount, Message, MessageFormat};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendFuture, SendOutcome};
+use anser_plugin_api::{
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, Plugin, PluginManifest, PluginService,
+    SendError, SendFuture, SendOutcome,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -44,38 +47,46 @@ impl Config {
     }
 }
 
+impl Plugin for Ifttt {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "ifttt",
+            "IFTTT",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![MessageFormat::Text],
+                    max_title_chars: Some(MAX_VALUE as u32),
+                    max_body_chars: Some(MAX_VALUE as u32),
+                    attachments: false,
+                    user_target: false,
+                }),
+                proxy: true,
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(ConfigEditor::new(&["event_name"]).credential("webhook_key", &[]))
+    }
+}
+
+fn config_schema() -> Value {
+    json!({
+        "$schema":"https://json-schema.org/draft/2020-12/schema",
+        "type":"object",
+        "x-anser-ui": {"label":{"en":"IFTTT","zh-CN":"IFTTT"}},
+        "properties":{
+            "event_name":{"x-anser-ui":{"label":{"en":"Event name","zh-CN":"事件名称"}},"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":64},
+            "webhook_key":{"x-anser-ui":{"label":{"en":"Webhook key","zh-CN":"回调密钥"}},"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":256,"format":"password","writeOnly":true},
+            "proxy":{"type":"string","format":"uri","writeOnly":true}
+        },
+        "required":["event_name","webhook_key"],"additionalProperties":false
+    })
+}
+
 impl ChannelService for Ifttt {
-    fn id(&self) -> &'static str {
-        "ifttt"
-    }
-    fn display_name(&self) -> &'static str {
-        "IFTTT"
-    }
-    fn config_schema(&self) -> Value {
-        json!({
-            "$schema":"https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type":"object",
-            "x-anser-ui": {"label":{"en":"IFTTT","zh-CN":"IFTTT"},"account_editor": {"fields":["event_name"],"credentials":{"webhook_key":[]}}},
-            "properties":{
-                "event_name":{"x-anser-ui":{"label":{"en":"Event name","zh-CN":"事件名称"}},"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":64},
-                "webhook_key":{"x-anser-ui":{"label":{"en":"Webhook key","zh-CN":"回调密钥"}},"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":256,"format":"password","writeOnly":true},
-                "proxy":{"type":"string","format":"uri","writeOnly":true}
-            },
-            "required":["event_name","webhook_key"],"additionalProperties":false
-        })
-    }
     fn validate_config(&self, value: &Value) -> Result<(), SendError> {
         Config::parse(value).map(|_| ())
-    }
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![MessageFormat::Text],
-            max_title_chars: Some(MAX_VALUE as u32),
-            max_body_chars: Some(MAX_VALUE as u32),
-            attachments: false,
-            user_target: false,
-        }
     }
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {
         Box::pin(async move {

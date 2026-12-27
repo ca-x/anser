@@ -1,10 +1,17 @@
-import type { Account, Channel, JsonObject, LazycatDevices } from "./api";
+import type { Account, Channel, JsonObject, PluginFeature, LazycatDevices } from "./api";
 
 export function split(value: string) {
   return [...new Set(value.split(/[,，\n]/).map((item) => item.trim()).filter(Boolean))];
 }
 
-export type ConfigSchema = Pick<Channel, "id" | "config_schema">;
+export type ConfigSchema = Pick<Channel, "id" | "config_schema" | "protocol_version" | "features">;
+
+// Only pre-V2 servers omit the protocol. UI annotations cannot opt a V2 plugin in.
+export function hasFeature(plugin: ConfigSchema | undefined, feature: PluginFeature, legacy = true) {
+  if (!plugin) return false;
+  if (plugin.protocol_version === undefined) return legacy;
+  return plugin.protocol_version === 2 && Array.isArray(plugin.features) && plugin.features.includes(feature);
+}
 
 type ConditionValue = string | number | boolean;
 type Condition = { field: string } & ({ equals: ConditionValue } | { one_of: ConditionValue[] });
@@ -20,6 +27,8 @@ interface ConfigPreset {
 
 interface Presentation {
   help?: LocalizedText;
+  task_input?: string;
+  persistent_settings?: boolean;
   presets?: ConfigPreset[];
   account_editor?: { fields: string[]; credentials?: Record<string, string[]> };
   dynamic_options?: { fields: string[] };
@@ -34,6 +43,7 @@ interface Presentation {
 }
 
 export function dynamicOptionInputs(plugin: ConfigSchema, draft: JsonObject, saved?: { config: JsonObject; saved_credentials: string[] }) {
+  if (!hasFeature(plugin, "config_options")) return {};
   const editor = (plugin.config_schema["x-anser-ui"] as Presentation | undefined)?.account_editor;
   return Object.fromEntries(Object.entries(pluginProperties(plugin)).flatMap(([name, property]) => {
     const fields = property["x-anser-ui"]?.dynamic_options?.fields;
@@ -114,7 +124,17 @@ export function pluginLabel(plugin: ConfigSchema, language: "zh-CN" | "en") {
 
 export function supportsAccountEditor(plugin?: ConfigSchema) {
   const ui = plugin?.config_schema["x-anser-ui"] as Presentation | undefined;
-  return Array.isArray(ui?.account_editor?.fields);
+  return hasFeature(plugin, "account_editor", Array.isArray(ui?.account_editor?.fields));
+}
+
+export function supportsTransformSettings(plugin: ConfigSchema) {
+  const ui = plugin.config_schema["x-anser-ui"] as Presentation | undefined;
+  return hasFeature(plugin, "persistent_settings", ui?.persistent_settings === true);
+}
+
+export function acceptsTaskInput(plugin: ConfigSchema) {
+  const ui = plugin.config_schema["x-anser-ui"] as Presentation | undefined;
+  return hasFeature(plugin, "task_input", ui?.task_input !== "none");
 }
 
 export function accountFormFields(plugin: ConfigSchema) {
@@ -133,6 +153,7 @@ export function externalHelpUrl(value: unknown) {
 
 export function usesDevicePicker(plugin?: ConfigSchema) {
   const ui = plugin?.config_schema["x-anser-ui"] as Presentation | undefined;
+  if (plugin?.protocol_version !== undefined) return plugin.id === "lazycat" && hasFeature(plugin, "devices");
   return ui?.widget === "lazycat_devices" || (ui?.widget == null && plugin?.id === "lazycat");
 }
 

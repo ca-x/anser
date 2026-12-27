@@ -8,8 +8,8 @@ mod ingress;
 
 use anser_core::{ChannelAccount, Message, MessageFormat};
 use anser_plugin_api::{
-    Capabilities, ChannelDirection, ChannelService, IngressMessage, IngressRequest, IngressRoute,
-    SendError, SendFuture, SendOutcome,
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, IngressMessage, IngressRequest,
+    Plugin, PluginManifest, PluginService, ReceiveProtocol, SendError, SendFuture, SendOutcome,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -78,27 +78,60 @@ impl Config {
     }
 }
 
+impl Plugin for Ntfy {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "ntfy",
+            "ntfy",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![MessageFormat::Text, MessageFormat::Markdown],
+                    max_title_chars: Some(TITLE_LIMIT as u32),
+                    max_body_chars: Some(MESSAGE_LIMIT as u32),
+                    attachments: true,
+                    user_target: true,
+                }),
+                receive: Some(ReceiveProtocol::new(
+                    ingress::ROUTES,
+                    ingress::HEADERS,
+                    None,
+                )),
+                proxy: true,
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(
+            ConfigEditor::new(&["server_url", "topic", "username", "priority"])
+                .credential("token", &["server_url", "username"])
+                .credential("password", &["server_url", "username", "token"]),
+        )
+    }
+}
+
+fn config_schema() -> Value {
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "x-anser-ui": {"help":{"en":"Publish JSON or send UTF-8 text to a Topic with an Anser send key. Set a title, tags, priority, Markdown, click URL or attachment URL. The Topic routes the message; configure an ntfy account to deliver to an external ntfy server.","zh-CN":"使用具有发送权限的雁字密钥，以 JSON 或 UTF-8 文本发布到主题。支持标题、标签、优先级、Markdown、点击链接和附件链接。收件人由主题路由决定；向外部 ntfy 服务投递时再配置渠道账号。"},"label":{"en":"ntfy","zh-CN":"ntfy"}},
+        "properties": {
+            "server_url": {"x-anser-ui":{"label":{"en":"Server URL","zh-CN":"服务器地址"}},"type": "string", "format": "uri", "default": default_server()},
+            "topic": {"x-anser-ui":{"label":{"en":"Topic","zh-CN":"主题"}},"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+            "token": {"x-anser-ui":{"label":{"en":"Access token","zh-CN":"访问令牌"}},"type": "string", "minLength": 1, "writeOnly": true},
+            "username": {"x-anser-ui":{"label":{"en":"Username","zh-CN":"用户名"}},"type": "string", "minLength": 1},
+            "password": {"x-anser-ui":{"label":{"en":"Password","zh-CN":"密码"}},"type": "string", "writeOnly": true},
+            "priority": {"x-anser-ui":{"label":{"en":"Notification priority","zh-CN":"通知优先级"}},"type": "integer", "minimum": 1, "maximum": 5, "default": default_priority()},
+            "proxy": {"type": "string", "format": "uri", "writeOnly": true}
+        },
+        "required": ["topic"],
+        "dependentRequired": {"username": ["password"], "password": ["username"]},
+        "not": {"required": ["token", "username"]},
+        "additionalProperties": false
+    })
+}
+
 impl ChannelService for Ntfy {
-    fn id(&self) -> &'static str {
-        "ntfy"
-    }
-
-    fn display_name(&self) -> &'static str {
-        "ntfy"
-    }
-
-    fn direction(&self) -> ChannelDirection {
-        ChannelDirection::Bidirectional
-    }
-
-    fn ingress_routes(&self) -> &'static [IngressRoute] {
-        ingress::ROUTES
-    }
-
-    fn ingress_headers(&self) -> &'static [&'static str] {
-        ingress::HEADERS
-    }
-
     fn decode_ingress(&self, request: IngressRequest<'_>) -> Result<IngressMessage, &'static str> {
         ingress::decode(request)
     }
@@ -111,40 +144,8 @@ impl ChannelService for Ntfy {
         ingress::response(message, receipt)
     }
 
-    fn config_schema(&self) -> Value {
-        json!({
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type": "object",
-            "x-anser-ui": {"help":{"en":"Publish JSON or send UTF-8 text to a Topic with an Anser send key. Set a title, tags, priority, Markdown, click URL or attachment URL. The Topic routes the message; configure an ntfy account to deliver to an external ntfy server.","zh-CN":"使用具有发送权限的雁字密钥，以 JSON 或 UTF-8 文本发布到主题。支持标题、标签、优先级、Markdown、点击链接和附件链接。收件人由主题路由决定；向外部 ntfy 服务投递时再配置渠道账号。"},"label":{"en":"ntfy","zh-CN":"ntfy"},"account_editor": {"fields":["server_url","topic","username","priority"],"credentials":{"token":["server_url","username"],"password":["server_url","username","token"]}}},
-            "properties": {
-                "server_url": {"x-anser-ui":{"label":{"en":"Server URL","zh-CN":"服务器地址"}},"type": "string", "format": "uri", "default": default_server()},
-                "topic": {"x-anser-ui":{"label":{"en":"Topic","zh-CN":"主题"}},"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
-                "token": {"x-anser-ui":{"label":{"en":"Access token","zh-CN":"访问令牌"}},"type": "string", "minLength": 1, "writeOnly": true},
-                "username": {"x-anser-ui":{"label":{"en":"Username","zh-CN":"用户名"}},"type": "string", "minLength": 1},
-                "password": {"x-anser-ui":{"label":{"en":"Password","zh-CN":"密码"}},"type": "string", "writeOnly": true},
-                "priority": {"x-anser-ui":{"label":{"en":"Notification priority","zh-CN":"通知优先级"}},"type": "integer", "minimum": 1, "maximum": 5, "default": default_priority()},
-                "proxy": {"type": "string", "format": "uri", "writeOnly": true}
-            },
-            "required": ["topic"],
-            "dependentRequired": {"username": ["password"], "password": ["username"]},
-            "not": {"required": ["token", "username"]},
-            "additionalProperties": false
-        })
-    }
-
     fn validate_config(&self, config: &Value) -> Result<(), SendError> {
         Config::parse(config).map(|_| ())
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![MessageFormat::Text, MessageFormat::Markdown],
-            max_title_chars: Some(TITLE_LIMIT as u32),
-            max_body_chars: Some(MESSAGE_LIMIT as u32),
-            attachments: true,
-            user_target: true,
-        }
     }
 
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {

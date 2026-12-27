@@ -9,8 +9,8 @@ use anser_channel_http::{
 use anser_core::Message;
 use anser_core::api::{DEFAULT_AUDIO_RETENTION_DAYS, MAX_AUDIO_RETENTION_DAYS, audio_retention_ms};
 use anser_plugin_api::{
-    ConfigOption, ContentTransformService, MAX_TRANSFORM_ARTIFACT_BYTES, PluginDescriptor,
-    PluginFuture, PluginKind, SendError, TransformArtifact, TransformOutput,
+    ConfigEditor, ConfigOption, ContentTransformService, MAX_TRANSFORM_ARTIFACT_BYTES, Plugin,
+    PluginFuture, PluginManifest, PluginService, SendError, TransformArtifact, TransformOutput,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
@@ -62,69 +62,88 @@ impl AudioFormat {
     }
 }
 
-impl ContentTransformService for OpenAiTts {
-    fn descriptor(&self) -> PluginDescriptor {
-        PluginDescriptor {
-            id: "openai-tts".into(),
-            kind: PluginKind::ContentTransform,
-            display_name: "OpenAI TTS".into(),
-            version: Some(env!("CARGO_PKG_VERSION").into()),
-            config_schema: json!({
-                "type": "object",
-                "x-anser-ui": {
-                    "label":{"en":"OpenAI TTS","zh-CN":"文本转语音"},
-                    "persistent_settings": true,
-                    "form_fields":["server_url","api_key","model","voice","response_format","audio_retention_days"],
-                    "account_editor": {
-                        "fields":["server_url","model","voice","response_format","audio_retention_days"],
-                        "credentials":{"api_key":["server_url"]}
-                    }
-                },
-                "properties": {
-                    "server_url": {
-                        "type": "string", "format": "uri", "default": "https://api.openai.com",
-                        "x-anser-ui": {"label":{"en":"Server URL","zh-CN":"服务地址"}}
-                    },
-                    "api_key": {
-                        "type": "string", "format": "password", "writeOnly": true, "maxLength": 4096,
-                        "x-anser-ui": {"label":{"en":"API key","zh-CN":"API 密钥"}}
-                    },
-                    "model": {
-                        "type": "string", "default": "tts-1", "maxLength": 128,
-                        "x-anser-ui": {
-                            "label":{"en":"Model","zh-CN":"模型"},
-                            "dynamic_options":{"fields":["server_url","api_key"]}
-                        }
-                    },
-                    "voice": {
-                        "type": "string", "default": "alloy", "maxLength": 128,
-                        "x-anser-ui": {
-                            "label":{"en":"Voice","zh-CN":"音色"},
-                            "dynamic_options":{"fields":["server_url","api_key","model"]}
-                        }
-                    },
-                    "response_format": {
-                        "type": "string", "enum": ["mp3","opus","aac","flac","wav","pcm"], "default":"mp3",
-                        "x-anser-ui": {"label":{"en":"Audio format","zh-CN":"音频格式"}}
-                    },
-                    "audio_retention_days": {
-                        "type": "integer", "default": DEFAULT_AUDIO_RETENTION_DAYS,
-                        "minimum": 1, "maximum": MAX_AUDIO_RETENTION_DAYS,
-                        "x-anser-ui": {
-                            "label":{"en":"Audio retention (days)","zh-CN":"音频保留天数"},
-                            "description":{
-                                "en":"Applies to new voice notifications. The audio expires no later than the notification.",
-                                "zh-CN":"仅适用于新发出的语音通知。音频不会保留得比通知更久。"
-                            }
-                        }
-                    }
-                },
-                "required": ["server_url","api_key","model","voice"],
-                "additionalProperties": false
-            }),
-        }
+impl Plugin for OpenAiTts {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "openai-tts",
+            "OpenAI TTS",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::ContentTransform {
+                artifacts: true,
+                options: [
+                    ("model".into(), vec!["server_url".into(), "api_key".into()]),
+                    (
+                        "voice".into(),
+                        vec!["server_url".into(), "api_key".into(), "model".into()],
+                    ),
+                ]
+                .into(),
+            },
+            config_schema(),
+        )
+        .with_editor(
+            ConfigEditor::new(&[
+                "server_url",
+                "model",
+                "voice",
+                "response_format",
+                "audio_retention_days",
+            ])
+            .credential("api_key", &["server_url"]),
+        )
     }
+}
 
+fn config_schema() -> Value {
+    json!({
+        "type": "object",
+        "x-anser-ui": {
+            "label":{"en":"OpenAI TTS","zh-CN":"文本转语音"},
+            "form_fields":["server_url","api_key","model","voice","response_format","audio_retention_days"]
+        },
+        "properties": {
+            "server_url": {
+                "type": "string", "format": "uri", "default": "https://api.openai.com",
+                "x-anser-ui": {"label":{"en":"Server URL","zh-CN":"服务地址"}}
+            },
+            "api_key": {
+                "type": "string", "format": "password", "writeOnly": true, "maxLength": 4096,
+                "x-anser-ui": {"label":{"en":"API key","zh-CN":"API 密钥"}}
+            },
+            "model": {
+                "type": "string", "default": "tts-1", "maxLength": 128,
+                "x-anser-ui": {
+                    "label":{"en":"Model","zh-CN":"模型"}
+                }
+            },
+            "voice": {
+                "type": "string", "default": "alloy", "maxLength": 128,
+                "x-anser-ui": {
+                    "label":{"en":"Voice","zh-CN":"音色"}
+                }
+            },
+            "response_format": {
+                "type": "string", "enum": ["mp3","opus","aac","flac","wav","pcm"], "default":"mp3",
+                "x-anser-ui": {"label":{"en":"Audio format","zh-CN":"音频格式"}}
+            },
+            "audio_retention_days": {
+                "type": "integer", "default": DEFAULT_AUDIO_RETENTION_DAYS,
+                "minimum": 1, "maximum": MAX_AUDIO_RETENTION_DAYS,
+                "x-anser-ui": {
+                    "label":{"en":"Audio retention (days)","zh-CN":"音频保留天数"},
+                    "description":{
+                        "en":"Applies to new voice notifications. The audio expires no later than the notification.",
+                        "zh-CN":"仅适用于新发出的语音通知。音频不会保留得比通知更久。"
+                    }
+                }
+            }
+        },
+        "required": ["server_url","api_key","model","voice"],
+        "additionalProperties": false
+    })
+}
+
+impl ContentTransformService for OpenAiTts {
     fn validate_settings(&self, value: &Value) -> Result<(), SendError> {
         let settings: Config = config(value)?;
         settings.validate().map(|_| ())

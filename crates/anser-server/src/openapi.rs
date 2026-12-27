@@ -480,10 +480,9 @@ pub async fn document(
     for &id in app.host.ids() {
         let channel = app
             .host
-            .describe(id)
-            .await
+            .channel_spec(id)
             .map_err(crate::error::ApiError::channel)?;
-        for route in &channel.ingress_routes {
+        for route in channel.routes() {
             let path = format!("/v1/receive/{id}{}", route.path.trim_end_matches('/'));
             let mut parameters: Vec<_> = route
                 .path
@@ -677,6 +676,9 @@ fn success_schema(path: &str, method: &str) -> Option<(&'static str, Value)> {
 
 fn schemas() -> Value {
     let string = json!({"type":"string"});
+    let protocol_version =
+        json!({"type":"integer","enum":[anser_plugin_api::PLUGIN_PROTOCOL_VERSION]});
+    let plugin_features = json!({"type":"array","uniqueItems":true,"items":{"type":"string"},"description":"Declared plugin capabilities, independent of availability, switches and authorization."});
     let direction = json!({"type":"string","enum":["ingress","egress","bidirectional"]});
     let ingress_routes = json!({"type":"array","items":{
         "type":"object","required":["method","path","description"],
@@ -797,7 +799,7 @@ fn schemas() -> Value {
             "ProxyTestResult":{"type":"object","required":["status","latency_ms"],"properties":{"status":integer,"latency_ms":integer}},
             "LazycatDevices":{"type":"object","required":["user_id","devices"],"properties":{"user_id":{"type":"string","description":"UID verified by the LazyCat ingress."},"devices":{"type":"array","items":reference("LazycatDevice")},"max_selection":{"type":"integer"},"configured_device_ids":{"type":"array","items":{"type":"string"}}}},
             "LazycatDevice":{"type":"object","required":["device_id","name","online"],"properties":{"device_id":string,"name":string,"online":boolean}},
-            "InstalledPlugin":{"type":"object","required":["id","kind","display_name","config_schema","enabled","available"],"properties":{"id":string,"kind":{"type":"string","enum":["channel","task","content_transform"]},"display_name":string,"direction":direction,"ingress_routes":ingress_routes,"ingress_enabled":boolean,"egress_enabled":boolean,"version":string,"config_schema":{"type":"object"},"enabled":boolean,"available":boolean}},
+            "InstalledPlugin":{"type":"object","required":["protocol_version","features","version","id","kind","display_name","config_schema","enabled","available"],"properties":{"protocol_version":protocol_version,"features":plugin_features,"id":string,"kind":{"type":"string","enum":["channel","task","content_transform"]},"display_name":string,"direction":direction,"ingress_routes":ingress_routes,"ingress_enabled":boolean,"egress_enabled":boolean,"version":string,"capabilities":{"type":"object"},"config_schema":{"type":"object"},"enabled":boolean,"available":boolean}},
             "GithubPlugin":{"type":"object","properties":{"full_name":string,"description":{"type":["string","null"]},"stargazers_count":integer}},
         }),
         json!({
@@ -853,7 +855,7 @@ fn schemas() -> Value {
             "PluginTaskOutput":{"type":"object","required":["notifications"],"properties":{"notifications":{"type":"array","items":reference("Message")},"details":{"description":"Optional diagnostics independent of notification drafts."}}},
             "PluginTransformOutput":{"type":"object","required":["message"],"properties":{"message":reference("Message"),"artifacts":{"type":"array","items":reference("PluginTransformArtifact"),"description":"Inline media results, with a total decoded size of at most 4 MiB."}}},
             "PluginTransformArtifact":{"type":"object","required":["name","content_type","content_base64"],"properties":{"name":string,"content_type":string,"content_base64":{"type":"string","format":"byte"}}},
-            "Channel":{"type":"object","required":["id","display_name","enabled","available","can_manage","config_schema","capabilities","direction","ingress_routes","ingress_enabled","egress_enabled"],"properties":{"id":string,"display_name":string,"direction":direction,"ingress_routes":ingress_routes,"ingress_enabled":boolean,"egress_enabled":boolean,"enabled":{"type":"boolean","description":"Persisted desired state"},"available":{"type":"boolean","description":"Current service availability"},"can_manage":{"type":"boolean","description":"Whether the requesting identity may manage global channel runtime"},"config_schema":{"type":"object"},"capabilities":{"type":"object"}}},
+            "Channel":{"type":"object","required":["protocol_version","features","version","kind","id","display_name","enabled","available","can_manage","config_schema","capabilities","direction","ingress_routes","ingress_enabled","egress_enabled"],"properties":{"protocol_version":protocol_version,"features":plugin_features,"version":string,"kind":{"type":"string","enum":["channel"]},"id":string,"display_name":string,"direction":direction,"ingress_routes":ingress_routes,"ingress_enabled":boolean,"egress_enabled":boolean,"enabled":{"type":"boolean","description":"Persisted desired state"},"available":{"type":"boolean","description":"Current service availability"},"can_manage":{"type":"boolean","description":"Whether the requesting identity may manage global channel runtime"},"config_schema":{"type":"object"},"capabilities":{"type":"object"}}},
             "ChannelRuntime":{"type":"object","required":["id","enabled","available","ingress_enabled","egress_enabled"],"properties":{"id":string,"ingress_enabled":boolean,"egress_enabled":boolean,"enabled":{"type":"boolean","description":"Persisted desired state"},"available":{"type":"boolean","description":"Current service availability"}}},
             "ChannelChange":{"type":"object","additionalProperties":false,
                 "properties":{"enabled":boolean,"reload":boolean,"ingress_enabled":boolean,"egress_enabled":boolean},

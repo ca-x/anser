@@ -9,8 +9,8 @@ use anser_channel_http::{
 };
 use anser_core::{ChannelAccount, Message, MessageFormat};
 use anser_plugin_api::{
-    Capabilities, ChannelDirection, ChannelService, IngressMessage, IngressRequest, IngressRoute,
-    SendError, SendFuture, SendOutcome,
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, IngressMessage, IngressRequest,
+    Plugin, PluginManifest, PluginService, ReceiveProtocol, SendError, SendFuture, SendOutcome,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -109,26 +109,71 @@ fn config_error() -> SendError {
     )
 }
 
+impl Plugin for Serverchan {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "serverchan",
+            "Server酱",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![MessageFormat::Text, MessageFormat::Markdown],
+                    max_title_chars: Some(TITLE_LIMIT as u32),
+                    max_body_chars: Some(BODY_LIMIT as u32),
+                    attachments: false,
+                    user_target: false,
+                }),
+                receive: Some(ReceiveProtocol::new(
+                    ingress::ROUTES,
+                    &["content-type"],
+                    None,
+                )),
+                proxy: true,
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(
+            ConfigEditor::new(&[])
+                .credential("sendkey", &[])
+                .reset_on_change("sendkey", &["version", "tags", "channel", "openid", "noip"]),
+        )
+    }
+}
+
+fn config_schema() -> Value {
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "x-anser-ui": {"help":{"en":"Post form or JSON fields title, desp, tags and short with an Anser send key. /send uses the default route; /{topic}.send publishes to an Anser Topic. Use provider SendKeys only in outbound accounts.","zh-CN":"使用具有发送权限的雁字密钥提交表单或 JSON，字段包括 title、desp、tags 和 short。/send 使用默认路由，/{topic}.send 使用指定主题。服务商的 SendKey 仅用于配置出口账号。"},"label":{"en":"ServerChan","zh-CN":"Server酱"},
+            "form_fields": ["sendkey"]
+        },
+        "properties": {
+            "sendkey":{
+                "type":"string","pattern":"^(SCT[A-Za-z0-9_-]+|sctp[0-9]+t[A-Za-z0-9_-]+)$","writeOnly":true,
+                "x-anser-ui":{
+                    "label":{"en":"SendKey","zh-CN":"SendKey"},
+                    "description":{"en":"Anser detects the edition from your SendKey.","zh-CN":"雁字根据 SendKey 自动识别版本。"},
+                    "links":[
+                        {"label":{"en":"Get a Turbo SendKey","zh-CN":"申请 Turbo SendKey"},"url":"https://sct.ftqq.com/sendkey"},
+                        {"label":{"en":"Get a ServerChan³ SendKey","zh-CN":"申请 Server酱³ SendKey"},"url":"https://sc3.ft07.com/sendkey"}
+                    ]
+                }
+            },
+            "version":{"x-anser-ui":{"label":{"en":"Service version","zh-CN":"服务版本"},"description":{"en":"Leave blank to infer the version from the SendKey.","zh-CN":"留空时根据发送密钥识别版本。"},"option_labels":{"3":{"en":"Version 3","zh-CN":"第 3 版"},"turbo":{"en":"Turbo","zh-CN":"Turbo"}}},"enum":["turbo","3"],"description":"Optional. Inferred from the sendkey."},
+            "short":{"x-anser-ui":{"label":{"en":"Short preview","zh-CN":"简短预览"}},"type":"string","maxLength":128},
+            "tags":{"x-anser-ui":{"label":{"en":"Provider tags","zh-CN":"渠道标签"},"description":{"en":"Tags for ServerChan 3.","zh-CN":"Server酱³ 标签。"}},"type":"array","maxItems":12,"items":{"type":"string"},"description":"Server酱³ tags"},
+            "channel":{"x-anser-ui":{"label":{"en":"Delivery channel codes","zh-CN":"投递渠道编码"},"description":{"en":"Separate ServerChan Turbo channel codes with |.","zh-CN":"使用 | 分隔 Server酱 Turbo 渠道编码。"}},"type":"string","description":"Server酱 Turbo channel codes separated by |"},
+            "openid":{"x-anser-ui":{"label":{"en":"OpenID","zh-CN":"用户 OpenID"},"description":{"en":"OpenIDs for ServerChan Turbo.","zh-CN":"Server酱 Turbo 支持的 OpenID。"}},"type":"string","description":"Server酱 Turbo supported openids"},
+            "noip":{"x-anser-ui":{"label":{"en":"Hide server IP","zh-CN":"隐藏服务器 IP"},"description":{"en":"Applies to ServerChan Turbo.","zh-CN":"适用于 Server酱 Turbo。"}},"type":"boolean","description":"Hide the server IP with Server酱 Turbo"},
+            "proxy": {"type":"string","format":"uri","writeOnly":true}
+        },
+        "required":["sendkey"],
+        "additionalProperties":false
+    })
+}
+
 impl ChannelService for Serverchan {
-    fn id(&self) -> &'static str {
-        "serverchan"
-    }
-    fn display_name(&self) -> &'static str {
-        "Server酱"
-    }
-
-    fn direction(&self) -> ChannelDirection {
-        ChannelDirection::Bidirectional
-    }
-
-    fn ingress_routes(&self) -> &'static [IngressRoute] {
-        ingress::ROUTES
-    }
-
-    fn ingress_headers(&self) -> &'static [&'static str] {
-        &["content-type"]
-    }
-
     fn decode_ingress(&self, request: IngressRequest<'_>) -> Result<IngressMessage, &'static str> {
         ingress::decode(request)
     }
@@ -141,56 +186,8 @@ impl ChannelService for Serverchan {
         json!({"code": 0, "message": "success", "data": {"pushid": receipt.message_id}})
     }
 
-    fn config_schema(&self) -> Value {
-        json!({
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type": "object",
-            "x-anser-ui": {"help":{"en":"Post form or JSON fields title, desp, tags and short with an Anser send key. /send uses the default route; /{topic}.send publishes to an Anser Topic. Use provider SendKeys only in outbound accounts.","zh-CN":"使用具有发送权限的雁字密钥提交表单或 JSON，字段包括 title、desp、tags 和 short。/send 使用默认路由，/{topic}.send 使用指定主题。服务商的 SendKey 仅用于配置出口账号。"},"label":{"en":"ServerChan","zh-CN":"Server酱"},
-                "form_fields": ["sendkey"],
-                "account_editor": {
-                    "fields": [],
-                    "credentials": {"sendkey":[]},
-                    "reset_on_credential_change": {"sendkey":["version","tags","channel","openid","noip"]}
-                }
-            },
-            "properties": {
-                "sendkey":{
-                    "type":"string","pattern":"^(SCT[A-Za-z0-9_-]+|sctp[0-9]+t[A-Za-z0-9_-]+)$","writeOnly":true,
-                    "x-anser-ui":{
-                        "label":{"en":"SendKey","zh-CN":"SendKey"},
-                        "description":{"en":"Anser detects the edition from your SendKey.","zh-CN":"雁字根据 SendKey 自动识别版本。"},
-                        "links":[
-                            {"label":{"en":"Get a Turbo SendKey","zh-CN":"申请 Turbo SendKey"},"url":"https://sct.ftqq.com/sendkey"},
-                            {"label":{"en":"Get a ServerChan³ SendKey","zh-CN":"申请 Server酱³ SendKey"},"url":"https://sc3.ft07.com/sendkey"}
-                        ]
-                    }
-                },
-                "version":{"x-anser-ui":{"label":{"en":"Service version","zh-CN":"服务版本"},"description":{"en":"Leave blank to infer the version from the SendKey.","zh-CN":"留空时根据发送密钥识别版本。"},"option_labels":{"3":{"en":"Version 3","zh-CN":"第 3 版"},"turbo":{"en":"Turbo","zh-CN":"Turbo"}}},"enum":["turbo","3"],"description":"Optional. Inferred from the sendkey."},
-                "short":{"x-anser-ui":{"label":{"en":"Short preview","zh-CN":"简短预览"}},"type":"string","maxLength":128},
-                "tags":{"x-anser-ui":{"label":{"en":"Provider tags","zh-CN":"渠道标签"},"description":{"en":"Tags for ServerChan 3.","zh-CN":"Server酱³ 标签。"}},"type":"array","maxItems":12,"items":{"type":"string"},"description":"Server酱³ tags"},
-                "channel":{"x-anser-ui":{"label":{"en":"Delivery channel codes","zh-CN":"投递渠道编码"},"description":{"en":"Separate ServerChan Turbo channel codes with |.","zh-CN":"使用 | 分隔 Server酱 Turbo 渠道编码。"}},"type":"string","description":"Server酱 Turbo channel codes separated by |"},
-                "openid":{"x-anser-ui":{"label":{"en":"OpenID","zh-CN":"用户 OpenID"},"description":{"en":"OpenIDs for ServerChan Turbo.","zh-CN":"Server酱 Turbo 支持的 OpenID。"}},"type":"string","description":"Server酱 Turbo supported openids"},
-                "noip":{"x-anser-ui":{"label":{"en":"Hide server IP","zh-CN":"隐藏服务器 IP"},"description":{"en":"Applies to ServerChan Turbo.","zh-CN":"适用于 Server酱 Turbo。"}},"type":"boolean","description":"Hide the server IP with Server酱 Turbo"},
-                "proxy": {"type":"string","format":"uri","writeOnly":true}
-            },
-            "required":["sendkey"],
-            "additionalProperties":false
-        })
-    }
-
     fn validate_config(&self, config: &Value) -> Result<(), SendError> {
         Config::parse(config).map(|_| ())
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![MessageFormat::Text, MessageFormat::Markdown],
-            max_title_chars: Some(TITLE_LIMIT as u32),
-            max_body_chars: Some(BODY_LIMIT as u32),
-            attachments: false,
-            user_target: false,
-        }
     }
 
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {

@@ -8,16 +8,14 @@
       "en": "Channel accounts control a USB light on the Anser server. Save an account and use Test delivery to try the effect. For a light plugged into your computer, open Notification settings in the desktop client.",
       "zh-CN": "渠道账号控制插在雁字服务器上的 USB 灯。保存账号后，可用「测试投递」试灯。灯插在自己电脑上时，请在桌面客户端的「通知设置」中启用。"
     },
-    "form_fields": ["serial", "effect", "color", "brightness", "duration_ms", "step_ms", "repeats", "led"],
-    "account_editor": {"fields": ["serial", "effect", "color", "brightness", "duration_ms", "step_ms", "repeats", "led"], "credentials": {}}
+    "form_fields": ["serial", "effect", "color", "brightness", "duration_ms", "step_ms", "repeats", "led"]
   },
   "properties": {
     "serial": {
       "type": "string", "pattern": "^[0-9A-Fa-f]{8}$",
       "x-anser-ui": {
         "label": {"en": "Device serial number", "zh-CN": "设备序列号"},
-        "description": {"en": "Leave blank to use the first connected light in serial-number order. Select a serial to always use the same light.", "zh-CN": "留空时按序列号顺序选择第一只在线的灯。选择序列号后，将固定使用该设备。"},
-        "dynamic_options": {"fields": []}
+        "description": {"en": "Leave blank to use the first connected light in serial-number order. Select a serial to always use the same light.", "zh-CN": "留空时按序列号顺序选择第一只在线的灯。选择序列号后，将固定使用该设备。"}
       }
     },
     "effect": {

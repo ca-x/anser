@@ -6,7 +6,10 @@ use anser_channel_http::{
     validate_proxy,
 };
 use anser_core::{ChannelAccount, Message, MessageFormat};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendFuture, SendOutcome};
+use anser_plugin_api::{
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, Plugin, PluginManifest, PluginService,
+    SendError, SendFuture, SendOutcome,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -100,47 +103,52 @@ impl Config {
     }
 }
 
+impl Plugin for Telegram {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "telegram",
+            "Telegram",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![
+                        MessageFormat::Text,
+                        MessageFormat::Markdown,
+                        MessageFormat::Html,
+                    ],
+                    max_title_chars: None,
+                    max_body_chars: Some(MAX_TEXT as u32),
+                    attachments: false,
+                    user_target: true,
+                }),
+                proxy: true,
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(ConfigEditor::new(&["chat_id", "parse_mode"]).credential("bot_token", &[]))
+    }
+}
+
+fn config_schema() -> Value {
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "x-anser-ui": {"label":{"en":"Telegram","zh-CN":"Telegram"}},
+        "properties": {
+            "bot_token": {"x-anser-ui":{"label":{"en":"Bot token","zh-CN":"机器人令牌"}},"type": "string", "pattern":"^[0-9]+:[A-Za-z0-9_-]+$", "writeOnly": true},
+            "chat_id": {"x-anser-ui":{"label":{"en":"Chat ID or username","zh-CN":"会话 ID 或用户名"}},"oneOf":[{"type":"integer"},{"type":"string","pattern":"^(-?[0-9]+|@[A-Za-z0-9_]+)$"}]},
+            "parse_mode": {"x-anser-ui":{"label":{"en":"Formatting mode","zh-CN":"格式解析方式"},"option_labels":{"html":{"en":"HTML","zh-CN":"HTML"},"markdown":{"en":"Markdown","zh-CN":"Markdown"},"markdown_v2":{"en":"Markdown V2","zh-CN":"Markdown V2"}}},"enum":["html","markdown","markdown_v2"]},
+            "proxy": {"type": "string", "format": "uri", "writeOnly": true}
+        },
+        "required": ["bot_token", "chat_id"],
+        "additionalProperties": false
+    })
+}
+
 impl ChannelService for Telegram {
-    fn id(&self) -> &'static str {
-        "telegram"
-    }
-    fn display_name(&self) -> &'static str {
-        "Telegram"
-    }
-
-    fn config_schema(&self) -> Value {
-        json!({
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type": "object",
-            "x-anser-ui": {"label":{"en":"Telegram","zh-CN":"Telegram"},"account_editor": {"fields":["chat_id","parse_mode"],"credentials":{"bot_token":[]}}},
-            "properties": {
-                "bot_token": {"x-anser-ui":{"label":{"en":"Bot token","zh-CN":"机器人令牌"}},"type": "string", "pattern":"^[0-9]+:[A-Za-z0-9_-]+$", "writeOnly": true},
-                "chat_id": {"x-anser-ui":{"label":{"en":"Chat ID or username","zh-CN":"会话 ID 或用户名"}},"oneOf":[{"type":"integer"},{"type":"string","pattern":"^(-?[0-9]+|@[A-Za-z0-9_]+)$"}]},
-                "parse_mode": {"x-anser-ui":{"label":{"en":"Formatting mode","zh-CN":"格式解析方式"},"option_labels":{"html":{"en":"HTML","zh-CN":"HTML"},"markdown":{"en":"Markdown","zh-CN":"Markdown"},"markdown_v2":{"en":"Markdown V2","zh-CN":"Markdown V2"}}},"enum":["html","markdown","markdown_v2"]},
-                "proxy": {"type": "string", "format": "uri", "writeOnly": true}
-            },
-            "required": ["bot_token", "chat_id"],
-            "additionalProperties": false
-        })
-    }
-
     fn validate_config(&self, config: &Value) -> Result<(), SendError> {
         Config::parse(config).map(|_| ())
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![
-                MessageFormat::Text,
-                MessageFormat::Markdown,
-                MessageFormat::Html,
-            ],
-            max_title_chars: None,
-            max_body_chars: Some(MAX_TEXT as u32),
-            attachments: false,
-            user_target: true,
-        }
     }
 
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {

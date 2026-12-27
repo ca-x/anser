@@ -1,5 +1,5 @@
 use anser_core::{ChannelAccount, Message};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendOutcome};
+use anser_plugin_api::{ChannelService, Plugin as _, PluginManifest, SendError, SendOutcome};
 use anser_plugin_lazycat::Lazycat;
 use rutis::Ctx;
 use serde_json::Value;
@@ -19,23 +19,8 @@ pub(super) struct Service(Lazycat);
 
 #[rutis::service(name = "anser.channel.lazycat")]
 impl Service {
-    pub fn id(&self) -> String {
-        self.0.id().into()
-    }
-
-    pub fn display_name(&self) -> String {
-        self.0.display_name().into()
-    }
-
-    pub fn config_schema(&self) -> Value {
-        self.0.config_schema()
-    }
-
-    pub fn receive_protocol(&self) -> anser_plugin_api::ReceiveProtocol {
-        anser_plugin_api::ReceiveProtocol::of(&self.0)
-    }
-    pub fn capabilities(&self) -> Capabilities {
-        self.0.capabilities()
+    pub fn manifest(&self) -> PluginManifest {
+        self.0.manifest()
     }
 
     pub fn validate_config(&self, config: Value) -> Result<(), SendError> {
@@ -92,10 +77,10 @@ mod tests {
         (&plugin).await.unwrap();
 
         let typed = root.get::<Service>().unwrap();
-        let named: Value = call_service(&root, "anser.channel.lazycat", "configSchema", ())
+        let named: Value = call_service(&root, "anser.channel.lazycat", "manifest", ())
             .await
             .unwrap();
-        assert_eq!(typed.config_schema(), named);
+        assert_eq!(serde_json::json!(typed.manifest()), named);
 
         let config = serde_json::json!({"user_id": "alice", "device_id": "device-1"});
         typed.validate_config(config.clone()).unwrap();
@@ -116,7 +101,7 @@ mod tests {
         plugin.dispose().await.unwrap();
         assert!(root.get::<Service>().is_none());
         assert!(
-            call_service::<Value>(&root, "anser.channel.lazycat", "configSchema", ())
+            call_service::<Value>(&root, "anser.channel.lazycat", "manifest", ())
                 .await
                 .is_err()
         );

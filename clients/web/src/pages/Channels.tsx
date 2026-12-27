@@ -4,7 +4,7 @@ import { Api, segment, type Channel, type ChannelRuntime, type InstalledPlugin, 
 import { PluginHelp } from "../components/PluginHelp";
 import { PluginRunner } from "../components/PluginRunner";
 import { RowAction, Confirm, Empty, Failure, PageTitle, Progress } from "../components/Common";
-import { pluginLabel } from "../form-values";
+import { hasFeature, pluginLabel, supportsTransformSettings } from "../form-values";
 import { useChannelName, useLanguage, useT } from "../preferences";
 import { useMutation, useResource } from "../resources";
 import { AccountList } from "./Accounts";
@@ -86,18 +86,19 @@ export function Channels({ api, navigate }: { api: Api; navigate: Navigate }) {
     <ul className="plugin-grid">
       {items.filter((item) => !filter || item.kind === filter).map((plugin) => {
         const path = `${listPath}/${segment(plugin.id)}`;
-        const settings = (plugin.config_schema["x-anser-ui"] as { persistent_settings?: boolean } | undefined)?.persistent_settings === true;
+        const settings = supportsTransformSettings(plugin);
+        const runnable = hasFeature(plugin, plugin.kind === "task" ? "run" : "transform");
         return <li key={`${plugin.kind}:${plugin.id}`} className="plugin-tile">
           <div className="plugin-tile-meta"><EuiBadge>{t(typeLabel(plugin.kind))}</EuiBadge>{plugin.kind === "channel" && <DirectionIcon direction={plugin.direction} />}<PluginStatus channel={plugin} /></div>
           <h2>{plugin.kind === "channel" ? <EuiLink href={path} onClick={(event) => follow(event, path, navigate)}>{name(plugin)}</EuiLink> : name(plugin)}</h2>
           <div className="plugin-tile-actions">
             {plugin.version && <span className="muted">{plugin.version}</span>}
             {plugin.kind === "channel" ? <RowAction icon="gear" href={path} onClick={(event) => follow(event, path, navigate)}>{t("配置插件")}</RowAction>
-              : <RowAction icon={settings ? "gear" : "play"} onClick={() => setActive(plugin)} disabled={!plugin.available}
+              : <RowAction icon={settings ? "gear" : "play"} onClick={() => setActive(plugin)} disabled={!plugin.available || !runnable}
                 label={t(settings ? "配置 {name}" : "运行 {name}", { name: name(plugin) })}>
                 {t(settings ? "配置插件" : "运行插件")}
               </RowAction>}
-            {plugin.kind === "task" && <RowAction icon="clock" href={`/admin/schedules?plugin=${segment(plugin.id)}`}
+            {plugin.kind === "task" && runnable && <RowAction icon="clock" href={`/admin/schedules?plugin=${segment(plugin.id)}`}
               onClick={(event) => follow(event, `/admin/schedules?plugin=${segment(plugin.id)}`, navigate)}>{t("创建定时推送")}</RowAction>}
           </div>
         </li>;

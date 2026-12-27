@@ -41,14 +41,7 @@ pub struct Manifest {
 
 impl Manifest {
     fn validate(mut self) -> ApiResult<Self> {
-        let valid_identifier = self.id.len() <= 96
-            && self.id.split(['.', '_', '-']).all(|part| {
-                !part.is_empty()
-                    && part
-                        .bytes()
-                        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
-            });
-        if !valid_identifier {
+        if !anser_plugin_api::valid_plugin_id(&self.id) {
             return Err(ApiError::bad("Invalid plugin listing ID"));
         }
         self.name = self.name.trim().to_owned();

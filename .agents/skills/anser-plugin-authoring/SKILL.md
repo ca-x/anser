@@ -5,7 +5,7 @@ description: Use when creating, changing, testing, or publishing an Anser channe
 
 # Anser plugin authoring
 
-Read [AGENTS.md](../../../AGENTS.md), the [plugin API](../../../crates/anser-plugin-api/src/lib.rs), and the [task and transform contracts](../../../crates/anser-plugin-api/src/actions.rs). Use the repository's Rust practices. For native options, follow the NSH coding and design guides.
+Read [AGENTS.md](../../../AGENTS.md), the [V2 migration guide](../../../docs/plugin-protocol-v2.md), the [manifest types](../../../crates/anser-plugin-api/src/manifest.rs), the [plugin API](../../../crates/anser-plugin-api/src/lib.rs), and the [task and transform contracts](../../../crates/anser-plugin-api/src/actions.rs). Use the repository's Rust practices. For native options, follow the NSH coding and design guides.
 
 ## Choose the capability
 
@@ -19,12 +19,20 @@ Keep certificate checks and weather collection in a task. A task produces drafts
 
 Use a stable lowercase identifier and an independent `X.Y.Z` plugin version. Put the Rust crate in `anser-plugins/<id>` and add its feature and service registration in [anser-host](../../../crates/anser-host) and the [server features](../../../crates/anser-server/Cargo.toml). Review the OpenAI-compatible [TTS plugin](../../../anser-plugins/openai-tts/src/lib.rs) for an action returning a media artifact and [Gotify](../../../anser-plugins/gotify/src/lib.rs) for a channel.
 
+## Declare a V2 manifest
+
+Implement `anser_plugin_api::Plugin::manifest` separately from the behavior trait. Return `PluginManifest::new(id, display_name, env!("CARGO_PKG_VERSION"), service, config_schema())`. The manifest is static: no I/O, account values or hardware probing. Plugins are trusted, compiled Rust code, not sandboxed scripts. Keep Rutis in `anser-host`. The host checks identity, protocol, service and schema before admitting calls. Keep `(kind, id)` stable across upgrades.
+
+- For `PluginService::Channel(ChannelSpec { .. })`, specify `delivery` and/or `receive`, and opt in to `proxy` and typed `DeviceDiscovery` only if supported. Register the service in `anser-host/src/builtins.rs`.
+- Register actions in `anser-host/src/actions.rs`. `PluginService::Task { input }` declares `TaskInput::None` or `Json`. `PluginService::ContentTransform { artifacts, options }` declares media support and maps each dynamic field to only the settings needed to fetch its options. A transform with an editor supports persistent settings.
+- Clients use `protocol_version` and host-derived `features` on `/v1/plugins` and `/v1/channels`. Fall back to presentation hints only on servers without `protocol_version`. Never authorize an operation from a UI hint. `PluginManifest::client_schema()` generates the legacy hints; do not put them in the raw manifest.
+
 ## Implement a channel receive protocol
 
-One provider plugin owns its outbound adapter, receive adapter, or both. Declare a stable `direction()`: `Egress` (the default), `Ingress`, or `Bidirectional`. Use separate modules for reading provider requests and for sending them. Receive-only plugins need no outbound accounts. Installation, the primary runtime switch, and the two direction switches are separate. New receive endpoints default off; existing outbound accounts stay usable after a server upgrade.
+One provider plugin owns its outbound adapter, receive adapter, or both. The host derives `Egress`, `Ingress`, or `Bidirectional` from the declared capabilities. Use separate modules for reading provider requests and for sending them. Receive-only plugins need no outbound accounts. Installation, the primary runtime switch, and the two direction switches are separate. New receive endpoints default off; existing outbound accounts stay usable after a server upgrade.
 
-1. Declare read-only `ingress_routes()` entries with a method, relative path, description and copyable shell example. Anser mounts them below `/v1/receive/<plugin-id>`. A single-segment placeholder may include a fixed prefix or suffix, e.g. `/{topic}.send`. Both URL spellings of the root reach the same handler. The host returns 404 for disabled endpoints.
-2. Implement `decode_ingress` for the published protocol subset. Return an `IngressMessage` containing a normalized message and optional destination Topic. Validate types, sizes and unsupported parameters. Supply normalized lowercase message-header names via `ingress_headers`. For SDKs with a native token header use `ingress_token_header`: the host consumes it as an Anser credential. Keep tokens out of URLs, plugin input, message metadata and errors.
+1. Set `receive: Some(ReceiveProtocol::new(ROUTES, headers, token_header))`. Give each `IngressRoute` a `POST` or `PUT` method, relative path, description and copyable shell example. Anser mounts them below `/v1/receive/<plugin-id>`. A single-segment placeholder may include a fixed prefix or suffix, e.g. `/{topic}.send`. Both URL spellings of the root reach the same handler. The host returns 404 for disabled endpoints.
+2. Implement `decode_ingress` for the published protocol subset. Return an `IngressMessage` containing a normalized message and optional destination Topic. Validate types, sizes and unsupported parameters. Supply normalized lowercase message-header names via `headers`. For SDKs with a native token header use `token_header`: the host consumes it as an Anser credential. Keep tokens out of URLs, plugin input, message metadata and errors.
 3. Delegate authentication, send scope, Topic restrictions and passwords, idempotency, routing, queueing and retries to Anser. A protocol label never selects its own outbound account. A Topic in the request must agree with `X-Anser-Topic`. With neither, use the default route. Outbound credentials belong only to the outbound account.
 4. Build the provider's native JSON acknowledgement in `ingress_response` using the persisted receipt. HTTP 200 acknowledges enqueue. Document the field containing the Anser message ID, and how to query delivery. Keep rendering deterministic where possible and free of I/O.
 5. Put setup instructions and protocol limitations in `config_schema["x-anser-ui"]["help"]`, as parallel plain-text strings keyed by `en` and `zh-CN`. Web and NSH render the selected translation. Use placeholders for origins and keys in examples. Explain which fields are supported and any transport override a provider SDK requires.
@@ -51,9 +59,9 @@ Use `x-anser-ui` for optional presentation details. Localize labels and descript
 
 Use the host's allowed native widgets for privileged operations such as selecting a LazyCat device. For a new widget, define its wire interaction and authorization in the host and implement a native NSH control alongside the Web control. Keep plugin metadata declarative and render text as text.
 
-- Declare the channel version in `x-anser-version` using `env!("CARGO_PKG_VERSION")`. Supply localized field, choice and plugin labels in the schema so Web and NSH can share the same form.
+- Supply localized field, choice and plugin labels in the schema so Web and NSH can share the same form.
 - Use `x-anser-ui.form_fields` to show only the fields needed in the guided form. Keep supported API options in `properties`. A field can supply localized HTTPS help links through `x-anser-ui.links` with `label` and `url`.
-- Use `x-anser-ui.account_editor.fields` to enumerate the settings the admin editor may read. Only list fields safe to return. Declare write-only credentials under `account_editor.credentials` and list every field that affects where and under which identity a stored credential will be used. An empty binding list suits credentials for a fixed upstream. The editor can preserve an omitted credential only when those settings are unchanged. The proxy picker manages shared proxy profiles separately from channel fields.
+- Use `.with_editor(ConfigEditor::new(&[...]))` to enumerate the settings the admin editor may read. Only list fields safe to return. Declare write-only credentials with `.credential(name, bindings)` and list every field that affects where and under which identity a stored credential will be used. An empty binding list suits credentials for a fixed upstream. The editor can preserve an omitted credential only when those settings are unchanged. The proxy picker manages shared proxy profiles separately from channel fields.
 
 ## Make provider calls predictable
 
@@ -62,9 +70,13 @@ Use the host's allowed native widgets for privileged operations such as selectin
 - Bound input and response sizes. Enforce the shared artifact limit before encoding audio. Return artifacts using the published media type and standard padded base64.
 - Include sample configuration with placeholder credentials, a compact error mapping, and loopback tests for the successful wire request, provider errors, authentication, and limits. Exercise conditional forms in both clients. Check that disabling an existing channel still preserves in-flight deliveries.
 
+## Verify the contract
+
+Run `anser plugin-manifests` on a fresh build to inspect validated raw manifests without opening a database. Compare `anser channel-schema <id>` with the compatible HTTP projection. Run `cargo test --locked --workspace --all-features` and check a minimal build with `cargo check --locked -p anser-server --no-default-features`. For a receive adapter, also run the ignored SDK integration test from CI. Run formatting, Clippy, cargo-deny and both client test suites before tagging.
+
 ## Announce a release
 
-Publish immutable release artifacts under the plugin's own version. Add the GitHub repository topic `anser-plugin` to appear in **Plugin management → Marketplace**. To notify Topic subscribers about a release, use **Plugin management → Marketplace → Topic announcements** or publish a manifest to `POST /v1/topics/{name}/plugin-listings`:
+Publish immutable release artifacts under the plugin's own version. Add the GitHub repository topic `anser-plugin` to appear in **Plugin management → Marketplace**. To notify Topic subscribers about a release, use **Plugin management → Marketplace → Topic announcements** or publish a listing (not a runtime manifest) to `POST /v1/topics/{name}/plugin-listings`:
 
 ```json
 {

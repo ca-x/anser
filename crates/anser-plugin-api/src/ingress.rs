@@ -30,6 +30,7 @@ pub struct IngressRoute {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct RouteInfo {
     pub method: String,
     pub path: String,
@@ -88,9 +89,9 @@ pub struct IngressMessage {
 }
 
 /// Immutable discovery data exchanged across the named rutis service boundary.
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReceiveProtocol {
-    pub direction: ChannelDirection,
     pub routes: Vec<RouteInfo>,
     pub headers: Vec<String>,
     pub token_header: Option<String>,
@@ -129,20 +130,11 @@ impl ReceiveProtocol {
                 .all(|name| permitted(name) && Some(name) != self.token_header.as_ref())
     }
 
-    pub fn of(channel: &dyn crate::ChannelService) -> Self {
+    pub fn new(routes: &[IngressRoute], headers: &[&str], token_header: Option<&str>) -> Self {
         Self {
-            direction: channel.direction(),
-            routes: channel
-                .ingress_routes()
-                .iter()
-                .map(RouteInfo::from)
-                .collect(),
-            headers: channel
-                .ingress_headers()
-                .iter()
-                .map(|h| (*h).into())
-                .collect(),
-            token_header: channel.ingress_token_header().map(str::to_owned),
+            routes: routes.iter().map(RouteInfo::from).collect(),
+            headers: headers.iter().map(|h| (*h).into()).collect(),
+            token_header: token_header.map(str::to_owned),
         }
     }
 }

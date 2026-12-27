@@ -12,7 +12,10 @@ use anser_channel_http::{
     url, validate_proxy,
 };
 use anser_core::{ChannelAccount, Message, MessageFormat};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendFuture, SendOutcome};
+use anser_plugin_api::{
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, Plugin, PluginManifest, PluginService,
+    SendError, SendFuture, SendOutcome,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -73,41 +76,52 @@ impl Config {
     }
 }
 
+impl Plugin for Qqbot {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "qqbot",
+            "QQ 机器人",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![MessageFormat::Text],
+                    max_title_chars: None,
+                    max_body_chars: Some(MAX_TEXT as u32),
+                    attachments: false,
+                    user_target: true,
+                }),
+                proxy: true,
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(
+            ConfigEditor::new(&["app_id", "recipient_kind", "recipient_id", "sandbox"])
+                .credential("app_secret", &["app_id", "sandbox"]),
+        )
+    }
+}
+
+fn config_schema() -> Value {
+    json!({
+        "$schema":"https://json-schema.org/draft/2020-12/schema",
+        "type":"object",
+        "x-anser-ui": {"label":{"en":"QQ Bot","zh-CN":"QQ 机器人"}},
+        "properties":{
+            "app_id":{"x-anser-ui":{"label":{"en":"Application ID","zh-CN":"应用 ID"}},"type":"string","pattern":"^[0-9]+$","maxLength":32},
+            "app_secret":{"x-anser-ui":{"label":{"en":"Application secret","zh-CN":"应用密钥"}},"type":"string","format":"password","writeOnly":true,"maxLength":512},
+            "recipient_kind":{"x-anser-ui":{"label":{"en":"Recipient type","zh-CN":"接收方类型"},"option_labels":{"group":{"en":"Group","zh-CN":"群聊"},"guild_channel":{"en":"Guild channel","zh-CN":"频道子频道"},"user":{"en":"User","zh-CN":"用户"}}},"type":"string","enum":["user","group","guild_channel"],"default":"group"},
+            "recipient_id":{"x-anser-ui":{"label":{"en":"Recipient ID","zh-CN":"接收方 ID"}},"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":128},
+            "sandbox":{"x-anser-ui":{"label":{"en":"Use sandbox","zh-CN":"使用沙箱"}},"type":"boolean","default":false},
+            "proxy":{"type":"string","format":"uri","writeOnly":true}
+        },
+        "required":["app_id","app_secret","recipient_id"],"additionalProperties":false
+    })
+}
+
 impl ChannelService for Qqbot {
-    fn id(&self) -> &'static str {
-        "qqbot"
-    }
-    fn display_name(&self) -> &'static str {
-        "QQ 机器人"
-    }
-    fn config_schema(&self) -> Value {
-        json!({
-            "$schema":"https://json-schema.org/draft/2020-12/schema",
-            "x-anser-version": env!("CARGO_PKG_VERSION"),
-            "type":"object",
-            "x-anser-ui": {"label":{"en":"QQ Bot","zh-CN":"QQ 机器人"},"account_editor": {"fields":["app_id","recipient_kind","recipient_id","sandbox"],"credentials":{"app_secret":["app_id","sandbox"]}}},
-            "properties":{
-                "app_id":{"x-anser-ui":{"label":{"en":"Application ID","zh-CN":"应用 ID"}},"type":"string","pattern":"^[0-9]+$","maxLength":32},
-                "app_secret":{"x-anser-ui":{"label":{"en":"Application secret","zh-CN":"应用密钥"}},"type":"string","format":"password","writeOnly":true,"maxLength":512},
-                "recipient_kind":{"x-anser-ui":{"label":{"en":"Recipient type","zh-CN":"接收方类型"},"option_labels":{"group":{"en":"Group","zh-CN":"群聊"},"guild_channel":{"en":"Guild channel","zh-CN":"频道子频道"},"user":{"en":"User","zh-CN":"用户"}}},"type":"string","enum":["user","group","guild_channel"],"default":"group"},
-                "recipient_id":{"x-anser-ui":{"label":{"en":"Recipient ID","zh-CN":"接收方 ID"}},"type":"string","pattern":"^[A-Za-z0-9_-]+$","maxLength":128},
-                "sandbox":{"x-anser-ui":{"label":{"en":"Use sandbox","zh-CN":"使用沙箱"}},"type":"boolean","default":false},
-                "proxy":{"type":"string","format":"uri","writeOnly":true}
-            },
-            "required":["app_id","app_secret","recipient_id"],"additionalProperties":false
-        })
-    }
     fn validate_config(&self, value: &Value) -> Result<(), SendError> {
         Config::parse(value).map(|_| ())
-    }
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![MessageFormat::Text],
-            max_title_chars: None,
-            max_body_chars: Some(MAX_TEXT as u32),
-            attachments: false,
-            user_target: true,
-        }
     }
     fn send<'a>(&'a self, account: &'a ChannelAccount, message: &'a Message) -> SendFuture<'a> {
         Box::pin(async move {

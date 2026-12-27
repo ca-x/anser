@@ -20,8 +20,9 @@ test("saved TTS settings load provider voices and can be edited without re-enter
   let ran;
   const plugin = {
     id: "openai-tts", kind: "content_transform", display_name: "OpenAI TTS", available: true, enabled: true,
+    protocol_version: 2, features: ["transform", "persistent_settings", "config_options", "artifacts"],
     config_schema: {
-      "x-anser-ui": { persistent_settings: true, account_editor: { credentials: { api_key: ["server_url"] } } },
+      "x-anser-ui": { account_editor: { credentials: { api_key: ["server_url"] } } },
       properties: {
         api_key: { type: "string", writeOnly: true, "x-anser-ui": { label: { en: "API key" } } },
         server_url: { type: "string" }, model: { type: "string" }, response_format: { type: "string" },

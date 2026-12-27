@@ -30,7 +30,13 @@ export interface ApiKey {
   enabled: boolean;
 }
 export interface IssuedKey { token: string; key: ApiKey }
+export type PluginFeature = "send" | "receive" | "proxy" | "devices" | "account_editor" |
+  "run" | "task_input" | "transform" | "artifacts" | "persistent_settings" | "config_options";
+
 export interface ChannelEndpoints {
+  protocol_version?: number;
+  features?: PluginFeature[];
+  version?: string;
   ingress_enabled?: boolean;
   egress_enabled?: boolean;
   direction?: "ingress" | "egress" | "bidirectional";
@@ -52,7 +58,6 @@ export interface InstalledPlugin extends ChannelEndpoints {
   id: string;
   kind: PluginKind;
   display_name: string;
-  version?: string;
   config_schema: JsonObject;
   enabled: boolean;
   available: boolean;

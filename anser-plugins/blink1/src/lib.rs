@@ -2,7 +2,10 @@
 
 use anser_blink1::Settings;
 use anser_core::{ChannelAccount, Message, MessageFormat};
-use anser_plugin_api::{Capabilities, ChannelService, SendError, SendFuture, SendOutcome};
+use anser_plugin_api::{
+    Capabilities, ChannelService, ChannelSpec, ConfigEditor, DeviceDiscovery, Plugin,
+    PluginManifest, PluginService, SendError, SendFuture, SendOutcome,
+};
 use serde_json::Value;
 
 /// An outbound channel for a USB notification light.
@@ -31,35 +34,47 @@ impl Blink1Control {
     }
 }
 
+impl Plugin for Blink1Control {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "blink1",
+            "blink(1) Control",
+            env!("CARGO_PKG_VERSION"),
+            PluginService::Channel(ChannelSpec {
+                delivery: Some(Capabilities {
+                    formats: vec![
+                        MessageFormat::Text,
+                        MessageFormat::Markdown,
+                        MessageFormat::Html,
+                    ],
+                    ..Capabilities::default()
+                }),
+                devices: Some(DeviceDiscovery::Blink1),
+                ..ChannelSpec::default()
+            }),
+            config_schema(),
+        )
+        .with_editor(ConfigEditor::new(&[
+            "serial",
+            "effect",
+            "color",
+            "brightness",
+            "duration_ms",
+            "step_ms",
+            "repeats",
+            "led",
+        ]))
+    }
+}
+
+fn config_schema() -> Value {
+    serde_json::from_str(include_str!("../schema.json"))
+        .expect("the bundled blink(1) schema must be valid JSON")
+}
+
 impl ChannelService for Blink1Control {
-    fn id(&self) -> &'static str {
-        "blink1"
-    }
-
-    fn display_name(&self) -> &'static str {
-        "blink(1) Control"
-    }
-
-    fn config_schema(&self) -> Value {
-        let mut schema: Value = serde_json::from_str(include_str!("../schema.json"))
-            .expect("the bundled blink(1) schema must be valid JSON");
-        schema["x-anser-version"] = env!("CARGO_PKG_VERSION").into();
-        schema
-    }
-
     fn validate_config(&self, config: &Value) -> Result<(), SendError> {
         Settings::parse(config).map(|_| ()).map_err(channel_error)
-    }
-
-    fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            formats: vec![
-                MessageFormat::Text,
-                MessageFormat::Markdown,
-                MessageFormat::Html,
-            ],
-            ..Capabilities::default()
-        }
     }
 
     fn send<'a>(&'a self, account: &'a ChannelAccount, _: &'a Message) -> SendFuture<'a> {
@@ -81,7 +96,7 @@ mod tests {
 
     #[test]
     fn documented_defaults_and_example_are_valid_without_usb() {
-        let schema = Blink1Control.config_schema();
+        let schema = Blink1Control.manifest().client_schema();
         let defaults = schema["properties"]
             .as_object()
             .unwrap()
