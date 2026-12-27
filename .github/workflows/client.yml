@@ -124,12 +124,15 @@ jobs:
           test -s "$resource_dir/include/stdatomic.h"
           export CFLAGS_aarch64_apple_darwin="$CFLAGS_aarch64_apple_darwin -resource-dir=$resource_dir"
           export CFLAGS_x86_64_apple_darwin="$CFLAGS_x86_64_apple_darwin -resource-dir=$resource_dir"
-          PATH="$RUNNER_TEMP/icon-tools:$PATH" nsh package clients/nsh --target macos --arch "$ARCH" --sign - --out "$out"
+          # NSH's built-in signing requires macOS xattr APIs. Assemble the app
+          # first, then sign the complete bundle with the Linux codesign shim.
+          PATH="$RUNNER_TEMP/icon-tools:$PATH" nsh package clients/nsh --target macos --arch "$ARCH" --out "$out"
           apps=("$out"/*.app)
           test "${#apps[@]}" -eq 1
           test -s "${apps[0]}/Contents/Resources/AppIcon.icns"
           file -b "${apps[0]}"/Contents/MacOS/* | grep -F "Mach-O 64-bit $ARCH executable"
-          codesign --verify --strict "${apps[0]}"
+          codesign --force --sign - "${apps[0]}"
+          codesign --verify --deep --strict "${apps[0]}"
           mkdir -p client-dist
           archive="$GITHUB_WORKSPACE/client-dist/anser-client-macos-$ARCH.zip"
           cp vendor/blink1rs/LICENSE "$out/LICENSE-blink1rs.txt"
