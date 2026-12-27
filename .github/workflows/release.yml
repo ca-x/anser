@@ -37,6 +37,11 @@ jobs:
             test "$GITHUB_REF_NAME" = "v$version"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Require explicit Apple license confirmation before building
+        if: vars.ANSER_APPLE_LICENSE_ACCEPTED != 'true'
+        run: |
+          echo '::error::Review the Apple SDK, Xcode and macOS licenses before setting ANSER_APPLE_LICENSE_ACCEPTED.'
+          exit 1
 
   check:
     needs: validate
@@ -73,8 +78,8 @@ jobs:
         include:
           - {runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu, extension: ""}
           - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, extension: ""}
-          - {runner: macos-15-intel, target: x86_64-apple-darwin, extension: ""}
-          - {runner: macos-15, target: aarch64-apple-darwin, extension: ""}
+          - {runner: ubuntu-24.04, target: x86_64-apple-darwin, extension: ""}
+          - {runner: ubuntu-24.04, target: aarch64-apple-darwin, extension: ""}
           - {runner: windows-2025, target: x86_64-pc-windows-msvc, extension: .exe}
     steps:
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
@@ -89,8 +94,13 @@ jobs:
           toolchain: 1.94.0
           targets: ${{ matrix.target }}
       - name: Install Linux HID build dependencies
-        if: runner.os == 'Linux'
+        if: endsWith(matrix.target, '-linux-gnu')
         run: sudo apt-get update && sudo apt-get install -y libudev-dev
+      - uses: ./.github/actions/setup-macos
+        if: endsWith(matrix.target, '-apple-darwin')
+        with:
+          accept-apple-sdk-license: ${{ vars.ANSER_APPLE_LICENSE_ACCEPTED }}
+          deployment-target: '11.0'
       - name: Build and package
         env:
           TARGET: ${{ matrix.target }}
@@ -101,7 +111,14 @@ jobs:
           cargo build --locked --release -p anser-server --target "$TARGET"
           package="anser-$TARGET"
           binary="target/$TARGET/release/anser$EXTENSION"
-          "$binary" --version
+          if [[ "$TARGET" == *-apple-darwin ]]; then
+            arch="${TARGET%%-*}"
+            file -b "$binary" | grep -F "Mach-O 64-bit ${arch/aarch64/arm64} executable"
+            codesign --force --sign - "$binary"
+            codesign --verify --strict "$binary"
+          else
+            "$binary" --version
+          fi
           mkdir -p "dist/$package/assets"
           cp "$binary" README.md README.en.md LICENSE "dist/$package/"
           cp vendor/blink1rs/LICENSE "dist/$package/LICENSE-blink1rs.txt"
@@ -124,6 +141,32 @@ jobs:
           name: anser-${{ matrix.target }}
           path: dist/anser-*.*z*
           if-no-files-found: error
+
+  test-macos:
+    needs: [validate, binaries]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: anser-aarch64-apple-darwin
+      - run: tar -xzf anser-aarch64-apple-darwin.tar.gz anser-aarch64-apple-darwin/anser
+      - name: Run the packaged ARM64 server in macOS via iDroid
+        id: smoke
+        uses: ShintoKosei/xcode-linux-arm-action/actions/test-binary@6838e6176325d7bb73daaa79e704240d52c9af86 # v1.0.2
+        with:
+          accept-apple-license: ${{ vars.ANSER_APPLE_LICENSE_ACCEPTED }}
+          system: macos
+          binary-path: anser-aarch64-apple-darwin/anser
+          binary-args: --version
+      - name: Verify the guest returned the expected release version
+        env:
+          EXIT_CODE: ${{ steps.smoke.outputs.exit-code }}
+          LOG_PATH: ${{ steps.smoke.outputs.log-path }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          test "$EXIT_CODE" = 0
+          grep -F "anser $VERSION" "$LOG_PATH"
 
   images:
     needs: [validate, check]
@@ -195,7 +238,7 @@ jobs:
 
   publish-image:
     if: github.ref_type == 'tag'
-    needs: [validate, images, binaries, client]
+    needs: [validate, images, binaries, test-macos, client]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

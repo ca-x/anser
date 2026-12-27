@@ -2,7 +2,7 @@ name: NSH client
 
 on:
   pull_request:
-    paths: ["clients/nsh/**", "crates/anser-blink1/**", "vendor/blink1rs/**", "anser-plugins/blink1/schema.json", ".github/workflows/client.yml"]
+    paths: ["clients/nsh/**", "crates/anser-blink1/**", "vendor/blink1rs/**", "anser-plugins/blink1/schema.json", ".github/workflows/client.yml", ".github/actions/setup-macos/**", ".github/scripts/nsh-icon.py"]
   workflow_call:
   workflow_dispatch:
 
@@ -15,10 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: ubuntu-24.04, platform: linux, arch: x86_64}
-          - {runner: macos-15, platform: macos, arch: arm64}
-          - {runner: macos-15-intel, platform: macos, arch: x86_64}
-          - {runner: windows-2025, platform: windows, arch: x86_64}
+          - {runner: ubuntu-24.04, platform: linux, arch: x86_64, target: wasm32-unknown-unknown}
+          - {runner: ubuntu-24.04, platform: macos, arch: arm64, target: aarch64-apple-darwin}
+          - {runner: ubuntu-24.04, platform: macos, arch: x86_64, target: x86_64-apple-darwin}
+          - {runner: windows-2025, platform: windows, arch: x86_64, target: ""}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     defaults:
@@ -53,13 +53,16 @@ jobs:
           printf '%s\n' 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
           echo 'RUST_MIN_STACK=268435456' >> "$GITHUB_ENV"
       - name: Install Rust for the NSH toolchain
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           rustup toolchain install 1.100.0 --profile minimal
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            rustup target add wasm32-unknown-unknown --toolchain 1.100.0
+          if [[ -n "$TARGET" ]]; then
+            rustup target add "$TARGET" --toolchain 1.100.0
           fi
           echo 'RUSTUP_TOOLCHAIN=1.100.0' >> "$GITHUB_ENV"
       - name: Test USB light selection and cross-process access
+        if: matrix.platform != 'macos'
         run: cargo test --locked -p anser-blink1 -p blink1rs --lib
       - name: Build pinned NSH
         run: |
@@ -70,10 +73,10 @@ jobs:
           )
           echo "$GITHUB_WORKSPACE/.nsh-upstream/target/debug" >> "$GITHUB_PATH"
       - name: Install TypeScript and browser tests
-        if: runner.os == 'Linux'
+        if: matrix.platform == 'linux'
         run: npm install --ignore-scripts --prefix "$RUNNER_TEMP/nsh-ts" typescript@5.9.3 playwright-core@1.65.1
       - name: Verify and package Linux and Web
-        if: runner.os == 'Linux'
+        if: matrix.platform == 'linux'
         run: |
           set -euo pipefail
           nsh check clients/nsh --tsc "$RUNNER_TEMP/nsh-ts/node_modules/.bin/tsc"
@@ -98,21 +101,35 @@ jobs:
           node clients/nsh/tests/web-package.mjs "$RUNNER_TEMP/nsh-ts/node_modules/playwright-core/index.mjs" "$url"
           cp clients/nsh/LICENSE-Kubai.txt "$web_dir/"
           tar -C "$web_dir" -czf client-dist/anser-client-web.tar.gz .
+      - uses: ./.github/actions/setup-macos
+        if: matrix.platform == 'macos'
+        with:
+          accept-apple-sdk-license: ${{ vars.ANSER_APPLE_LICENSE_ACCEPTED }}
+          deployment-target: '14.0'
       - name: Package macOS desktop client
-        if: runner.os == 'macOS'
+        if: matrix.platform == 'macos'
         env:
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/client-macos"
-          nsh package clients/nsh --target macos --sign - --out "$out"
+          sudo apt-get install -y python3-pil zip unzip
+          mkdir "$RUNNER_TEMP/icon-tools"
+          for tool in sips iconutil; do
+            ln -s "$GITHUB_WORKSPACE/.github/scripts/nsh-icon.py" "$RUNNER_TEMP/icon-tools/$tool"
+          done
+          PATH="$RUNNER_TEMP/icon-tools:$PATH" nsh package clients/nsh --target macos --arch "$ARCH" --sign - --out "$out"
           apps=("$out"/*.app)
-          test "${#apps[@]}" -eq 1 && test -d "${apps[0]}"
+          test "${#apps[@]}" -eq 1
+          test -s "${apps[0]}/Contents/Resources/AppIcon.icns"
+          file -b "${apps[0]}"/Contents/MacOS/* | grep -F "Mach-O 64-bit $ARCH executable"
           codesign --verify --strict "${apps[0]}"
           mkdir -p client-dist
-          ditto -c -k --keepParent "${apps[0]}" "client-dist/anser-client-macos-$ARCH.zip"
+          archive="$GITHUB_WORKSPACE/client-dist/anser-client-macos-$ARCH.zip"
           cp vendor/blink1rs/LICENSE "$out/LICENSE-blink1rs.txt"
-          zip -jq "client-dist/anser-client-macos-$ARCH.zip" "$out/LICENSE-blink1rs.txt" clients/nsh/LICENSE-Kubai.txt
+          cp clients/nsh/LICENSE-Kubai.txt "$out/"
+          (cd "$out" && zip -qry "$archive" ./*.app LICENSE-blink1rs.txt LICENSE-Kubai.txt)
+          unzip -tqq "$archive"
       - name: Package Windows desktop client
         if: runner.os == 'Windows'
         run: |

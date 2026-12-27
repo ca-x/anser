@@ -1,8 +1,8 @@
 {
   "name": "雁字",
   "id": "io.github.cax.anser",
-  "version": "0.12.0",
-  "build": 22,
+  "version": "0.12.1",
+  "build": 23,
   "icon": "assets/logo.png",
   "theme": "theme.json",
   "dependencies": {

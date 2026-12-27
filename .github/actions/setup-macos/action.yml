@@ -1,0 +1,28 @@
+name: Set up macOS targets on Linux
+description: Configure the Apple SDK, LLVM, ad-hoc signing and Cargo's native dependencies.
+inputs:
+  accept-apple-sdk-license:
+    description: Repository owner's explicit acceptance of the Apple Xcode and SDK agreement
+    required: true
+  deployment-target:
+    description: Minimum supported macOS version
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: ShintoKosei/macos-cross-action/actions/setup@845666621efb6f2cf168188a1424e96c8bad1c7c # v1.0.1
+      id: sdk
+      with:
+        accept-apple-sdk-license: ${{ inputs.accept-apple-sdk-license }}
+        deployment-target: ${{ inputs.deployment-target }}
+        install-codesign-shim: 'true'
+    - name: Scope CMake toolchains to Cargo's Darwin targets (not Linux build scripts)
+      shell: bash
+      env:
+        ARM64: ${{ steps.sdk.outputs.cmake-toolchain-arm64 }}
+        X64: ${{ steps.sdk.outputs.cmake-toolchain-x64 }}
+      run: |
+        test -s "$ARM64"
+        test -s "$X64"
+        echo "CMAKE_TOOLCHAIN_FILE_aarch64_apple_darwin=$ARM64" >> "$GITHUB_ENV"
+        echo "CMAKE_TOOLCHAIN_FILE_x86_64_apple_darwin=$X64" >> "$GITHUB_ENV"
