@@ -44,6 +44,8 @@ Give the device a name when generating its pairing code. Under **Pair a client**
 
 **Send your first notification.** Open **Send notification** in the console, choose **Personal inbox**, and enter your own username and a short message. Open your inbox in the client to see it. When you send to another user, they can reply from the notification. Your delivery history shows the destination username for direct sends and the number of inboxes reached for topic sends. Read status stays in the recipient’s inbox.
 
+**Find a notification.** Search the client inbox by title, body, sender, or topic. Select **Unread** to narrow the results. Search only covers notifications already loaded for the current connection. The client never sends your search terms to the server.
+
 While signed in, you can switch screens in the client or console and return to your draft. Reloading the app or signing out clears it.
 
 Users can turn on two-factor authentication in their account security settings. After linking an authenticator, password sign-in also requires a one-time authenticator code or a recovery code. Save the recovery codes when you finish setup. They appear once.
@@ -193,7 +195,9 @@ HTTP 200 confirms that Anser persisted the message. Use the ntfy response’s `i
 
 ### Manage delivery history
 
-Open the replay dialog in delivery history to review the original targets. For mixed results, failed deliveries are selected by default. Selecting a successful delivery sends another notification to that target. Global administrators can delete completed delivery history while preserving recipient inboxes and idempotency receipts.
+In the console, choose **In progress** on the **Delivery overview** page to see messages still queued, sending, or waiting to retry. Open a message to review delivery attempts for each channel.
+
+Open the replay dialog in **Delivery history** to review the original targets. For mixed results, failed deliveries are selected by default. Selecting a successful delivery sends another notification to that target. Global administrators can delete completed delivery history while preserving recipient inboxes and idempotency receipts.
 
 ```sh
 anser api messages MESSAGE_ID
