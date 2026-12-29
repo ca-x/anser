@@ -181,7 +181,18 @@ export function inboxState(
   const unreadOnly = signal(false);
   const unreadItems = computed(() => items().filter((item) => item.read_at == null));
   const unread = () => unreadItems().length;
-  const visible = computed(() => unreadOnly() ? unreadItems() : items());
+  const search = signal("");
+  const matches = computed(() => {
+    const query = search().trim().toLowerCase();
+    if (!query) return items();
+    return items().filter((item) =>
+      [item.title, item.body, item.from_username, item.topic].some((text) => text?.toLowerCase().includes(query)),
+    );
+  });
+  // Keep the session badge independent of the search field.
+  const matchedUnread = computed(() => matches() === items()
+    ? unreadItems() : matches().filter((item) => item.read_at == null));
+  const visible = computed(() => unreadOnly() ? matchedUnread() : matches());
   let cursor: string | null = null;
   let controller: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -279,6 +290,9 @@ export function inboxState(
     problem,
     unread,
     unreadOnly,
+    search,
+    matches,
+    matchedUnread,
     visible,
     markRead,
     // The initial page is a trailing window. Reuse the cursor so refreshing

@@ -181,7 +181,17 @@ code { overflow-wrap: anywhere; }
 .workspace .euiTableCellContent { overflow-wrap: anywhere; }
 .workspace .euiTableHeaderCell { color: var(--muted); }
 .message-subject { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.workspace .euiTableCellContent .euiLink { font-weight: 650; }
+.workspace .euiTableCellContent .euiLink, .message-list .message-subject { font-weight: 650; }
+.message-list li + li { border-block-start: 1px solid var(--rule); }
+.message-list .row-actions { justify-content: flex-end; padding-block-end: 4px; }
+.message-summary { position: relative; display: grid; gap: 6px; padding-block: 14px; }
+.message-summary > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.message-summary > div:last-child { font-size: 13px; color: var(--muted); }
+.message-summary > div:last-child span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.message-summary time, .message-summary .euiBadge { flex-shrink: 0; }
+.message-summary .message-subject { min-width: 0; overflow-wrap: anywhere; }
+.message-summary .message-subject::after { content: ""; position: absolute; inset: 0; }
+.message-summary:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 16px; }
 .section-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .section-header > h2, .channel-settings h2, .security-settings h2 {
@@ -243,18 +253,20 @@ code { overflow-wrap: anywhere; }
   }
 }
 
-.metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: clamp(8px,1.4vw,18px); margin: 0 0 34px; }
-.metric {
-  --metric-ink: var(--ink);
-  padding: clamp(13px,1.8vw,22px); min-width: 0;
-  border: 1px solid var(--rule); border-radius: 12px; box-shadow: var(--elevation);
-  background: linear-gradient(145deg, var(--surface), var(--surface-tint));
+.metrics {
+  display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 1px;
+  margin-bottom: 26px; border: 1px solid var(--rule); border-radius: 12px;
+  background: var(--rule); overflow: hidden;
 }
-.metric > dt { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 660; font-size: 13px; }
+.metric { --metric-ink: var(--ink); min-width: 0; padding: clamp(14px,1.6vw,20px); background: var(--surface); }
+.metric > dt { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; font-size: 13px; }
 .metric > dt .euiIcon { flex: none; color: var(--metric-ink); }
-.metric > dd { display: grid; gap: 4px; margin-top: 8px; }
-.metric dd strong { color: var(--metric-ink); font-size: clamp(28px, 3.6vw, 46px); font-variant-numeric: tabular-nums; font-weight: 730; line-height: 1; }
-.metric dd small { font-size: 13px; color: var(--muted); }
+.metric > dd {
+  margin-top: 8px; color: var(--metric-ink); font-size: clamp(24px,2.6vw,32px);
+  font-variant-numeric: tabular-nums; font-weight: 680; line-height: 1.1; overflow-wrap: anywhere;
+}
+.recent-heading { flex-wrap: wrap; gap: 8px; }
+.attempt-error { color: var(--danger); overflow-wrap: anywhere; }
 .metric-success { --metric-ink: var(--success); }
 .metric-waiting { --metric-ink: var(--warning); }
 .metric-danger { --metric-ink: var(--danger); }

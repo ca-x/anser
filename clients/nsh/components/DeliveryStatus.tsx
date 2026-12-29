@@ -5,6 +5,7 @@ const statuses: Record<
   string,
   { label: TranslationKey; style: string; live?: boolean }
 > = {
+  processing: { label: "history.pending", style: "text-warning", live: true },
   pending: {
     label: "delivery_status.queued",
     style: "text-warning",
@@ -34,11 +35,16 @@ export function activeStatus(value: string) {
   return statuses[value]?.live === true;
 }
 
+export function statusLabel(value: string) {
+  const status = statuses[value];
+  return status ? t(status.label) : value;
+}
+
 export function DeliveryStatus(props: { value: string }) {
   const status = () => statuses[props.value];
   return (
     <Text class={`text-sm font-semibold ${status()?.style ?? "text-muted-foreground"}`}>
-      {status() ? t(status().label) : props.value}
+      {statusLabel(props.value)}
     </Text>
   );
 }
@@ -52,4 +58,14 @@ export function localTime(value?: number | null) {
         timeStyle: "medium",
       })
     : "—";
+}
+
+export function listTime(value: number) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "—";
+  const today = new Date();
+  return date.toLocaleString(locale(), {
+    year: date.getFullYear() === today.getFullYear() ? undefined : "numeric",
+    month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+  });
 }

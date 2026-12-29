@@ -1,6 +1,7 @@
 import { t } from "nsh/i18n";
 import { AboutContent } from "./About";
 import { cleanup, effect, Scroll, signal, Text, View } from "nsh";
+import { Tabs, TabsList, TabsTrigger } from "nsh-ui";
 import { AnserApi, ApiError, validateOrigin } from "../api";
 import type { Channel, User } from "../contracts";
 import type { Pairing } from "../pairing";
@@ -45,7 +46,7 @@ export function Connection(props: {
   const initialOrigin = props.initialOrigin ?? props.servers.last() ?? props.servers.items()[0]?.origin ?? "";
   const address = signal(initialOrigin);
   const chosenOrigin = signal<string | undefined>(initialOrigin);
-  const managing = signal(false);
+  const screen = signal<"login" | "servers" | "import" | "preferences">("login");
   const showSavedServers = () => !props.embedded && props.servers.items().length > 0 && !pair()?.code;
   const saved = () => props.servers.items().some((item) => item.origin === chosenOrigin());
   const method = signal<"password" | "key">("password");
@@ -56,8 +57,6 @@ export function Connection(props: {
   const challenge = signal(false);
   const link = signal("");
   const pair = signal<Pairing | undefined>(undefined);
-  const showImport = signal(false);
-  const showPreferences = signal(false);
   const showAbout = signal(false);
   const connect = operation();
   const canSubmit = () => Boolean(address().trim() && (
@@ -81,15 +80,14 @@ export function Connection(props: {
     if (imported.code) resetCredentials();
     pair.set(imported.code ? imported : undefined);
     link.set("");
-    showImport.set(false);
-    managing.set(false);
+    screen.set("login");
   }
 
   function choose(origin: string) {
     if (connect.busy()) return;
     changeAddress(origin);
     chosenOrigin.set(origin);
-    managing.set(false);
+    screen.set("login");
   }
 
   function changeAddress(value: string) {
@@ -215,64 +213,62 @@ export function Connection(props: {
     connect.problem.set("");
   }
 
+  function back() {
+    link.set("");
+    connect.problem.set("");
+    showAbout.set(false);
+    screen.set("login");
+  }
+
   const content = () => (
-      <View class={props.embedded ? "w-full max-w-lg self-center gap-4" : "w-full max-w-lg self-center gap-5 px-4 pt-8 pb-10 md:gap-5 md:px-6 md:pt-10"}>
-        <If when={!props.embedded}><Brand /></If>
-        <If when={managing()}>
-          <ServerProfiles
-            servers={props.servers}
-            selected={address()}
-            onChoose={choose}
-            onChange={(previous, next) => { if (address() === previous) choose(next); }}
-          />
-          <View class="flex-row flex-wrap gap-2">
-            <Action label={t("workspace.back")} kind="quiet" onPress={() => managing.set(false)} />
-            <Action label={t("servers.connect_another")} onPress={() => choose("")} />
-          </View>
-        </If>
-        <If when={!managing()}>
+    <View class={props.embedded ? "w-full max-w-lg self-center gap-4" : "w-full max-w-lg self-center gap-4 px-4 pt-4 pb-8 md:px-6 md:pt-7"}>
+      <If when={!props.embedded}>
+        <View class="flex-row items-center justify-between gap-2">
+          <Brand compact />
+          <If when={screen() === "login"} else={
+            <Action label={t("workspace.back")} kind="quiet" onPress={back} disabled={connect.busy()} />
+          }>
+            <Action label={t("preferences.title")} kind="quiet" onPress={() => screen.set("preferences")} disabled={connect.busy()} />
+          </If>
+        </View>
+      </If>
+      <If when={screen() === "preferences"}>
+        <PreferenceControls preferences={props.preferences} />
+        <Action label={t("about.title")} kind="quiet" class="self-start" onPress={() => showAbout.update((value) => !value)} />
+        <If when={showAbout()}><AboutContent /></If>
+      </If>
+      <If when={screen() === "servers"}>
+        <ServerProfiles
+          servers={props.servers}
+          selected={address()}
+          onChoose={choose}
+          onChange={(previous, next) => { if (address() === previous) choose(next); }}
+        />
+        <Action label={t("servers.connect_another")} onPress={() => choose("")} />
+      </If>
+      <If when={screen() === "import"}>
         <Panel>
-          <Text role="header" class="text-(length:--text-hero) font-semibold text-foreground">
+          <Text role="header" class="text-xl font-semibold text-foreground">{t("connection.import_connection_link")}</Text>
+          <Hint>{t("connection.scan_the_pairing_qr_code_with")}</Hint>
+          <Field
+            label={t("connection.connection_link")}
+            value={link()}
+            onChange={(value) => { link.set(value); connect.problem.set(""); }}
+            onSubmit={importLink}
+            placeholder="anser://connect?server=…"
+            disabled={connect.busy()}
+            masked
+          />
+          <Problem message={connect.problem()} />
+          <Action label={t("connection.preview_server")} kind="primary" onPress={importLink} disabled={connect.busy() || !link().trim()} />
+        </Panel>
+      </If>
+      <If when={screen() === "login"}>
+        <Panel>
+          <Text role="header" class="text-xl font-semibold text-foreground">
             {t("connection.connect_to_an_anser_server")}
           </Text>
-          <If when={!props.embedded && !pair()?.code}>
-            <View class="flex-row flex-wrap items-center gap-2">
-              <Action
-                label={t(showImport() ? "connection.hide_link_import" : "connection.import_connection_link")}
-                kind="quiet"
-                onPress={() => showImport.update((value) => !value)}
-                disabled={connect.busy()}
-              />
-              <Action
-                label={t("servers.manage")}
-                accessibilityLabel={t("servers.title")}
-                kind="quiet"
-                onPress={() => managing.set(true)}
-                disabled={connect.busy()}
-              />
-            </View>
-          </If>
           <Problem message={connect.problem() || props.linkError || ""} />
-          <If when={showImport() && !pair()?.code}>
-            <View class="gap-2 rounded-(--radius) border border-border bg-muted p-3">
-              <Hint>{t("connection.scan_the_pairing_qr_code_with")}</Hint>
-              <Field
-                label={t("connection.connection_link")}
-                value={link()}
-                onChange={link.set}
-                onSubmit={importLink}
-                placeholder="anser://connect?server=…"
-                disabled={connect.busy()}
-                masked
-              />
-              <Action
-                label={t("connection.preview_server")}
-                onPress={importLink}
-                class="self-start"
-                disabled={connect.busy() || !link().trim()}
-              />
-            </View>
-          </If>
           <If when={showSavedServers()}>
             <Choice
               label={t("servers.title")}
@@ -286,19 +282,19 @@ export function Connection(props: {
             />
           </If>
           <If when={!saved() && !pair()?.code}>
-          <Field
-            label={t("connection.server_address")}
-            keyboard="url"
-            value={address()}
-            onChange={(value) => {
-              if (connect.busy()) return;
-              chosenOrigin.set(undefined);
-              changeAddress(value);
-            }}
-            placeholder="https://anser.example.com"
-            testID="server-address"
-            disabled={connect.busy()}
-          />
+            <Field
+              label={t("connection.server_address")}
+              keyboard="url"
+              value={address()}
+              onChange={(value) => {
+                if (connect.busy()) return;
+                chosenOrigin.set(undefined);
+                changeAddress(value);
+              }}
+              placeholder="https://anser.example.com"
+              testID="server-address"
+              disabled={connect.busy()}
+            />
           </If>
           <If when={saved() && !showSavedServers() && !pair()?.code}>
             <Text class="text-base font-semibold text-foreground">{props.servers.label(address())}</Text>
@@ -307,32 +303,26 @@ export function Connection(props: {
             when={pair()?.code}
             else={
               <View class="gap-3">
-                <Choice
-                  label={t("connection.sign_in_method")}
-                  value={method()}
-                  onChange={(value) => {
-                    method.set(value === "key" ? "key" : "password");
-                    key.set("");
-                    password.set("");
-                    resetChallenge();
-                    connect.problem.set("");
-                  }}
-                  items={[
-                    {
-                      value: "password",
-                      title: t("connection.username_and_password"),
-                    },
-                    { value: "key", title: t("common.api_key") },
-                  ]}
-                  disabled={connect.busy()}
-                />
+                <Tabs value={method()} class="self-start" onChange={({ value }) => {
+                  if (connect.busy() || value === method()) return;
+                  method.set(value === "key" ? "key" : "password");
+                  key.set("");
+                  password.set("");
+                  resetChallenge();
+                  connect.problem.set("");
+                }}>
+                  <TabsList size="lg" accessibilityLabel={t("connection.sign_in_method")}>
+                    <TabsTrigger value="password" disabled={connect.busy()}>{t("connection.account")}</TabsTrigger>
+                    <TabsTrigger value="key" disabled={connect.busy()}>{t("common.api_key")}</TabsTrigger>
+                  </TabsList>
+                </Tabs>
                 <If
                   when={method() === "password"}
                   else={
                     <Field
                       label={t("common.api_key")}
                       value={key()}
-                      onChange={key.set}
+                      onChange={(value) => credentialChanged(key.set, value)}
                       onSubmit={() => submit()}
                       masked
                       placeholder={t("connection.enter_an_api_key_issued_by")}
@@ -418,28 +408,16 @@ export function Connection(props: {
             </View>
           </If>
         </Panel>
-        <If when={!props.embedded}>
-        <Action
-          label={t("preferences.title")}
-          kind="quiet"
-          class="self-start"
-          onPress={() => showPreferences.update((value) => !value)}
-        />
-        <If when={showPreferences()}>
-          <PreferenceControls preferences={props.preferences} />
-          <Action
-            label={t("about.title")}
-            kind="quiet"
-            class="self-start"
-            onPress={() => showAbout.update((value) => !value)}
-          />
-          <If when={showAbout()}>
-            <AboutContent />
-          </If>
+        <If when={!props.embedded && !pair()?.code}>
+          <View class="flex-row flex-wrap items-center justify-center gap-x-2">
+            <Action label={t("connection.import_connection_link")} kind="quiet" disabled={connect.busy()}
+              onPress={() => { connect.problem.set(""); screen.set("import"); }} />
+            <Action label={t("servers.manage")} accessibilityLabel={t("servers.title")} kind="quiet" disabled={connect.busy()}
+              onPress={() => screen.set("servers")} />
+          </View>
         </If>
-        </If>
-        </If>
-      </View>
+      </If>
+    </View>
   );
   return props.embedded
     ? content()

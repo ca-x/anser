@@ -63,6 +63,7 @@ export function More({ next, busy, load }: { next?: string | null; busy?: boolea
 }
 
 const states: Record<string, { label: string; color: "default" | "success" | "warning" | "danger" | "primary" }> = {
+  processing: { label: "处理中", color: "primary" },
   pending: { label: "待发送", color: "default" },
   queued: { label: "已入队", color: "default" },
   sending: { label: "发送中", color: "primary" },

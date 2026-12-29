@@ -156,6 +156,28 @@ for (const method of ["deep link", "pasted link"] as const) {
   });
 }
 
+test("link import replaces login, and switching methods clears secrets without losing the address", async () => {
+  const app = await open("./App.tsx", { locale: "zh-CN", width: 390, network: baseNetwork() });
+  await app.type("id:server-address", origin);
+  await app.press("导入连接链接");
+  expect(app.shows("id:password")).toBe(false);
+  await app.type("label:连接链接", "incomplete");
+  await app.press("返回");
+  expect(app.value("id:server-address")).toBe(origin);
+  await app.press("导入连接链接");
+  expect(app.value("label:连接链接")).toBe("");
+  await app.press("返回");
+  await app.type("id:username", "alice");
+  await app.type("id:password", "local-only");
+  await app.press("API 密钥");
+  await app.type("id:api-key", "local-key");
+  await app.press("账号登录");
+  expect(app.enabled("role:button[连接]")).toBe(false);
+  await app.press("API 密钥");
+  expect(app.enabled("role:button[连接]")).toBe(false);
+  expect(app.requests()).toEqual([]);
+});
+
 test("clears login credentials when the unsaved origin changes", async () => {
   const app = await open("./App.tsx", { locale: "zh-CN", network: baseNetwork() });
   await app.type("id:server-address", origin);
@@ -591,6 +613,61 @@ test("unread filter follows read receipts and survives returning from detail", a
   await app.waitFor("id:inbox-item-1");
 });
 
+test("search stays local and composes with unread, clear and empty-state actions", async () => {
+  const app = await open("./App.tsx", {
+    platform: "linux", locale: "zh-CN", width: 1120, height: 760,
+    network: {
+      ...baseNetwork(),
+      [`${endpoints}/inbox`]: { body: page([inboxItem, { ...inboxItem, id: 2, title: "Read", body: "Private phrase", read_at: 1780000000001 }], "2") },
+      [`${endpoints}/inbox?*`]: { body: page([], "2") },
+    },
+  });
+  await login(app);
+  await app.press("收件箱 (1)");
+  await app.type("id:inbox-search", "PRIVATE phrase");
+  await app.waitUntil(() => !app.shows("id:inbox-item-1"));
+  await app.waitFor("id:inbox-item-2");
+  expect(app.shows("id:filter-only >> text:0")).toBe(true);
+  expect(app.shows("收件箱 (1)")).toBe(true);
+  await app.press("id:filter-only");
+  await app.waitFor("已加载的通知中没有匹配结果。");
+  await app.press("查看全部通知");
+  await app.waitFor("id:inbox-item-2");
+  await app.press("label:清除搜索");
+  await app.waitFor("id:inbox-item-1");
+  expect(app.shows("id:filter-only >> text:1")).toBe(true);
+  expect(app.value("id:inbox-search")).toBe("");
+  expect(JSON.stringify([app.requests(), app.storage()]).includes("PRIVATE")).toBe(false);
+});
+
+test("pending delivery history pages on the server and leaves empty results in one press", async () => {
+  const entry = (id: string) => ({ id, status: "pending", message: { title: id, body: id }, created_at: 1780000000000 });
+  let complete = false;
+  const app = await open("./App.tsx", {
+    platform: "linux", locale: "zh-CN", width: 1120, height: 760,
+    network: {
+      ...baseNetwork(),
+      [`${endpoints}/info`]: { body: { version: "0.13.0", features: { message_outcome: true, message_pending: true } } },
+      [`${endpoints}/messages`]: { body: page([entry("first")], "allCursor") },
+      [`${endpoints}/messages?outcome=pending`]: () => ({ body: complete ? page([]) : page([entry("later")], "next") }),
+      [`${endpoints}/messages?outcome=pending&cursor=next`]: { body: page([entry("last")]) },
+    },
+  });
+  await login(app);
+  await app.press("role:button[投递]");
+  await app.waitFor("id:history-item-first");
+  await app.press("id:filter-pending");
+  await app.waitFor("id:history-item-later");
+  expect(app.shows("id:history-item-first")).toBe(false);
+  await app.press("加载更多");
+  await app.waitFor("id:history-item-last");
+  complete = true;
+  await app.press("label:刷新");
+  await app.waitFor("没有正在处理的消息。");
+  await app.press("查看全部记录");
+  await app.waitFor("id:history-item-first");
+});
+
 test("failed delivery history keeps the filter on subsequent pages and resets the cursor", async () => {
   const entry = (id: string, status: string) => ({ id, status, message: { title: id, body: id }, created_at: 1780000000000 });
   let pending = true;
@@ -607,11 +684,12 @@ test("failed delivery history keeps the filter on subsequent pages and resets th
   await login(app);
   await app.press("role:button[投递]");
   await app.waitFor("delivered");
-  await app.waitFor("待投递");
+  await app.waitFor("处理中");
+  expect(app.shows("id:filter-pending")).toBe(false);
   pending = false;
-  await app.press("刷新");
+  await app.press("label:刷新");
   await app.waitFor("失败");
-  expect(app.shows("待投递")).toBe(false);
+  expect(app.shows("处理中")).toBe(false);
   await app.press("id:filter-only");
   await app.waitUntil(() => !app.shows("delivered"));
   await app.waitFor("backup");
@@ -900,7 +978,7 @@ test("switches language and appearance, then restores the saved preferences", as
   await app.press("偏好设置");
   await app.press("label:语言");
   await app.press("英文");
-  await app.waitFor("Connect to an Anser server");
+  await app.waitFor("label:Appearance");
 
   await app.press("label:Appearance");
   await app.press("Dark");
@@ -1186,7 +1264,6 @@ test("uses English provider names and exposes plugin management to a global admi
     },
   });
   await app.type("id:server-address", origin);
-  await app.press("label:Sign-in method");
   await app.press("API Key");
   await app.type("label:API Key", "fixture-token");
   await app.press("role:button[Connect]");
@@ -1971,7 +2048,7 @@ test("tests a saved channel account and replays a dead letter from delivery hist
         return { body: { status: "success" } };
       },
       [`${endpoints}/messages`]: { body: page([dead]) },
-      [`${endpoints}/messages/old`]: { body: { ...dead, deliveries: [{ id: "failed", channel: "ntfy", account_id: "desk", status: "dead" }] } },
+      [`${endpoints}/messages/old`]: { body: { ...dead, deliveries: [{ id: "failed", channel: "ntfy", account_id: "desk", status: "dead", attempts: [{ n: 1, error_msg: "Old failure" }, { n: 2, error_msg: "Service unavailable" }] }] } },
       [`POST ${endpoints}/messages/old/replay`]: ({ headers, body }) => {
         expect(JSON.parse(body ?? "{}").delivery_ids).toEqual(["failed"]);
         expect(
@@ -2003,7 +2080,9 @@ test("tests a saved channel account and replays a dead letter from delivery hist
   await app.press("role:button[投递]");
   await app.waitFor("Desk alert");
   expect(app.shows("仅失败")).toBe(false);
-  await app.press("查看");
+  await app.press("id:history-item-old");
+  await app.waitFor("Service unavailable");
+  expect(app.shows("Old failure")).toBe(false);
   await app.waitFor("重放通知");
   await app.press("重放通知");
   await app.waitFor("重放到ntfy？");
@@ -2042,7 +2121,7 @@ test("separates mixed replay results and sends only the selected original target
   await login(app);
   await app.press("role:button[投递]");
   await app.waitFor("Mixed result");
-  await app.press("查看");
+  await app.press("id:history-item-mixed");
   await app.press("重放通知");
   await app.waitFor("失败的投递");
   await app.waitFor("成功的投递");
@@ -2150,6 +2229,7 @@ test("shows local and connected server versions in About", async () => {
   expect(app.shows("服务端版本")).toBe(false);
   expect(app.texts().some((value) => /^\d+\.\d+\.\d+$/.test(value))).toBe(true);
 
+  await app.press("返回");
   await login(app);
   await app.press("偏好设置");
   await app.press("关于");

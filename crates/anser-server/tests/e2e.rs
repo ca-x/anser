@@ -1047,6 +1047,10 @@ async fn direct_notification_keeps_one_sender_receipt_across_retries_and_restart
         .get("/v1/messages?outcome=failed&limit=1", Some(&alice))
         .await;
     assert_eq!(failures["items"], json!([]));
+    let pending: Value = server
+        .get("/v1/messages?outcome=pending&limit=1", Some(&alice))
+        .await;
+    assert_eq!(pending["items"], json!([]));
     assert_eq!(
         server
             .request(Method::GET, "/v1/messages?outcome=unknown", Some(&alice))
@@ -1704,6 +1708,10 @@ mod durable_delivery {
         })
         .await;
         assert_eq!(waiting.status, "pending");
+        let pending: Value = server
+            .get("/v1/messages?outcome=pending", Some(BOOTSTRAP_KEY))
+            .await;
+        assert_eq!(pending["items"][0]["id"], receipt.message_id);
         assert_eq!(waiting.deliveries[0].attempts.len(), 1);
         assert!(waiting.deliveries[0].attempts[0].error_code.is_some());
         assert!(
@@ -2143,6 +2151,13 @@ mod durable_delivery {
         assert_eq!(failed_delivery.attempts.len(), 2);
         let retry_at = failed_delivery.next_retry_at.unwrap();
 
+        // The broadcast already met its success criterion. A retry on one
+        // destination must not put the message back in the pending list.
+        let pending: Value = server
+            .get("/v1/messages?outcome=pending", Some(BOOTSTRAP_KEY))
+            .await;
+        assert_eq!(pending["items"], json!([]));
+
         let response = server
             .request(
                 Method::DELETE,
@@ -2155,7 +2170,9 @@ mod durable_delivery {
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
 
         // Run an expiring route as a worker barrier, extending past the cancelled retry's due time.
-        let ttl = retry_at.saturating_sub(anser_store::now_ms()).max(0) + 750;
+        // Give a busy test worker time for its first actual provider request,
+        // even if the cancellation consumed most of the retry interval.
+        let ttl = (retry_at.saturating_sub(anser_store::now_ms()) + 750).max(4_000);
         let expiry: Receipt = server
             .json(
                 Method::POST,
@@ -2746,6 +2763,8 @@ async fn personal_profile_requires_a_session_and_persists_independently_of_login
     let server = Server::start(&database);
     let info: Value = server.get("/v1/info", None).await;
     assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(info["features"]["message_outcome"], true);
+    assert_eq!(info["features"]["message_pending"], true);
 
     let forbidden: Value = server
         .json(

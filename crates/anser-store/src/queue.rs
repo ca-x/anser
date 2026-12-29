@@ -21,6 +21,7 @@ const LEASE_MS: i64 = 90_000;
 pub enum MessageOutcome {
     #[default]
     All,
+    Pending,
     Failed,
 }
 
@@ -572,9 +573,11 @@ impl Store {
         let mut query = QueryBuilder::<Sqlite>::new(
             "SELECT id,topic,status,body,created_at,inbox_deliveries,inbox_recipient,history_deleted FROM messages WHERE history_deleted=0",
         );
-        if matches!(outcome, MessageOutcome::Failed) {
-            query.push(" AND status IN ('failed','dead')");
-        }
+        query.push(match outcome {
+            MessageOutcome::All => "",
+            MessageOutcome::Pending => " AND status='pending'",
+            MessageOutcome::Failed => " AND status IN ('failed','dead')",
+        });
         if let Some(cursor) = after {
             // Resolve the opaque cursor in the same snapshot as the page query.
             query
@@ -1939,6 +1942,24 @@ mod tests {
         .await
         .unwrap();
 
+        let pending = store
+            .messages_by_outcome(None, 1, Some("new"), Some("ops/"), MessageOutcome::Pending)
+            .await
+            .unwrap();
+        assert_eq!(pending.items[0].id, "d");
+        let rest = store
+            .messages_by_outcome(
+                pending.next_cursor.as_deref(),
+                1,
+                Some("new"),
+                Some("ops/"),
+                MessageOutcome::Pending,
+            )
+            .await
+            .unwrap();
+        assert_eq!(rest.items[0].id, "c");
+        assert!(rest.next_cursor.is_none());
+
         sqlx::raw_sql(
             "UPDATE messages SET status='failed' WHERE id != 'a';
             UPDATE messages SET status='dead' WHERE id='c';",
@@ -1946,6 +1967,12 @@ mod tests {
         .execute(&store.0)
         .await
         .unwrap();
+        let pending = store
+            .messages_by_outcome(None, 10, Some("new"), None, MessageOutcome::Pending)
+            .await
+            .unwrap();
+        assert_eq!(pending.items.len(), 1);
+        assert_eq!(pending.items[0].id, "a");
         let failed = store
             .messages_by_outcome(None, 1, Some("new"), Some("ops/"), MessageOutcome::Failed)
             .await

@@ -322,16 +322,19 @@ function decodeSegment(value: string) {
 }
 
 function Workspace({ path, api, username, sendSession, navigate }: { path: string; api: Api; username: string; sendSession: SendSession; navigate: (path: string) => void }) {
-  const detail = /^\/admin\/messages\/(outcome\/failed\/)?([^/]+)$/.exec(path);
-  if (detail) return <MessageView api={api} failed={!!detail[1]} id={decodeSegment(detail[2])} navigate={navigate} />;
+  const history = /^\/admin\/messages(?:\/outcome\/(failed|pending))?(?:\/([^/]+))?$/.exec(path);
+  if (history) {
+    const outcome = history[1] === "failed" || history[1] === "pending" ? history[1] : "all";
+    return history[2]
+      ? <MessageView key={path} api={api} outcome={outcome} id={decodeSegment(history[2])} navigate={navigate} />
+      : <Messages key={path} outcome={outcome} api={api} navigate={navigate} />;
+  }
   if (path === "/admin/channels/market") return <GithubMarket api={api} navigate={navigate} />;
   if (path === "/admin/channels/announcements" || path === "/admin/topics/plugin-market") return <PluginMarket api={api} navigate={navigate} />;
   const channel = /^\/admin\/channels\/([^/]+)$/.exec(path);
   if (channel) return <ChannelSettings api={api} id={decodeSegment(channel[1])} navigate={navigate} />;
   switch (path) {
     case "/admin/send": return <Send api={api} session={sendSession} navigate={navigate} />;
-    case "/admin/messages":
-    case "/admin/messages/outcome/failed": return <Messages key={path} failed={path.endsWith("/failed")} api={api} navigate={navigate} />;
     case "/admin/schedules": return <Schedules api={api} />;
     case "/admin/templates": return <Templates api={api} session={sendSession} navigate={navigate} />;
     case "/admin/accounts": return <Accounts api={api} />;

@@ -1,14 +1,16 @@
 import { speechBody, type SpeechPlayback } from "../components/Speech";
 import { t } from "nsh/i18n";
 import { cleanup, effect, List, reduceMotion, resource, Scroll, signal, Text, View, windowSize } from "nsh";
+import { TabsTrigger } from "nsh-ui";
 import { Dialog } from "nsh/base";
 import { channelName } from "../channelNames";
-import { messageFor, type AnserApi } from "../api";
+import { messageFor, type AnserApi, type MessageOutcome } from "../api";
 import type { Channel, Delivery, HistoryEntry } from "../contracts";
 import {
   Action,
   Hint,
-  ListFilter,
+  FilterGroup,
+  RefreshAction,
   Panel,
   Problem,
   ReadState,
@@ -18,14 +20,21 @@ import {
 import {
   activeStatus,
   DeliveryStatus,
+  listTime,
   localTime,
+  statusLabel,
 } from "../components/DeliveryStatus";
 import {
   messagePreview,
-  RecordRow,
+  MessageRow,
   WorkspacePage,
 } from "../components/Workspace";
 import { operation, paged } from "../state";
+
+// A pending message may already be sending or retrying on individual channels.
+function messageStatus(message: HistoryEntry) {
+  return message.status === "pending" ? "processing" : message.status;
+}
 
 function destination(message: HistoryEntry) {
   if (message.inbox_recipient)
@@ -49,13 +58,14 @@ export function History(props: {
   api: AnserApi;
   onOpen: (id: string) => void;
 }) {
-  const failedOnly = signal(false);
+  const outcome = signal<MessageOutcome>("all");
   // Older servers ignore unknown query parameters. Never label their unfiltered history as failures.
   const info = resource(() => props.api, (api, { signal }) => api.info(signal).catch(() => undefined));
-  const list = paged((cursor, signal) => props.api.history(cursor, signal, failedOnly()));
-  function changeFilter(active: boolean) {
-    if (active === failedOnly()) return;
-    failedOnly.set(active);
+  const list = paged((cursor, signal) => props.api.history(cursor, signal, outcome()));
+  function changeFilter(value: string) {
+    if (value !== "all" && value !== "pending" && value !== "failed") return;
+    if (value === outcome()) return;
+    outcome.set(value);
     list.items.set([]);
     list.next.set(null);
     void list.reload();
@@ -64,27 +74,46 @@ export function History(props: {
     <WorkspacePage title={t("history.delivery_history")}>
       <View class="flex-row flex-wrap items-center justify-between gap-2">
         <If when={info()?.features?.message_outcome}>
-          <ListFilter label={t("history.delivery_history")} filter={t("history.failed_only")}
-            active={failedOnly()} onChange={changeFilter} />
+          <FilterGroup label={t("history.delivery_history")} value={outcome()} onChange={changeFilter}>
+            <TabsTrigger value="all" testID="filter-all">{t("common.all")}</TabsTrigger>
+            <If when={info()?.features?.message_pending}>
+              <TabsTrigger value="pending" testID="filter-pending">{t("history.pending")}</TabsTrigger>
+            </If>
+            <TabsTrigger value="failed" testID="filter-only">{t("history.failed_only")}</TabsTrigger>
+          </FilterGroup>
         </If>
-        <Action label={t("common.refresh")} onPress={list.reload} kind="quiet" disabled={list.loading()} />
+        <RefreshAction onPress={list.reload} loading={list.loading()} />
       </View>
       <ReadState
         loading={list.loading()}
         problem={list.problem()}
         empty={!list.items().length}
-        emptyLabel={t(failedOnly() ? "history.no_failed" : "history.no_notification_deliveries_yet")}
+        emptyLabel={t(outcome() === "failed" ? "history.no_failed" : outcome() === "pending" ? "history.no_pending" : "history.no_notification_deliveries_yet")}
+        action={<If when={outcome() !== "all"}>
+          <Action kind="quiet" label={t("history.show_all")} onPress={() => changeFilter("all")} />
+        </If>}
       />
-      <List viewport="parent" each={list.items()} estimatedItemSize={72} keyExtractor={(message) => message.id}>
-        {(message) => (
-          <RecordRow
-            title={messagePreview(message().message) ?? message().id}
-            subtitle={`${destination(message())} / ${localTime(message().created_at)}`}
-            onPress={() => props.onOpen(message().id)}
-            status={<DeliveryStatus value={message().status} />}
-          />
-        )}
-      </List>
+      <If when={list.items().length > 0}>
+        <View class="rounded-(--radius) border border-border bg-card">
+          <List viewport="parent" each={list.items()} estimatedItemSize={72} keyExtractor={(message) => message.id}>
+            {(message, index) => {
+              const title = () => messagePreview(message().message) ?? message().id;
+              return (
+                <MessageRow
+                  title={title()}
+                  subtitle={destination(message())}
+                  time={listTime(message().created_at)}
+                  divider={index() < list.items().length - 1}
+                  testID={`history-item-${message().id}`}
+                  accessibilityLabel={[title(), statusLabel(messageStatus(message())), destination(message()), localTime(message().created_at)].join(" · ")}
+                  onPress={() => props.onOpen(message().id)}
+                  status={<DeliveryStatus value={messageStatus(message())} />}
+                />
+              );
+            }}
+          </List>
+        </View>
+      </If>
       <If when={list.next()}>
         <Action
           label={t("common.load_more")}
@@ -99,6 +128,12 @@ export function History(props: {
 function DeliveryRecord(props: { delivery: Delivery; channels: Channel[] }) {
   const expanded = signal(false);
   const data = () => props.delivery;
+  const latestError = () => {
+    const attempts = data().attempts;
+    if (!attempts?.length || expanded() || data().status === "success") return "";
+    const last = attempts[attempts.length - 1];
+    return [last.error_code, last.error_msg].filter(Boolean).join(" / ");
+  };
   const channel = () =>
     channelName(
       data().channel,
@@ -117,6 +152,9 @@ function DeliveryRecord(props: { delivery: Delivery; channels: Channel[] }) {
         />
       </View>
       <Hint>{t("history.account_value", { account: data().account_name ?? data().account_id })}</Hint>
+      <If when={latestError()}>
+        <View selectable><Text class="text-sm leading-5 text-destructive">{latestError()}</Text></View>
+      </If>
       <If when={data().next_retry_at != null}>
         <Hint>
           {t("history.next_retry_time", {
@@ -270,7 +308,7 @@ export function MessageDetail(props: {
                 >
                   {message().message?.title || t("history.notification")}
                 </Text>
-                <DeliveryStatus value={message().status} />
+                <DeliveryStatus value={messageStatus(message())} />
               </View>
               <Hint>
                 {message().inbox_recipient

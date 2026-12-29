@@ -2,41 +2,50 @@ import { useLanguage, useT } from "../preferences";
 import { useId, useState } from "react";
 import {
   EuiAccordion, EuiBadge, EuiBasicTable, EuiButton, EuiButtonEmpty, EuiCallOut, EuiCheckboxGroup, EuiCopy, EuiFieldPassword,
-  EuiFieldText, EuiFormRow, EuiIcon, EuiLink, EuiPanel, EuiSwitch, EuiText,
+  EuiFieldText, EuiFormRow, EuiIcon, EuiLink, EuiPanel, EuiSwitch, EuiText, useIsWithinBreakpoints,
 } from "@elastic/eui";
 import { Api, segment, type Account, type ApiKey, type Channel, type IssuedKey, type MessageDetail, type Page, type Policy, type User } from "../api";
 import { RowAction, Confirm, useDate, Drawer, Empty, Failure, More, PageTitle, Progress, Tags } from "../components/Common";
 import { PolicyFields } from "../components/PolicyFields";
 import { useMutation, usePage, useResource } from "../resources";
-import { failedHistory, MessageTable } from "./Delivery";
+import { historyPaths, MessageTable } from "./Delivery";
 
 export function Dashboard({ api, navigate }: { api: Api; navigate: (path: string) => void }) {
   const t = useT();
   const language = useLanguage();
+  const compact = useIsWithinBreakpoints(["xs", "s"]);
   const stats = useResource<Record<string, number>>(api, "/statistics");
   const latest = useResource<Page<MessageDetail>>(api, "/messages?limit=8");
   const numbers = [
-    ["queue_depth", t("队列中"), t("等待分发的路由"), "waiting", "clock"],
-    ["delivery_success", t("已送达"), t("成功的渠道投递"), "success", "checkCircleFill"],
-    ["delivery_dead", t("死信"), t("超出重试有效期"), "danger", "warning"],
-    ["retries", t("重试"), t("已记录的重试次数"), "neutral", "refresh"],
+    ["queue_depth", t("待完成路由"), "waiting", "clock"],
+    ["delivery_success", t("已送达"), "success", "checkCircleFill"],
+    ["delivery_dead", t("死信"), "danger", "warning"],
+    ["retries", t("重试次数"), "neutral", "refresh"],
   ] as const;
+  const formatter = new Intl.NumberFormat(language);
+  const refresh = () => { stats.reload(); latest.reload(); };
 
   return <>
-    <PageTitle title={t("投递总览")} description={t("查看通知队列、送达结果和最近的投递。")}
-      action={<EuiButton fill iconType="plusCircle" onClick={() => navigate("/admin/send")}>{t("发送通知")}</EuiButton>} />
+    <PageTitle title={t("投递总览")} action={<>
+      <EuiButtonEmpty iconType="refresh" isLoading={stats.fetching || latest.fetching} onClick={refresh}>{t("刷新")}</EuiButtonEmpty>
+      <EuiButton fill iconType="plusCircle" onClick={() => navigate("/admin/send")}>{t("发送通知")}</EuiButton>
+    </>} />
     <Failure message={stats.error} retry={stats.reload} />
-    <dl className="metrics" aria-label={t("队列与送达统计")}>{numbers.map(([key, label, detail, kind, icon]) => <div key={key} className={`metric metric-${kind}`}>
-      <dt><EuiIcon type={icon} aria-hidden="true" />{label}</dt>
-      <dd><strong>{stats.data ? new Intl.NumberFormat(language).format(stats.data[key] ?? 0) : "—"}</strong><small>{detail}</small></dd>
-    </div>)}</dl>
+    <dl className="metrics" aria-label={t("队列与送达统计")}>{numbers.map(([key, label, kind, icon]) => {
+      const value = stats.data?.[key] ?? 0;
+      return <div key={key} className={`metric metric-${value > 0 ? kind : "neutral"}`}>
+        <dt><EuiIcon type={icon} aria-hidden="true" />{label}</dt>
+        <dd>{stats.data ? formatter.format(value) : "—"}</dd>
+      </div>;
+    })}</dl>
     <section className="stack">
-      <div className="section-header"><h2>{t("最近投递")}</h2><div className="row-actions">
-        <EuiButtonEmpty size="s" onClick={() => navigate(failedHistory)}>{t("投递失败")}</EuiButtonEmpty>
-        <EuiButtonEmpty size="s" onClick={() => navigate("/admin/messages")}>{t("全部记录")}</EuiButtonEmpty>
+      <div className="section-header recent-heading"><h2>{t("最近投递")}</h2><div className="row-actions">
+        <EuiButtonEmpty size="s" onClick={() => navigate(historyPaths.pending)}>{t("处理中")}</EuiButtonEmpty>
+        <EuiButtonEmpty size="s" aria-label={t("投递失败")} onClick={() => navigate(historyPaths.failed)}>{t(compact ? "失败" : "投递失败")}</EuiButtonEmpty>
+        <EuiButtonEmpty size="s" aria-label={t("全部记录")} onClick={() => navigate(historyPaths.all)}>{t(compact ? "全部" : "全部记录")}</EuiButtonEmpty>
       </div></div>
       <Failure message={latest.error} retry={latest.reload} />
-      {latest.loading ? <Progress /> : latest.data?.items.length ? <div className="data-surface"><MessageTable api={api} onDeleted={() => { latest.reload(); stats.reload(); }} items={latest.data.items} navigate={navigate} /></div>
+      {latest.loading ? <Progress /> : latest.data?.items.length ? <div className="data-surface"><MessageTable api={api} items={latest.data.items} navigate={navigate} /></div>
         : !latest.error && <Empty title={t("还没有投递记录")} description={t("发送消息后，会在这里显示当前状态。")} />}
     </section>
   </>;

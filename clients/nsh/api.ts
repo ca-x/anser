@@ -101,6 +101,8 @@ const topicPasswordErrors = new Map<string, TranslationKey>([
   ["invalid_topic_password", "api.invalid_topic_password"],
 ]);
 
+export type MessageOutcome = "all" | "pending" | "failed";
+
 export class AnserApi {
   readonly origin: string;
   readonly credentialSession = Symbol();
@@ -268,7 +270,7 @@ export class AnserApi {
   }
 
   info(signal?: AbortSignal) {
-    return this.request<{ version: string; features?: { speech_publish?: boolean; message_outcome?: boolean } }>(
+    return this.request<{ version: string; features?: { speech_publish?: boolean; message_outcome?: boolean; message_pending?: boolean } }>(
       "/info", "GET", undefined, signal,
     );
   }
@@ -558,9 +560,9 @@ export class AnserApi {
       message.speech ? (wait ? 100_000 : 65_000) : undefined,
     );
   }
-  history(cursor?: string | null, signal?: AbortSignal, failedOnly = false) {
+  history(cursor?: string | null, signal?: AbortSignal, outcome: MessageOutcome = "all") {
     return this.request<Page<HistoryEntry>>(
-      pagePath(failedOnly ? "/messages?outcome=failed" : "/messages", cursor),
+      pagePath(outcome === "all" ? "/messages" : `/messages?outcome=${outcome}`, cursor),
       "GET",
       undefined,
       signal,

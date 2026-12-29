@@ -219,7 +219,7 @@ pub fn router() -> Router<Arc<App>> {
 async fn info() -> Json<Value> {
     Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
-        "features": {"speech_publish": cfg!(feature = "openai-tts"), "message_outcome": true}
+        "features": {"speech_publish": cfg!(feature = "openai-tts"), "message_outcome": true, "message_pending": true}
     }))
 }
 

@@ -1,9 +1,9 @@
 import { t } from "nsh/i18n";
 import { Text, View, type JSX } from "nsh";
-import { AlertDialog, Select } from "nsh/base";
-import { Button, Input, Switch, Tabs, TabsList, TabsTrigger, Textarea, type ButtonVariant } from "nsh-ui";
+import { AlertDialog, Select, Tooltip } from "nsh/base";
+import { Button, Field as UiField, FieldDescription, FieldLabel, Input, Switch, Tabs, TabsList, Textarea, type ButtonVariant } from "nsh-ui";
 import { Icon } from "nsh-icon";
-import { ChevronDown } from "nsh-icon-kubai";
+import { ChevronDown, RotateCw } from "nsh-icon-kubai";
 
 type ButtonKind = "primary" | "secondary" | "quiet" | "danger";
 
@@ -44,19 +44,25 @@ export function Action(props: {
   );
 }
 
-export function ListFilter(props: {
+export function RefreshAction(props: { onPress: () => void; loading: boolean }) {
+  return <Action label={t("common.refresh")} onPress={props.onPress} disabled={props.loading}
+    iconOnly icon={RotateCw} kind="quiet" tooltip={
+      <Tooltip class="rounded-(--radius) border border-border bg-popover px-2 py-1 shadow-sm">
+        <Text class="text-sm text-popover-foreground">{t("common.refresh")}</Text>
+      </Tooltip>
+    } />;
+}
+
+export function FilterGroup(props: {
   label: string;
-  filter: string;
-  count?: number;
-  active: boolean;
-  onChange: (active: boolean) => void;
+  value: string;
+  onChange: (value: string) => void;
+  children?: JSX.Element;
 }) {
   return (
-    <Tabs class="self-start" value={props.active ? "filtered" : "all"}
-      onChange={({ value }) => props.onChange(value === "filtered")}>
-      <TabsList size="lg" accessibilityLabel={props.label}>
-        <TabsTrigger value="all" testID="filter-all">{t("common.all")}</TabsTrigger>
-        <TabsTrigger value="filtered" testID="filter-only" count={props.count?.toString()}>{props.filter}</TabsTrigger>
+    <Tabs value={props.value} onChange={({ value }) => props.onChange(value)}>
+      <TabsList role="radiogroup" size="lg" accessibilityLabel={props.label}>
+        {props.children}
       </TabsList>
     </Tabs>
   );
@@ -77,8 +83,8 @@ export function Field(props: {
   testID?: string;
 }) {
   return (
-    <View class="gap-1.5">
-      <Text class="text-sm font-semibold text-foreground">{props.label}</Text>
+    <UiField disabled={props.disabled} class="gap-1.5">
+      <FieldLabel><Text class="text-sm font-semibold text-foreground">{props.label}</Text></FieldLabel>
       <If when={props.multiline} else={
         <Input
           accessibilityLabel={props.label}
@@ -111,9 +117,9 @@ export function Field(props: {
         />
       </If>
       <If when={props.hint}>
-        <Hint>{props.hint}</Hint>
+        <FieldDescription class="text-(length:--text-aux) leading-5">{props.hint}</FieldDescription>
       </If>
-    </View>
+    </UiField>
   );
 }
 
@@ -216,6 +222,7 @@ export function ReadState(props: {
   problem: string;
   empty: boolean;
   emptyLabel: string;
+  action?: JSX.Element;
 }) {
   return (
     <If when={props.empty || props.problem}>
@@ -225,8 +232,9 @@ export function ReadState(props: {
           <Hint>{t("controls.loading")}</Hint>
         </If>
         <If when={!props.loading && !props.problem && props.empty}>
-          <View class="rounded-(--radius) border border-border bg-card p-4">
+          <View class="items-start gap-2 rounded-(--radius) border border-border bg-card p-4">
             <Hint>{props.emptyLabel}</Hint>
+            {props.action}
           </View>
         </If>
       </View>

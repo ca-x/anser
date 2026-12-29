@@ -1,9 +1,10 @@
 import { t } from "nsh/i18n";
 import { Image, Scroll, Text, View, type JSX } from "nsh";
-import { NavPage } from "nsh/base";
+import { Button, NavPage } from "nsh/base";
 import { Action } from "./Controls";
 import logo from "../assets/logo.png";
-import { ChevronLeft } from "nsh-icon-kubai";
+import { Icon } from "nsh-icon";
+import { ChevronLeft, ChevronRight } from "nsh-icon-kubai";
 
 export function Brand(props: { compact?: boolean; iconOnly?: boolean }) {
   return (
@@ -87,6 +88,39 @@ export function messagePreview(message?: { title: string; body: string }) {
     message?.title?.trim() ||
     message?.body?.trim().split(/\r?\n/, 1)[0] ||
     undefined
+  );
+}
+
+export function MessageRow(props: {
+  title: string;
+  subtitle: string;
+  time: string;
+  status?: JSX.Element;
+  unread?: boolean;
+  divider: boolean;
+  testID: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+}) {
+  return (
+    <Button
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      onPress={props.onPress}
+      class={`min-h-16 min-w-0 flex-row items-center gap-2 px-3 py-3 hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-100 motion-reduce:transition-none ${props.divider ? "border-b border-border" : ""}`}
+    >
+      <View class="min-w-0 flex-1 gap-1">
+        <View class="flex-row items-center gap-2">
+          <Text class={`min-w-0 flex-1 line-clamp-2 text-base text-card-foreground ${props.unread ? "font-semibold" : "font-medium"}`}>{props.title}</Text>
+          {props.status}
+        </View>
+        <View class="flex-row items-center gap-2">
+          <Text class="min-w-0 flex-1 line-clamp-1 text-sm text-muted-foreground">{props.subtitle}</Text>
+          <Text class="text-sm text-muted-foreground">{props.time}</Text>
+        </View>
+      </View>
+      <Icon icon={ChevronRight} class="text-muted-foreground" />
+    </Button>
   );
 }
 
