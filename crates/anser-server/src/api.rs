@@ -201,6 +201,10 @@ pub fn router() -> Router<Arc<App>> {
         )
         .route("/v1/send", post(send))
         .route("/v1/speech/send", post(crate::speech::send))
+        .route(
+            "/v1/speech/audio/{file}/played",
+            post(crate::speech::played),
+        )
         .route("/v1/speech/audio/{file}", get(crate::speech::media))
         .route("/v1/messages", get(messages))
         .route("/v1/messages/{id}", get(message))
@@ -774,7 +778,7 @@ async fn create_route(
 ) -> ApiResult<(StatusCode, Json<NamedRoute>)> {
     identity.admin_global()?;
     validate_route_name(&route.name)?;
-    validate_policy(&route.policy)?;
+    validate_route_policy(&app, &route.policy).await?;
     app.store.create_route(&route).await?;
     Ok((StatusCode::CREATED, Json(route)))
 }
@@ -786,7 +790,7 @@ async fn update_route(
     ApiJson(policy): ApiJson<Policy>,
 ) -> ApiResult<Json<Policy>> {
     identity.admin_global()?;
-    validate_policy(&policy)?;
+    validate_route_policy(&app, &policy).await?;
     app.store.update_route(&name, &policy).await?;
     Ok(Json(policy))
 }
@@ -832,7 +836,7 @@ async fn set_default_route(
     ApiJson(policy): ApiJson<Policy>,
 ) -> ApiResult<Json<Policy>> {
     identity.admin_global()?;
-    validate_policy(&policy)?;
+    validate_route_policy(&app, &policy).await?;
     app.store.set_default_policy(&policy).await?;
     Ok(Json(policy))
 }
@@ -1472,8 +1476,29 @@ async fn read_inbox(
 }
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Recipients {
+    One(String),
+    Many(Vec<String>),
+}
+impl Recipients {
+    pub(crate) fn names(&self) -> ApiResult<Vec<&str>> {
+        let names = match self {
+            Self::One(name) => std::slice::from_ref(name),
+            Self::Many(names) => names.as_slice(),
+        };
+        if !(1..=100).contains(&names.len())
+            || names.iter().any(|n| n.trim().is_empty() || n.len() > 64)
+            || names.iter().collect::<std::collections::HashSet<_>>().len() != names.len()
+        {
+            return Err(ApiError::bad("Invalid recipients"));
+        }
+        Ok(names.iter().map(String::as_str).collect())
+    }
+}
+#[derive(Deserialize)]
 struct InboxSend {
-    recipient: String,
+    recipient: Recipients,
     #[serde(flatten)]
     message: Message,
 }
@@ -1488,17 +1513,21 @@ async fn send_inbox(
     if identity.user.is_none() {
         identity.admin_global()?;
     }
-    if input.recipient.len() > 64 || input.recipient.trim().is_empty() {
-        return Err(ApiError::bad("Invalid recipient"));
+    let names = input.recipient.names()?;
+    if names.len() > 1 {
+        identity.admin_global()?;
     }
     validate_message(&input.message)?;
     let receipt = app
         .store
-        .send_inbox(
+        .send_inbox_with_speech(
             &identity.key_id,
             identity.user.as_ref().map(|user| user.username.as_str()),
-            &input.recipient,
-            &input.message,
+            &names,
+            anser_store::users::InboxSpeech {
+                message: &input.message,
+                speech: None,
+            },
             idempotency_key(&headers)?,
             app.retention_ms,
         )
@@ -1579,10 +1608,32 @@ fn valid_tags(values: &[String]) -> bool {
             .all(|tag| !tag.is_empty() && tag.len() <= 64 && tag.chars().all(|ch| !ch.is_control()))
 }
 
+async fn validate_route_policy(app: &App, policy: &Policy) -> ApiResult<()> {
+    check_policy(policy, true)?;
+    for target in &policy.targets {
+        if !target.inbox_users.is_empty()
+            && !app.store.enabled_inbox_users(&target.inbox_users).await?
+        {
+            return Err(ApiError::bad("Invalid inbox recipients"));
+        }
+    }
+    Ok(())
+}
 fn validate_policy(policy: &Policy) -> ApiResult<()> {
+    check_policy(policy, false)
+}
+fn check_policy(policy: &Policy, allow_inbox: bool) -> ApiResult<()> {
     if !policy.retry.valid()
         || policy.targets.len() > 100
-        || policy.targets.iter().any(invalid_target)
+        || policy.targets.iter().any(|t| {
+            if allow_inbox && t.channel.as_deref() == Some("inbox") {
+                t.account_id.is_some()
+                    || !t.tag_selector.is_empty()
+                    || !(1..=100).contains(&t.inbox_users.len())
+            } else {
+                invalid_target(t)
+            }
+        })
     {
         return Err(ApiError::bad("Invalid route policy"));
     }
@@ -1590,7 +1641,12 @@ fn validate_policy(policy: &Policy) -> ApiResult<()> {
 }
 
 fn invalid_target(target: &Target) -> bool {
-    (target.channel.is_none() && target.account_id.is_none() && target.tag_selector.is_empty())
+    target.channel.as_deref() == Some("inbox")
+        || target.inbox_speech
+        || !target.inbox_users.is_empty()
+        || (target.channel.is_none()
+            && target.account_id.is_none()
+            && target.tag_selector.is_empty())
         || target
             .channel
             .as_ref()
@@ -1607,7 +1663,7 @@ fn invalid_selector(selector: &Selector) -> bool {
         Selector::Target(target) => invalid_target(target),
         Selector::Name(name) => match name.strip_prefix("tag:") {
             Some(tag) => tag.is_empty() || tag.len() > 64 || tag.chars().any(char::is_control),
-            None => !valid_topic_name(name),
+            None => name == "inbox" || !valid_topic_name(name),
         },
     }
 }

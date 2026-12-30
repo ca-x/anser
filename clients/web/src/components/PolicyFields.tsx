@@ -1,7 +1,8 @@
+import { InboxUsers, type UserPage } from "./InboxUsers";
 import { useChannelName, useT } from "../preferences";
 import { useId, useState } from "react";
 import {
-  EuiAccordion, EuiButtonEmpty, EuiFieldNumber, EuiFieldText, EuiFormRow, EuiSelect, EuiSwitch, EuiText,
+  EuiAccordion, EuiIcon, EuiButtonEmpty, EuiFieldNumber, EuiFieldText, EuiFormRow, EuiSelect, EuiSwitch, EuiText,
 } from "@elastic/eui";
 import type { Account, Channel, Policy, Retry, Target } from "../api";
 import { split } from "./Common";
@@ -22,13 +23,19 @@ function options(current: string | undefined, empty: string, choices: { value: s
   return [{ value: "", text: empty }, ...choices];
 }
 
-export function PolicyFields({ value, update, channels, accounts }: {
+export function PolicyFields({ value, update, channels, accounts, users }: {
+  users?: UserPage;
   value: Policy; update: (value: Policy) => void; channels: Channel[]; accounts: Account[];
 }) {
   const channelName = useChannelName();
   const t = useT();
   const advanced = useId();
+  const [open, setOpen] = useState<number>();
+  const choices = channels.filter(channel => channel.direction !== "ingress" && channel.egress_enabled !== false)
+    .map(({ id, display_name }) => ({ value: id, text: channelName(id, display_name) }));
+  if (users) choices.unshift({ value: "inbox", text: t("个人收件箱") });
   function updateTarget(index: number, target?: Target) {
+    if (!target) setOpen(undefined);
     update({ ...value, targets: target ? value.targets.map((entry, position) => position === index ? target : entry)
       : value.targets.filter((_, position) => position !== index) });
   }
@@ -42,30 +49,52 @@ export function PolicyFields({ value, update, channels, accounts }: {
           onChange={(event) => update({ ...value, success_criteria: event.target.value as Policy["success_criteria"] })} />
       </EuiFormRow>}
     </div>
-    <div className="section-header"><h2 className="routing-targets-title">{t("路由目标")}</h2><EuiButtonEmpty size="s" iconType="plus" onClick={() => update({ ...value, targets: [...value.targets, {}] })}>{t("添加目标")}</EuiButtonEmpty></div>
+    <div className="section-header"><h2 className="routing-targets-title">{t("路由目标")}</h2><EuiButtonEmpty size="s" iconType="plus" onClick={() => { setOpen(value.targets.length); update({ ...value, targets: [...value.targets, {}] }); }}>{t("添加目标")}</EuiButtonEmpty></div>
     {value.targets.length === 0 && <EuiText size="s" color="subdued"><p>{t("未配置目标时，不会自动匹配全部账号。")}</p></EuiText>}
-    {value.targets.map((target, index) => <fieldset className="target-row" key={index}>
-      <legend>{t("目标 {number}", { number: index + 1 })}</legend>
+    {value.targets.map((target, index) => {
+      const inbox = target.channel === "inbox" && users;
+      const names = target.inbox_users?.map(id => users?.items.find(user => user.id === id)?.username ?? id) ?? [];
+      const summary = [target.channel ? choices.find(c => c.value === target.channel)?.text ?? target.channel : t("不限渠道"),
+        inbox ? names.join("、") || t("请选择") : accounts.find(a => a.id === target.account_id)?.name ?? target.account_id ?? t("不限账号"),
+        target.inbox_speech && t("发送语音消息"), target.tag_selector?.join(", "),
+        target.weight != null && `${t("权重")} ${target.weight}`, target.priority != null && `${t("优先级")} ${target.priority}`,
+      ].filter(Boolean).join(" · ");
+      return <div className="route-target" key={index}>
+        <button type="button" aria-expanded={open === index} className="route-summary" title={summary}
+          onClick={() => setOpen(open === index ? undefined : index)}>
+          <EuiIcon type={open === index ? "arrowDown" : "arrowRight"} /><span>{summary}</span>
+        </button>
+        {open === index && <div className="stack route-fields">
       <div className="form-grid">
         <EuiFormRow label={t("渠道")} fullWidth><EuiSelect fullWidth
           value={target.channel ?? ""}
-          options={options(target.channel, t("不限渠道"), channels.filter((channel) => channel.direction !== "ingress" && channel.egress_enabled !== false).map(({ id, display_name }) => ({ value: id, text: channelName(id, display_name) })))}
-          onChange={(event) => updateTarget(index, { ...target, channel: event.target.value || undefined, account_id: undefined })} />
+          options={options(target.channel, t("不限渠道"), [...choices])}
+          onChange={(event) => updateTarget(index, { weight: target.weight, priority: target.priority, channel: event.target.value || undefined,
+            tag_selector: inbox || event.target.value === "inbox" ? undefined : target.tag_selector })} />
         </EuiFormRow>
+        {inbox ? <InboxUsers users={inbox} value={target.inbox_users ?? []} update={inbox_users => updateTarget(index, { ...target, inbox_users })} /> :
         <EuiFormRow label={t("账号")} fullWidth><EuiSelect fullWidth value={target.account_id ?? ""}
           options={options(target.account_id, t("不限账号"), accounts.filter(({ channel }) => !target.channel || channel === target.channel).map(({ id, name }) => ({ value: id, text: name })))}
           onChange={(event) => updateTarget(index, { ...target, account_id: event.target.value || undefined })} />
-        </EuiFormRow>
+        </EuiFormRow>}
       </div>
-      <TargetTags value={target.tag_selector ?? []} update={(tag_selector) => updateTarget(index, { ...target, tag_selector })} />
+      {inbox && <EuiFormRow fullWidth helpText={t("使用服务器保存的模型和音色。")}>
+        <EuiSwitch label={t("发送语音消息")} checked={!!target.inbox_speech}
+          onChange={event => updateTarget(index, { ...target, inbox_speech: event.target.checked })} />
+      </EuiFormRow>}
+      <details><summary>{t("高级设置")}</summary>
+      {!inbox && <TargetTags value={target.tag_selector ?? []} update={(tag_selector) => updateTarget(index, { ...target, tag_selector })} />}
       <div className="form-grid">
         <EuiFormRow label={t("覆盖权重")} fullWidth><EuiFieldNumber fullWidth min={0} value={target.weight ?? ""} placeholder={t("跟随账号")}
           onChange={(event) => updateTarget(index, { ...target, weight: event.target.value === "" ? undefined : event.target.valueAsNumber })} /></EuiFormRow>
         <EuiFormRow label={t("覆盖优先级")} fullWidth><EuiFieldNumber fullWidth value={target.priority ?? ""} placeholder={t("跟随账号")}
           onChange={(event) => updateTarget(index, { ...target, priority: event.target.value === "" ? undefined : event.target.valueAsNumber })} /></EuiFormRow>
       </div>
+      </details>
       <EuiButtonEmpty size="xs" color="danger" onClick={() => updateTarget(index)}>{t("移除目标")}</EuiButtonEmpty>
-    </fieldset>)}
+        </div>}
+      </div>;
+    })}
     <EuiAccordion id={advanced} buttonContent={t("重试和过期")}>
       <RetryFields value={value.retry} update={(retry) => update({ ...value, retry })} />
     </EuiAccordion>

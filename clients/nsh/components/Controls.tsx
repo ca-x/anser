@@ -36,9 +36,9 @@ export function Action(props: {
       variant={variants[props.kind ?? "secondary"]}
       size="lg"
       iconOnly={props.iconOnly}
-      class={`min-h-12 ${props.iconOnly ? "min-w-12" : ""} ${props.class ?? ""}`}
+      class={`min-h-11 ${props.iconOnly ? "min-w-11" : ""} ${props.class ?? ""}`}
     >
-      <If when={props.icon}>{(icon) => <Icon icon={icon()} size={20} class="text-foreground" />}</If>
+      <If when={props.icon}>{(icon) => <Icon icon={icon()} size={19} class={props.kind === "primary" ? "text-primary-foreground" : "text-foreground"} />}</If>
       <If when={!props.iconOnly}>{props.label}</If>
     </Button>
   );

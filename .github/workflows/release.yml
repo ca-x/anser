@@ -276,6 +276,9 @@ jobs:
   client:
     needs: validate
     uses: ./.github/workflows/client.yml
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
 
   publish-release:
     if: github.ref_type == 'tag'
@@ -285,11 +288,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: anser-*
           path: dist
           merge-multiple: true
+      - name: Generate NSH update manifest
+        run: python3 .github/scripts/client-updates.py
       - name: Generate checksums
         working-directory: dist
         run: |
@@ -299,7 +307,7 @@ jobs:
           for client in linux-x86_64.tar.gz web.tar.gz macos-arm64.zip macos-x86_64.zip windows-x86_64.zip; do
             test -s "anser-client-$client"
           done
-          sha256sum "${archives[@]}" > SHA256SUMS
+          sha256sum "${archives[@]}" anser-client-android-arm64.apk latest.json > SHA256SUMS
           sha256sum --check SHA256SUMS
       - uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b # v2.5.0
         with:

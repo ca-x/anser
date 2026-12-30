@@ -35,8 +35,9 @@ test("plays a stored speech recording in a narrow delivery detail view", async (
   await player.waitFor();
   assert.equal(audioRequests, 0, "only load the recording on request");
   assert.equal(await player.getAttribute("controls"), "");
+  const completed = page.waitForRequest(request => request.method() === "POST" && request.url() === origin + audioPath + "/played");
   await player.evaluate((audio) => audio.play());
-  await page.waitForFunction(() => document.querySelector("audio")?.ended);
+  await completed;
   assert.ok(audioRequests > 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });

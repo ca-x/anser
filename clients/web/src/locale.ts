@@ -584,6 +584,9 @@ const english: Record<string, string> = {
   "渠道账号当前不可用": "No channel accounts are available",
   "添加账号即可通过渠道发送，也可以直接发到个人收件箱。": "Connect an account to send through a channel, or send directly to a personal inbox.",
   "发送到": "Send to",
+  "可搜索并多选，最多 100 人。": "Search and select up to 100 users.",
+  "高级设置": "Advanced settings",
+  "发送语音消息": "Send voice messages",
   "个人收件箱": "Personal inbox",
   "主题 · {name}": "Topic · {name}",
   "收件用户名": "Recipient username",
@@ -797,6 +800,7 @@ export type Language = "zh-CN" | "en";
 export type ThemePreference = "system" | "light" | "dark";
 
 const channelNames: Record<string, Record<Language, string>> = {
+  inbox: { "zh-CN": "个人收件箱", en: "Personal inbox" },
   blink1: { "zh-CN": "blink(1) 灯控", en: "blink(1) Control" },
   bark: { "zh-CN": "Bark", en: "Bark" },
   chanify: { "zh-CN": "Chanify", en: "Chanify" },

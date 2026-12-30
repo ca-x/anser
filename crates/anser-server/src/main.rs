@@ -205,7 +205,7 @@ async fn serve(config: ServerConfig, host: Arc<ChannelHost>) -> anyhow::Result<(
         .layer(DefaultBodyLimit::max(3 * 1024 * 1024))
         .layer(cors)
         .layer(axum::middleware::from_fn(no_store))
-        .with_state(app)
+        .with_state(app.clone())
         .merge(web::router());
     eprintln!("Anser listening on {}", listener.local_addr()?);
     let workers = Workers::start(
@@ -219,6 +219,7 @@ async fn serve(config: ServerConfig, host: Arc<ChannelHost>) -> anyhow::Result<(
             per_account: usize::from(config.account_concurrency),
             retention_ms: i64::from(config.retention_days) * 86_400_000,
         },
+        app,
     );
     let result = axum::serve(
         listener,

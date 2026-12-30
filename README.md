@@ -228,6 +228,8 @@ anser api delete-history MESSAGE_ID
 
 在「系统设置」中可调整投递记录保留天数，或关闭自动清理。开启清理后，已设置保留天数的主题按各自设置处理。个人收件箱和语音附件沿用各自的保留规则。
 
+在 NeuTTS 或 OpenAI TTS 插件设置中，将「播放几次后删除」(`audio_play_limit`) 设为 1–65535，或保留默认值 0（不限次数）。仅对新生成的语音生效。同一份音频由所有收件人共享次数，达到次数或保留期到期时删除音频，保留文字。按新版 Web 和 NSH 客户端上报的播放结束事件计次，下载、预加载和不回报播放结束的外部播放器不计次。
+
 服务端、Web 管理台和 NSH 客户端使用同一个 `x.y.z` 版本，插件各自维护版本。GitHub Actions 在匹配的 `vX.Y.Z` 标签构建 GHCR 的 Linux amd64/arm64 镜像，并随 GitHub Release 发布 Docker 镜像归档、服务端多平台二进制、独立 NSH 客户端包及 SHA-256 校验和。
 
 macOS 的 ARM64 与 Intel 包在 Linux 上通过 [macos-cross-action](https://github.com/ShintoKosei/macos-cross-action) 交叉编译并进行临时签名。发布前用 [xcode-linux-arm-action](https://github.com/ShintoKosei/xcode-linux-arm-action) 在 Linux ARM 上运行打包后的 ARM64 服务端并核对版本。维护者须先确认并接受适用的 Apple Xcode、SDK 和 macOS 许可，再设置仓库 Actions 变量 `ANSER_APPLE_LICENSE_ACCEPTED=true`。无需 Apple 账号或私有 Xcode 归档。

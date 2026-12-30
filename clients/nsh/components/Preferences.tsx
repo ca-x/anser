@@ -1,11 +1,29 @@
-import { isAvailable as desktopAvailable } from "nsh/desktop";
-import { platform, View } from "nsh";
+import { Application, isAvailable as desktopAvailable } from "nsh/desktop";
+import { resource, signal, platform, View } from "nsh";
 import { t } from "nsh/i18n";
 import type { SystemNotifications } from "../inbox";
 import type { Preferences } from "../preferences";
 import { LocalBlink1 } from "./LocalBlink1";
 import { Action, Choice, Hint, Panel, Problem, Toggle } from "./Controls";
 import type { SpeechPlayback } from "./Speech";
+
+function LaunchAtLogin() {
+  const enabled = resource(true, () => Application.launchAtLogin());
+  const saving = signal(false);
+  const failed = signal(false);
+  async function change(value: boolean) {
+    saving.set(true);
+    try {
+      await Application.setLaunchAtLogin(value);
+      failed.set(await Application.launchAtLogin() !== value);
+    } catch { failed.set(true); }
+    finally { enabled.refetch(); saving.set(false); }
+  }
+  return <View class="gap-2">
+    <Toggle label={t("preferences.start")} checked={enabled() ?? false} disabled={saving() || enabled.loading() || enabled() == null} onChange={change} />
+    <If when={enabled.error() || failed()}><Hint>{t("preferences.start_error")}</Hint></If>
+  </View>;
+}
 
 export function PreferenceControls(props: { preferences: Preferences }) {
   const current = props.preferences;
@@ -35,6 +53,7 @@ export function PreferenceControls(props: { preferences: Preferences }) {
         onChange={current.changeAppearance}
       />
       <If when={desktopAvailable && platform.os !== "web"}>
+        <LaunchAtLogin />
         <Choice
           label={t("preferences.close_behavior")}
           value={current.settings().closeBehavior ?? "quit"}

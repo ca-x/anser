@@ -228,6 +228,8 @@ anser api delete-history MESSAGE_ID
 
 In **System settings**, change how many days to keep delivery history or turn automatic cleanup off. When cleanup is enabled, a Topic's own retention settings take precedence. Personal inboxes and voice attachments follow their existing retention rules.
 
+In NeuTTS or OpenAI TTS, set **Delete after plays** (`audio_play_limit`) to 1–65535 or leave it at 0 (unlimited). Only new recordings are affected. Recipients share the count for each recording. Reaching the limit or expiry deletes the audio, not the text. Only playback completions reported by updated Web and NSH clients count. Downloads, preloads and external players that do not report completion do not count.
+
 The server, Web console, and NSH client share one `x.y.z` version. Each plugin maintains its own version. A matching `vX.Y.Z` tag builds Linux amd64 and arm64 images for GHCR and publishes Docker archives, server binaries, NSH packages, and SHA-256 checksums to GitHub Releases.
 
 Linux runners cross-compile and ad-hoc sign both ARM64 and Intel macOS packages with [macos-cross-action](https://github.com/ShintoKosei/macos-cross-action). Before publishing, [xcode-linux-arm-action](https://github.com/ShintoKosei/xcode-linux-arm-action) runs the packaged ARM64 server on Linux ARM and checks its version. Maintainers must review and accept the applicable Apple Xcode, SDK and macOS licenses before setting the Actions repository variable `ANSER_APPLE_LICENSE_ACCEPTED=true`. No Apple account or private Xcode archive is needed.

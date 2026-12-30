@@ -58,6 +58,24 @@ struct CandidateRow {
     priority: i32,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct InboxTarget {
+    users: Vec<String>,
+    sender: Option<String>,
+    speech: bool,
+}
+impl CandidateRow {
+    fn inbox(id: String) -> Self {
+        Self {
+            id,
+            channel: "inbox".into(),
+            tags: "[]".into(),
+            weight: 1,
+            priority: 0,
+        }
+    }
+}
+
 struct Planned<'a> {
     replay_target: Option<Vec<u8>>,
     account: &'a CandidateRow,
@@ -95,6 +113,10 @@ pub struct PendingDelivery {
 }
 
 pub enum Slot {
+    Inbox {
+        n: i64,
+        synthesize: bool,
+    },
     Started {
         n: i64,
         account: Box<StoredAccount>,
@@ -242,6 +264,13 @@ impl Store {
         if now >= lease.deadline || !owns(&mut tx, lease, now).await? {
             return Ok(Slot::LeaseLost);
         }
+        if delivery.channel == "inbox" {
+            let synthesize:bool=sqlx::query_scalar("SELECT json_extract(inbox_target,'$.speech') AND NOT EXISTS(SELECT 1 FROM notification_audio WHERE message_id=? AND expires_at>?) FROM deliveries WHERE id=? AND route_id=? AND channel='inbox' AND state IN ('ready','waiting')")
+                .bind(&lease.message_id).bind(now).bind(&delivery.id).bind(lease.id).fetch_one(&mut *tx).await?;
+            let n = start_attempt(&mut tx, delivery, now).await?;
+            tx.commit().await?;
+            return Ok(Slot::Inbox { n, synthesize });
+        }
         let account: Option<StoredAccount> = sqlx::query_as("SELECT id,channel,name,tags,weight,priority,enabled,rate_limit,proxy_id,encrypted_config,circuit_until FROM accounts WHERE id=? AND channel=? AND enabled=1")
             .bind(&delivery.account_id).bind(&delivery.channel).fetch_optional(&mut *tx).await?;
         let Some(account) = account else {
@@ -290,10 +319,7 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
         }
-        let n: i64 = sqlx::query_scalar("INSERT INTO attempts(delivery_id,n,started_at) SELECT ?,COALESCE(MAX(n),0)+1,? FROM attempts WHERE delivery_id=? RETURNING n")
-            .bind(&delivery.id).bind(now).bind(&delivery.id).fetch_one(&mut *tx).await?;
-        sqlx::query("UPDATE deliveries SET state='sending',attempts_in_round=attempts_in_round+1,due_at=NULL WHERE id=?")
-            .bind(&delivery.id).execute(&mut *tx).await?;
+        let n = start_attempt(&mut tx, delivery, now).await?;
         let proxy = super::proxies::proxy_credentials(&mut tx, account.proxy_id.as_deref()).await?;
         tx.commit().await?;
         Ok(Slot::Started {
@@ -301,6 +327,73 @@ impl Store {
             account: Box::new(account),
             proxy,
         })
+    }
+
+    /// Synthesis runs outside the writer lock. Recheck the lease and commit the
+    /// entire group, its recording and the terminal attempt in one transaction.
+    pub async fn finish_inbox(
+        &self,
+        lease: &Lease,
+        delivery: &PendingDelivery,
+        n: i64,
+        message: &anser_core::Message,
+        audio: Option<crate::speech::SpeechWrite>,
+    ) -> Result<bool> {
+        let _writer = self.2.lock().await;
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let now = now_ms();
+        if now >= lease.deadline || !owns(&mut tx, lease, now).await? {
+            return Ok(false);
+        }
+        let snapshot:String=sqlx::query_scalar("SELECT inbox_target FROM deliveries WHERE route_id=? AND id=? AND state='sending' AND channel='inbox'").bind(lease.id).bind(&delivery.id).fetch_one(&mut *tx).await?;
+        let target: InboxTarget = serde_json::from_str(&snapshot)?;
+        let ids = serde_json::to_string(&target.users)?;
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users WHERE enabled=1 AND id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(&ids)
+        .fetch_one(&mut *tx)
+        .await?;
+        let valid = count > 0 && count == target.users.len() as i64;
+        if valid {
+            if let Some(audio) = audio {
+                sqlx::query("DELETE FROM notification_audio WHERE message_id=? AND expires_at<=?")
+                    .bind(&lease.message_id)
+                    .bind(now)
+                    .execute(&mut *tx)
+                    .await?;
+                let remaining:Option<i64>=sqlx::query_scalar("SELECT retain_until-? FROM messages WHERE id=? AND NOT EXISTS(SELECT 1 FROM notification_audio WHERE message_id=messages.id)").bind(now).bind(&lease.message_id).fetch_optional(&mut *tx).await?;
+                if let Some(ms) = remaining {
+                    audio.insert(&mut tx, &lease.message_id, now, ms).await?;
+                }
+            }
+            let format = serde_json::to_value(message.format)?;
+            let inserted = sqlx::query("INSERT INTO inbox(user_id,message_id,from_username,title,body,format,created_at,include_audio)
+                SELECT id,?,?,?,?,?,?,? FROM users WHERE enabled=1 AND id IN (SELECT value FROM json_each(?))
+                ON CONFLICT(user_id,message_id) DO NOTHING")
+                .bind(&lease.message_id).bind(target.sender).bind(&message.title).bind(&message.body).bind(format.as_str().unwrap_or("text")).bind(now).bind(target.speech).bind(&ids).execute(&mut *tx).await?.rows_affected();
+            if target.speech {
+                sqlx::query("UPDATE inbox SET include_audio=1 WHERE message_id=? AND include_audio=0 AND user_id IN (SELECT value FROM json_each(?))")
+                    .bind(&lease.message_id).bind(&ids).execute(&mut *tx).await?;
+            }
+            sqlx::query("UPDATE messages SET inbox_deliveries=inbox_deliveries+? WHERE id=?")
+                .bind(inserted as i64)
+                .bind(&lease.message_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::query("UPDATE attempts SET finished_at=?,error_code=?,error_msg=? WHERE delivery_id=? AND n=?")
+            .bind(now).bind((!valid).then_some("recipient_unavailable")).bind((!valid).then_some("Inbox recipient unavailable")).bind(&delivery.id).bind(n).execute(&mut *tx).await?;
+        sqlx::query("UPDATE deliveries SET state=? WHERE id=?")
+            .bind(if valid { "success" } else { "permanent" })
+            .bind(&delivery.id)
+            .execute(&mut *tx)
+            .await?;
+        if valid {
+            mark_broadcast_success(&mut tx, lease).await?;
+        }
+        tx.commit().await?;
+        Ok(valid)
     }
 
     pub async fn record(
@@ -330,11 +423,7 @@ impl Store {
                 .bind(&delivery.account_id)
                 .execute(&mut *tx)
                 .await?;
-            let early = sqlx::query("UPDATE routes SET state='success' WHERE id=? AND state='pending' AND json_extract(policy,'$.mode')='broadcast' AND json_extract(policy,'$.success_criteria')='any'")
-                .bind(lease.id).execute(&mut *tx).await?;
-            if early.rows_affected() != 0 {
-                update_message(&mut tx, &lease.message_id).await?;
-            }
+            mark_broadcast_success(&mut tx, lease).await?;
         } else if result.retryable {
             sqlx::query("UPDATE accounts SET consecutive_failures=consecutive_failures+1,circuit_until=CASE WHEN consecutive_failures+1>=5 THEN ? ELSE circuit_until END WHERE id=?")
                 .bind(now + 30_000).bind(&delivery.account_id).execute(&mut *tx).await?;
@@ -831,7 +920,9 @@ pub(crate) async fn enqueue_one(tx: &mut SqliteConnection, input: Submission) ->
     let mut candidates: Vec<CandidateRow> = sqlx::query_as(
             "SELECT id,channel,tags,weight,priority FROM accounts WHERE space_id='default' AND enabled=1 AND circuit_until<=? AND NOT EXISTS(SELECT 1 FROM channel_settings WHERE channel=accounts.channel AND (enabled=0 OR egress_enabled=0)) ORDER BY created_at,id",
         ).bind(now).fetch_all(&mut *tx).await?;
-    candidates.retain(|row| input.available_channels.contains(&row.channel.as_str()));
+    candidates.retain(|row| {
+        row.channel != "inbox" && input.available_channels.contains(&row.channel.as_str())
+    });
     if let Some(strategy) = &request.strategy {
         policy.mode = strategy.mode.unwrap_or(policy.mode);
         policy.success_criteria = strategy.success_criteria.unwrap_or(policy.success_criteria);
@@ -867,9 +958,16 @@ pub(crate) async fn enqueue_one(tx: &mut SqliteConnection, input: Submission) ->
             .as_deref()
             .map(|ids| (selection.message_id.as_str(), ids))
     });
+    let mut inboxes = HashMap::new();
     if let Some((message_id, ids)) = exact_replay {
         policy.mode = Mode::Broadcast;
         let rows = replay_targets(tx, message_id, ids).await?;
+        for row in &rows {
+            if let Some(snapshot) = &row.inbox_target {
+                candidates.push(CandidateRow::inbox(row.account_id.clone()));
+                inboxes.insert(row.account_id.clone(), snapshot.clone());
+            }
+        }
         for row in rows {
             let account = candidates
                 .iter()
@@ -906,6 +1004,22 @@ pub(crate) async fn enqueue_one(tx: &mut SqliteConnection, input: Submission) ->
             ));
         }
     } else if subscriptions.is_empty() {
+        // Only a saved global route may introduce native recipients. Each group
+        // participates once in the normal weighted/failover plan.
+        if input.topic.is_none() && explicit.is_none() {
+            for (index, target) in policy.targets.iter().enumerate() {
+                if target.channel.as_deref() == Some("inbox") {
+                    let id = format!("inbox:{index}");
+                    let snapshot = InboxTarget {
+                        users: target.inbox_users.clone(),
+                        sender: input.sender.clone(),
+                        speech: target.inbox_speech || input.speech.is_some(),
+                    };
+                    inboxes.insert(id.clone(), serde_json::to_string(&snapshot)?);
+                    candidates.push(CandidateRow::inbox(id));
+                }
+            }
+        }
         groups.push((
             None,
             expand(&candidates, explicit.as_deref().unwrap_or(&policy.targets))?,
@@ -1051,9 +1165,9 @@ pub(crate) async fn enqueue_one(tx: &mut SqliteConnection, input: Submission) ->
                     })
                     .and_then(|sub| sub.encrypted_target.as_deref())
             };
-            sqlx::query("INSERT INTO deliveries(id,route_id,account_id,channel,position,weight,priority,encrypted_target) VALUES(?,?,?,?,?,?,?,?)")
+            sqlx::query("INSERT INTO deliveries(id,route_id,account_id,channel,position,weight,priority,encrypted_target,inbox_target) VALUES(?,?,?,?,?,?,?,?,?)")
                     .bind(new_id()).bind(route_id).bind(account_id).bind(&target.account.channel)
-                    .bind(position as i64).bind(target.weight).bind(target.priority).bind(overrides)
+                    .bind(position as i64).bind(target.weight).bind(target.priority).bind(overrides).bind(inboxes.get(account_id))
                     .execute(&mut *tx).await?;
         }
     }
@@ -1065,6 +1179,7 @@ pub(crate) async fn enqueue_one(tx: &mut SqliteConnection, input: Submission) ->
 
 #[derive(sqlx::FromRow)]
 struct ReplayTarget {
+    inbox_target: Option<String>,
     subscription_id: Option<String>,
     account_id: String,
     channel: String,
@@ -1082,7 +1197,7 @@ async fn replay_targets(
     // Read under the enqueue transaction so unsubscribe, cleanup and worker
     // retries cannot change the recipient set between validation and enqueue.
     let rows = sqlx::query_as(
-        "SELECT r.subscription_id,d.account_id,d.channel,d.encrypted_target
+        "SELECT r.subscription_id,d.account_id,d.channel,d.encrypted_target,d.inbox_target
          FROM deliveries d JOIN routes r ON r.id=d.route_id JOIN messages m ON m.id=r.message_id
          WHERE m.id=? AND m.history_deleted=0 AND d.id IN (SELECT value FROM json_each(?))
          AND d.state IN ('success','exhausted','permanent','dead')
@@ -1101,8 +1216,14 @@ async fn replay_targets(
 fn expand<'a>(candidates: &'a [CandidateRow], targets: &[Target]) -> Result<Vec<Planned<'a>>> {
     let mut selected = HashSet::new();
     let mut output = Vec::new();
-    for target in targets {
+    for (index, target) in targets.iter().enumerate() {
         for candidate in candidates {
+            if candidate.channel == "inbox"
+                && (target.channel.as_deref() != Some("inbox")
+                    || candidate.id != format!("inbox:{index}"))
+            {
+                continue;
+            }
             if target
                 .account_id
                 .as_ref()
@@ -1133,6 +1254,18 @@ fn expand<'a>(candidates: &'a [CandidateRow], targets: &[Target]) -> Result<Vec<
     Ok(output)
 }
 
+async fn start_attempt(
+    tx: &mut SqliteConnection,
+    delivery: &PendingDelivery,
+    now: i64,
+) -> Result<i64> {
+    let n: i64 = sqlx::query_scalar("INSERT INTO attempts(delivery_id,n,started_at) SELECT ?,COALESCE(MAX(n),0)+1,? FROM attempts WHERE delivery_id=? RETURNING n")
+            .bind(&delivery.id).bind(now).bind(&delivery.id).fetch_one(&mut *tx).await?;
+    sqlx::query("UPDATE deliveries SET state='sending',attempts_in_round=attempts_in_round+1,due_at=NULL WHERE id=?")
+            .bind(&delivery.id).execute(&mut *tx).await?;
+    Ok(n)
+}
+
 async fn owns(tx: &mut SqliteConnection, lease: &Lease, now: i64) -> Result<bool> {
     let owned: i64 = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM routes WHERE id=? AND lease_token=? AND lease_until>? AND finished=0)")
         .bind(lease.id).bind(&lease.token).bind(now).fetch_one(tx).await?;
@@ -1149,6 +1282,15 @@ pub(crate) async fn cancel(tx: &mut SqliteConnection, subscription: &str) -> Res
         .bind(subscription).fetch_all(&mut *tx).await?;
     for id in messages {
         update_message(tx, &id).await?;
+    }
+    Ok(())
+}
+
+async fn mark_broadcast_success(tx: &mut SqliteConnection, lease: &Lease) -> Result<()> {
+    let early = sqlx::query("UPDATE routes SET state='success' WHERE id=? AND state='pending' AND json_extract(policy,'$.mode')='broadcast' AND json_extract(policy,'$.success_criteria')='any'")
+                .bind(lease.id).execute(&mut *tx).await?;
+    if early.rows_affected() != 0 {
+        update_message(tx, &lease.message_id).await?;
     }
     Ok(())
 }

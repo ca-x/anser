@@ -95,6 +95,8 @@ export interface OutboundProxy {
   authenticated: boolean;
 }
 export interface Target {
+  inbox_users?: string[];
+  inbox_speech?: boolean;
   channel?: string;
   account_id?: string;
   tag_selector?: string[];
@@ -227,7 +229,7 @@ export class Api {
     }, 65_000);
   }
 
-  async sendInbox(recipient: string, { title, body, format }: Pick<Message, "title" | "body" | "format">, key: string): Promise<Receipt> {
+  async sendInbox(recipient: string | string[], { title, body, format }: Pick<Message, "title" | "body" | "format">, key: string): Promise<Receipt> {
     try {
       const response = await this.submit<{ message_id: string }>("/inbox/send", { title, body, format, recipient }, key);
       return { message_id: response.message_id, status: "success" };

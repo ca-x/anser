@@ -479,3 +479,10 @@ code { overflow-wrap: anywhere; }
 }
 .paired-clients .euiEmptyPrompt__main { padding: 0; }
 .paired-clients :is(.euiEmptyPrompt__icon, .euiEmptyPrompt__content) { margin-inline: 0 auto; }
+.route-target { min-width: 0; border: 1px solid var(--rule); border-radius: 8px; }
+.route-summary { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; padding: 10px 12px; min-height: 44px; }
+.route-summary:hover { background: var(--surface-tint); }
+.route-summary span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.route-fields { padding: 12px; border-top: 1px solid var(--rule); }
+.route-fields summary { cursor: pointer; color: var(--accent); font-size: 14px; padding-block: 8px; }
+.route-fields details .form-grid { margin-top: 10px; }

@@ -3283,9 +3283,9 @@ async fn installed_plugins_group_typed_actions_and_require_global_admin_to_run()
         ("task", "certificate-expiration", "0.2.0"),
         ("task", "wttr-weather", "0.3.0"),
         ("task", "open-meteo-weather", "0.2.0"),
-        ("content_transform", "openai-tts", "0.3.0"),
+        ("content_transform", "openai-tts", "0.4.0"),
         #[cfg(feature = "neutts")]
-        ("content_transform", "neutts", "0.1.0"),
+        ("content_transform", "neutts", "0.2.0"),
     ] {
         assert!(installed.iter().any(|plugin| {
             plugin["id"] == expected
@@ -4070,7 +4070,7 @@ async fn speech_delivery_reuses_audio_for_inbox_and_topic_links() {
             Some(&admin),
             json!({"config": {
                 "server_url":provider_url, "api_key":"fixture-provider", "model":"tts-1",
-                "voice":"alloy", "audio_retention_days":1
+                "voice":"alloy", "audio_retention_days":1, "audio_play_limit":2
             }}),
             StatusCode::OK,
         )
@@ -4133,6 +4133,98 @@ async fn speech_delivery_reuses_audio_for_inbox_and_topic_links() {
         assert_eq!(detail["deliveries"][0]["account_id"], account["id"]);
         assert!(detail["audio_path"].is_string());
     }
+    let before = provider_calls.load(Ordering::SeqCst);
+    let me: Value = server.get("/v1/auth/me", Some(&admin)).await;
+    let other: Value = server.get("/v1/auth/me", Some(&alice)).await;
+    let target =
+        json!({"channel":"inbox","inbox_users":[me["id"],other["id"]],"inbox_speech":true});
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/routes",
+            Some(&admin),
+            json!({"name":"voice","policy":{"targets":[target,{"channel":"inbox","inbox_users":[me["id"]],"inbox_speech":true}]}}),
+            StatusCode::CREATED,
+        )
+        .await;
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/send",
+            Some(&admin),
+            json!({"body":"not allowed","channels":[target]}),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+    let routed: Value = server
+        .json(
+            Method::POST,
+            "/v1/routes/voice/send?wait=true&timeout_ms=5000",
+            Some(&admin),
+            json!({"body":"Automatic voice"}),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(routed["status"], "success");
+    let detail: Value = server
+        .get(
+            &format!("/v1/messages/{}", json_string(&routed, "message_id")),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(detail["inbox_deliveries"], 2);
+    assert!(detail["audio_path"].is_string());
+    for token in [&admin, &alice] {
+        let inbox: Value = server.get("/v1/inbox", Some(token)).await;
+        assert!(
+            inbox["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["body"] == "Automatic voice" && m["audio_path"] == detail["audio_path"])
+        );
+    }
+    assert_eq!(provider_calls.load(Ordering::SeqCst), before + 1);
+    let media = detail["audio_path"].as_str().unwrap();
+    for expected in [StatusCode::OK, StatusCode::NOT_FOUND] {
+        assert_eq!(
+            server
+                .request(Method::GET, media, None)
+                .header("Range", "bytes=0-2")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::PARTIAL_CONTENT
+        );
+        assert_eq!(
+            server
+                .request(Method::POST, &format!("{media}/played"), None)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            server
+                .request(Method::GET, media, None)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            expected
+        );
+    }
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/inbox/send",
+            Some(&admin),
+            json!({"body":"Group","recipient":[BOOTSTRAP_USER,"alice"]}),
+            StatusCode::CREATED,
+        )
+        .await;
     drop(server);
 
     let restarted = Server::start(&database);

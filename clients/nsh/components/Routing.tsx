@@ -20,6 +20,10 @@ import {
   Section,
   Toggle,
 } from "./Controls";
+import { ArrowUp, Pencil, Trash } from "nsh-icon-kubai";
+import { InboxRecipients } from "./InboxRecipients";
+import type { paged } from "../state";
+import type { User } from "../contracts";
 import { RecordRow } from "./Workspace";
 
 const modes = () => [
@@ -34,6 +38,7 @@ const modes = () => [
     title: t("routing.choose_by_weight_then_fail_over"),
   },
 ];
+export function modeTitle(mode: Mode) { return modes().find(item => item.value === mode)?.title ?? mode; }
 const defaults: Required<Retry> = {
   max_attempts: 3,
   backoff: "exponential",
@@ -226,16 +231,36 @@ export function Targets(props: {
   title?: string;
   emptyLabel?: string;
   allowOverrides?: boolean;
+  users?: ReturnType<typeof paged<User & { enabled: boolean }>>;
+  onEditing?: (editing: boolean) => void;
 }) {
   const channel = signal("");
   const account = signal("");
   const tagText = signal("");
   const choose = signal(false);
+  const editing = signal(-1);
+  const advanced = signal(false);
+  const selected = signal<string[]>([]);
+  const speech = signal(false);
+  const inbox = () => channel() === "inbox";
+  const username = (id: string) => props.users?.items().find(u => u.id === id)?.username ?? id;
+  function edit(index = -1) {
+    const row = props.targets[index];
+    editing.set(index);
+    channel.set(row?.channel ?? ""); account.set(row?.account_id ?? "");
+    tagText.set(row?.tag_selector?.join(", ") ?? "");
+    weight.set(row?.weight?.toString() ?? ""); priority.set(row?.priority?.toString() ?? "");
+    advanced.set(Boolean(weight() || priority() || tagText()));
+    selected.set(row?.inbox_users ?? []); speech.set(Boolean(row?.inbox_speech));
+    choose.set(true); props.onEditing?.(true);
+  }
+  function close() { choose.set(false); props.onEditing?.(false); }
   const weight = signal("");
   const priority = signal("");
   const weightValue = () => Number(weight());
   const priorityValue = () => Number(priority());
   const valid = () =>
+    (!inbox() || (selected().length > 0 && selected().length <= 100)) &&
     (Boolean(channel() || account()) || tagsFrom(tagText()).length > 0) &&
     (!weight() ||
       (Number.isInteger(weightValue()) &&
@@ -250,24 +275,20 @@ export function Targets(props: {
     if (!valid()) return;
     const target: Target = {};
     if (channel()) target.channel = channel();
-    if (account()) target.account_id = account();
-    const tags = tagsFrom(tagText());
-    if (tags.length) target.tag_selector = tags;
+    if (inbox()) {
+      target.inbox_users = selected(); target.inbox_speech = speech();
+    } else {
+      if (account()) target.account_id = account();
+      const tags = tagsFrom(tagText());
+      if (tags.length) target.tag_selector = tags;
+    }
     if (props.allowOverrides && weight()) target.weight = weightValue();
     if (props.allowOverrides && priority()) target.priority = priorityValue();
-    if (
-      !props.targets.some(
-        (existing) => JSON.stringify(existing) === JSON.stringify(target),
-      )
-    ) {
-      props.onChange([...props.targets, target]);
-    }
-    channel.set("");
-    account.set("");
-    tagText.set("");
-    weight.set("");
-    priority.set("");
-    choose.set(false);
+    const next = [...props.targets];
+    if (editing() >= 0) next[editing()] = target;
+    else if (!next.some(row => JSON.stringify(row) === JSON.stringify(target))) next.push(target);
+    props.onChange(next);
+    close();
   }
 
   return (
@@ -278,7 +299,7 @@ export function Targets(props: {
       <Each of={props.targets} key={(target) => JSON.stringify(target)}>
         {(target, index) => (
           <RecordRow
-            title={selectorTitle(
+            title={target().channel === "inbox" ? t("routes.personal") : selectorTitle(
               target(),
               props.accounts.find((item) => item.id === target().account_id)
                 ?.name,
@@ -291,6 +312,8 @@ export function Targets(props: {
                 : undefined,
             )}
             subtitle={[
+              target().inbox_users?.map(username).join(", "),
+              target().inbox_speech ? t("routes.speech") : "",
               target().weight == null
                 ? ""
                 : t("routing.target_weight", { weight: target().weight! }),
@@ -302,11 +325,12 @@ export function Targets(props: {
               .join(" · ")}
             status={
               <View class="flex-row flex-wrap items-center gap-1">
+                <Action label={t("routes.edit")} kind="quiet" iconOnly icon={Pencil} disabled={choose()} onPress={() => edit(index())} />
                 <If when={props.allowOverrides}>
                   <Action
                     label={t("routing.move_up")}
                     kind="quiet"
-                    disabled={index() === 0}
+                    iconOnly icon={ArrowUp} disabled={choose() || index() === 0}
                     onPress={() => {
                       const targets = [...props.targets];
                       const i = index();
@@ -321,7 +345,7 @@ export function Targets(props: {
                   />
                 </If>
                 <Action
-                  label={t("routing.remove")}
+                  label={t("routing.remove")} iconOnly icon={Trash} disabled={choose()}
                   kind="quiet"
                   onPress={() =>
                     props.onChange(
@@ -342,7 +366,7 @@ export function Targets(props: {
           <Action
             label={t("routing.add_target")}
             class="self-start"
-            onPress={() => choose.set(true)}
+            onPress={() => edit()}
           />
         }
       >
@@ -352,6 +376,7 @@ export function Targets(props: {
             value={channel()}
             items={[
               { value: "", title: t("routing.any_channel") },
+              ...(props.users ? [{ value: "inbox", title: t("routes.personal") }] : []),
               ...props.channels.filter((entry) => entry.egress_enabled !== false).map((entry) => ({
                 value: entry.id,
                 title: channelName(entry.id, entry.display_name),
@@ -362,7 +387,11 @@ export function Targets(props: {
               account.set("");
             }}
           />
-          <Choice
+          <If when={inbox()}>
+            <If when={props.users}>{(users) => <InboxRecipients users={users()} selected={selected()} onChange={selected.set} />}</If>
+            <Toggle label={t("routes.speech")} checked={speech()} onChange={speech.set} />
+          </If>
+          <If when={!inbox()}><Choice
             label={t("common.account")}
             value={account()}
             items={[
@@ -376,14 +405,17 @@ export function Targets(props: {
                 })),
             ]}
             onChange={(value) => account.set(value ?? "")}
-          />
-          <Field
+          /></If>
+          <If when={!inbox() || props.allowOverrides}>
+            <Toggle label={t("routes.advanced")} checked={advanced()} onChange={advanced.set} />
+          </If>
+          <If when={advanced() && !inbox()}><Field
             label={t("routing.account_tags")}
             value={tagText()}
             onChange={tagText.set}
             hint={t("common.separate_multiple_tags_with_commas")}
-          />
-          <If when={props.allowOverrides}>
+          /></If>
+          <If when={advanced() && props.allowOverrides}>
             <View class="gap-3 md:flex-row">
               <View class="flex-1">
                 <Field
@@ -405,14 +437,14 @@ export function Targets(props: {
           </If>
           <View class="flex-row flex-wrap gap-2">
             <Action
-              label={t("routing.add")}
+              label={t(editing() >= 0 ? "routes.apply" : "routing.add")}
               kind="primary"
               disabled={!valid()}
               onPress={add}
             />
             <Action
               label={t("common.cancel")}
-              onPress={() => choose.set(false)}
+              onPress={close}
               kind="quiet"
             />
           </View>

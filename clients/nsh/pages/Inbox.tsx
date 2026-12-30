@@ -1,3 +1,4 @@
+import { Play, Reply } from "nsh-icon-kubai";
 import { t } from "nsh/i18n";
 import { announce, cleanup, List, signal, Text, View } from "nsh";
 import { Input, InputGroup, InputGroupAddon, InputGroupButton, TabsTrigger } from "nsh-ui";
@@ -25,7 +26,8 @@ import {
   messagePreview,
   WorkspacePage,
 } from "../components/Workspace";
-import { operation } from "../state";
+import { InboxRecipients } from "../components/InboxRecipients";
+import { operation, paged } from "../state";
 
 function sender(item: InboxItem) {
   return item.from_username
@@ -153,32 +155,35 @@ export function InboxDetail(props: {
             >
               {message().title.trim() || t(canPlaySpeech(message().audio_path) ? "speech.notification" : "history.notification")}
             </Text>
-            <Hint>
-              {sender(message())} / {localTime(message().created_at)}
-            </Hint>
+            <View class="flex-row flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+              <Text class="text-sm font-medium text-foreground">{sender(message())}</Text>
+              <Hint>{localTime(message().created_at)}</Hint>
+            </View>
             <If when={speechBody(message().body, message().audio_path)}>
               {(body) => (
                 <View selectable>
-                  <Text class="text-base leading-6 text-foreground">
+                  <Text class="text-base leading-7 text-foreground">
                     {body()}
                   </Text>
                 </View>
               )}
             </If>
+            <View class="flex-row flex-wrap items-center gap-2">
             <If when={canPlaySpeech(message().audio_path)}>
-              <Action label={t("speech.play")} onPress={() => props.speech.replay(props.api.origin, message())} class="self-start" />
-            </If>
-            <If when={message().interaction_id}>
-              <InteractionControls api={props.api} id={props.id} />
+              <Action icon={Play} label={t("speech.play")} onPress={() => props.speech.replay(props.api.origin, message())} class="self-start" />
             </If>
             <If when={message().from_username}>
               {(username) => (
                 <Action
-                  label={t("inbox.reply_to", { username: username() })}
+                  kind="quiet" icon={Reply} label={t("inbox.reply_to", { username: username() })}
                   onPress={() => props.onReply(username())}
                   class="self-start"
                 />
               )}
+            </If>
+            </View>
+            <If when={message().interaction_id}>
+              <InteractionControls api={props.api} id={props.id} />
             </If>
             <If when={message().read_at == null && action.problem()}>
               <Action
@@ -258,6 +263,8 @@ function InteractionControls(props: { api: AnserApi; id: number }) {
 
 export function inboxDraft(fixedRecipient = "") {
   const recipient = signal(fixedRecipient);
+  const multiple = signal(false);
+  const selected = signal<string[]>([]);
   const title = signal("");
   const body = signal("");
   const format = signal<Format>("text");
@@ -271,11 +278,11 @@ export function inboxDraft(fixedRecipient = "") {
 
   const canSubmit = () =>
     !busy() &&
-    Boolean(recipient().trim()) &&
+    (multiple() ? selected().length > 0 : Boolean(recipient().trim())) &&
     Boolean(title().trim() || body().trim());
 
   async function submit(api: AnserApi) {
-    const target = fixedRecipient || recipient().trim();
+    const target = multiple() ? selected() : fixedRecipient || recipient().trim();
     if (!canSubmit()) return;
     busy.set(true);
     problem.set("");
@@ -289,7 +296,7 @@ export function inboxDraft(fixedRecipient = "") {
       pending = undefined;
       title.set("");
       body.set("");
-      sent.set({ recipient: target, messageId: receipt.message_id });
+      sent.set({ recipient: Array.isArray(target) ? target.join(", ") : target, messageId: receipt.message_id });
     } catch (error) {
       problem.set(messageFor(error));
     } finally {
@@ -297,7 +304,7 @@ export function inboxDraft(fixedRecipient = "") {
     }
   }
   return {
-    recipient,
+    recipient, multiple, selected,
     fixedRecipient,
     title,
     body,
@@ -319,7 +326,7 @@ export function InboxSend(props: {
   onDelivery: (id: string) => void;
 }) {
   const {
-    recipient,
+    recipient, multiple, selected,
     fixedRecipient,
     title,
     body,
@@ -378,12 +385,23 @@ export function InboxSend(props: {
         <If
           when={fixedRecipient}
           else={
-            <Field
+            <View class="gap-3">
+              <If when={props.canSendSpeech}><Toggle label={t("inbox.pick")} checked={multiple()} disabled={busy()} onChange={multiple.set} /></If>
+              <If when={multiple()} else={<Field
               label={t("inbox.recipient_username")}
               value={recipient()}
               onChange={recipient.set}
               disabled={busy()}
-            />
+            />}>
+                {() => {
+                  const users = paged(props.api.recipients.bind(props.api));
+                  return <View class="gap-2">
+                    <Problem message={users.problem()} />
+                    <InboxRecipients users={users} selected={selected()} byName onChange={selected.set} disabled={busy()} />
+                  </View>;
+                }}
+              </If>
+            </View>
           }
         >
           {(username) => (

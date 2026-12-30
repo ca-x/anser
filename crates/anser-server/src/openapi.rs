@@ -288,6 +288,10 @@ pub async fn document(
             "/v1/speech/audio/{file}",
             &["GET / Play a retained voice notification"],
         ),
+        (
+            "/v1/speech/audio/{file}/played",
+            &["POST / Report one completed playback using the media URL"],
+        ),
         ("/v1/statistics", &["GET / Queue statistics"]),
         ("/v1/metrics", &["GET / Prometheus metrics"]),
     ] {
@@ -300,6 +304,7 @@ pub async fn document(
                     | "/v1/info"
                     | "/v1/auth/login"
                     | "/v1/auth/pair/exchange"
+                    | "/v1/speech/audio/{file}/played"
                     | "/v1/speech/audio/{file}"
             );
             let mut method_params: Vec<_> = path.split('/').filter_map(|segment| segment.strip_prefix('{')?.strip_suffix('}'))
@@ -381,6 +386,7 @@ pub async fn document(
             }
             if method == "DELETE"
                 || path.ends_with("/logout")
+                || path.ends_with("/played")
                 || path.ends_with("/read")
                 || (method == "PUT" && path == "/v1/schedules/{id}")
             {
@@ -742,6 +748,7 @@ fn schemas() -> Value {
     let delivery_status =
         json!({"type":"string","enum":["pending","sending","success","failed","dead","cancelled"]});
     let strings = json!({"type":"array","items":string});
+    let recipients = json!({"oneOf":[string,{"type":"array","items":string,"uniqueItems":true,"minItems":1,"maxItems":100}]});
     let key_fields = json!({"name":string,"scopes":{"type":"array","items":{"type":"string","enum":["send","subscribe","admin"]}},"topic_prefix":string,"expires_at":time});
     let account_fields = json!({"name":string,"channel":string,"enabled":boolean,"tags":strings,"weight":integer,"priority":integer,"rate_limit":{"type":"integer","nullable":true,"minimum":1},"proxy_id":{"type":"string","nullable":true,"description":"Proxy profile used at delivery. Omit when updating to preserve the assignment. Null clears it."}});
     let mut account_in = account_fields.clone();
@@ -824,7 +831,7 @@ fn schemas() -> Value {
             },
             "TemplateInput":{"type":"object","required":["name","format"],"properties":template_fields},
             "Template":{"type":"object","required":["id","name","title","body","format","variables","shared","builtin","can_edit","created_at","updated_at"],"properties":template_output},
-            "Target":{"type":"object","properties":{"channel":string,"account_id":string,"tag_selector":strings,"priority":integer,"weight":integer}},
+            "Target":{"type":"object","properties":{"channel":string,"account_id":string,"inbox_users":strings,"inbox_speech":boolean,"tag_selector":strings,"priority":integer,"weight":integer}},
             "Strategy":{"type":"object","properties":{"mode":mode,"retry":reference("Retry"),"success_criteria":success}},
             "NamedRoute":{"type":"object","required":["name","policy"],"properties":{"name":{"type":"string","maxLength":64},"policy":reference("Policy")}},
             "Policy":{"type":"object","properties":{"mode":mode,"targets":{"type":"array","items":reference("Target")},"retry":reference("Retry"),"success_criteria":success}},
@@ -951,13 +958,13 @@ fn schemas() -> Value {
                 "config_revision":string,
                 "message":reference("Message"),
                 "destination":{"oneOf":[
-                    {"type":"object","required":["kind","username"],"properties":{"kind":{"const":"inbox"},"username":string}},
+                    {"type":"object","required":["kind","username"],"properties":{"kind":{"const":"inbox"},"username":recipients}},
                     {"type":"object","required":["kind","name"],"properties":{"kind":{"const":"route"},"name":string}},
                     {"type":"object","required":["kind","name"],"properties":{"kind":{"const":"topic"},"name":string}},
                     {"type":"object","required":["kind"],"properties":{"kind":{"const":"channels"}}}
                 ]}
             }},
-            "InboxSend":{"allOf":[reference("Message"),{"type":"object","required":["recipient"],"properties":{"recipient":string}}]},
+            "InboxSend":{"allOf":[reference("Message"),{"type":"object","required":["recipient"],"properties":{"recipient":recipients}}]},
             "InboxItem":{"type":"object","properties":{"id":integer,"from_username":string,"topic":string,"title":string,"body":string,"format":string,"created_at":time,"audio_path":{"type":"string","description":"Same-server path to an unexpired MP3, present for voice notifications"},"read_at":time,"interaction_id":string}}
         }),
     ] {

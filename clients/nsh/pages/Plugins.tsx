@@ -65,7 +65,7 @@ const pluginKinds = ["channel", "task", "content_transform"] as const;
 export function Plugins(props: {
   api: AnserApi;
   channels: Channel[];
-  onBack: () => void;
+  onBack?: () => void;
   onOpen: (channel: Channel) => void;
   onRefresh: (channels: Channel[]) => void;
 }) {

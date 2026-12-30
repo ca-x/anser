@@ -8,6 +8,7 @@ pub struct SpeechWrite {
     pub token: String,
     pub bytes: Vec<u8>,
     pub retention_ms: i64,
+    pub play_limit: u16,
 }
 
 impl SpeechWrite {
@@ -24,12 +25,13 @@ impl SpeechWrite {
     ) -> Result<()> {
         let expires = now.saturating_add(retention_ms.min(self.retention_ms));
         sqlx::query(
-            "INSERT INTO notification_audio (message_id, token, bytes, expires_at) VALUES(?,?,?,?)",
+            "INSERT INTO notification_audio (message_id, token, bytes, expires_at, plays_left) VALUES(?,?,?,?,NULLIF(?,0))",
         )
         .bind(message_id)
         .bind(self.token)
         .bind(self.bytes)
         .bind(expires)
+        .bind(self.play_limit)
         .execute(tx)
         .await?;
         Ok(())
@@ -63,6 +65,12 @@ impl Store {
         .fetch_optional(&self.0)
         .await?;
         Ok(entry.map(|(message_id, status)| anser_core::api::Receipt { message_id, status }))
+    }
+
+    pub async fn speech_played(&self, token: &str) -> Result<()> {
+        sqlx::query("UPDATE notification_audio SET plays_left=plays_left-1 WHERE token=? AND plays_left>0 AND expires_at>?")
+            .bind(token).bind(now_ms()).execute(&self.0).await?;
+        Ok(())
     }
 
     pub async fn speech_audio(&self, token: &str) -> Result<Vec<u8>> {

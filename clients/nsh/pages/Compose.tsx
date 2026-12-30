@@ -234,7 +234,6 @@ export function Compose(props: {
   servers: Servers;
   connections: AnserApi[];
   onConnectServer: (origin: string) => void;
-  onManageServers: () => void;
   onBack?: () => void;
   onAccepted: (id: string) => void;
   onServerDelivery?: (origin: string, id: string) => void;
@@ -410,18 +409,17 @@ export function Compose(props: {
           </Each>
         </Section>
       </If>
-      <Section title={t("compose.recipients")}>
+      <Panel>
         <If when={!props.fixedTopic && !topic()}>
-          <View class="flex-row flex-wrap items-center justify-between gap-2">
+          <View class="flex-row flex-wrap items-center gap-3">
             <Text class="text-sm font-semibold text-foreground">{t("servers.destinations")}</Text>
-            <Action label={t("servers.manage")} kind="quiet" onPress={props.onManageServers} disabled={busy()} />
-          </View>
           <ServerTags
             items={props.servers.items()}
             selected={selected()}
             disabled={busy()}
             onToggle={(origin) => { route.set(""); props.draft.servers.set(toggleOrigin(selected(), origin)); }}
           />
+          </View>
           <If when={!local()}><Hint>{t("servers.route_hint")}</Hint></If>
           <Each of={missing()}>
             {(origin) => (
@@ -432,6 +430,8 @@ export function Compose(props: {
             )}
           </Each>
         </If>
+        <View class="gap-3 md:flex-row">
+          <View class="min-w-0 md:flex-1">
         <If
           when={props.fixedTopic}
           else={
@@ -462,7 +462,9 @@ export function Compose(props: {
             </Text>
           )}
         </If>
-        <If when={local() && !topic() && !props.fixedTopic}>
+          </View>
+        <If when={local() && !topic() && !props.fixedTopic && (routes.items().length || route() || routes.problem() || routes.next())}>
+          <View class="min-w-0 gap-2 md:flex-1">
           <If when={routes.items().length || route()}>
             <Choice label={t("compose.route")} value={route()} disabled={busy()}
               items={[
@@ -477,7 +479,9 @@ export function Compose(props: {
             <Action label={routes.problem() ? t("common.refresh") : t("compose.more_routes")} kind="quiet"
               disabled={busy() || routes.loading()} onPress={() => void (routes.problem() ? routes.reload() : routes.more())} />
           </If>
+          </View>
         </If>
+        </View>
         <If
           when={needsTopicPassword() || (props.fixedTopic?.protected ??
             topics?.items().find((item) => item.name === topic())?.protected)}
@@ -505,7 +509,7 @@ export function Compose(props: {
         <If when={topic() || props.fixedTopic}>
           <Hint>{t("servers.topic_on", { name: props.servers.label(props.api.origin) })}</Hint>
         </If>
-      </Section>
+      </Panel>
       <Panel>
         <Field
           label={t("common.title")}

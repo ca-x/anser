@@ -100,11 +100,12 @@ function RouteEditor({ api, route, close, done }: { api: Api; route: Route | "ne
   const form = useId();
   const channels = useResource<Page<Channel>>(api, "/channels");
   const accounts = usePage<Account>(api, "/accounts");
+  const users = usePage<User>(api, "/users");
   const [name, setName] = useState(route === "new" ? "" : route.name);
   const [value, setValue] = useState(route === "new" ? baselinePolicy : route.policy);
   const task = useMutation();
   return <Drawer title={route === "new" ? t("新增路由") : name || t("默认路由")} close={close} size="l"
-    footer={<EuiButton fill form={form} type="submit" isLoading={task.busy}>{route !== "new" && !name ? t("保存默认路由") : t("保存路由")}</EuiButton>}>
+    footer={<EuiButton fill form={form} type="submit" disabled={value.targets.some(item => item.channel === "inbox" && !item.inbox_users?.length)} isLoading={task.busy}>{route !== "new" && !name ? t("保存默认路由") : t("保存路由")}</EuiButton>}>
     <form id={form} className="stack" onSubmit={(event) => {
       event.preventDefault();
       void task.run(async () => {
@@ -113,11 +114,11 @@ function RouteEditor({ api, route, close, done }: { api: Api; route: Route | "ne
         done(name);
       });
     }}>
-      <Failure message={task.error ?? channels.error ?? accounts.error} />
+      <Failure message={task.error ?? channels.error ?? accounts.error ?? users.error} />
       {route === "new" && <EuiFormRow label={t("路由名称")} fullWidth helpText={t("最多 64 个字符，可用中文、字母、数字、点、下划线和连字符。") }>
         <EuiFieldText required fullWidth maxLength={64} value={name} onChange={(event) => setName(event.target.value)} />
       </EuiFormRow>}
-      <PolicyFields value={value} update={setValue} channels={channels.data?.items ?? []} accounts={accounts.items} />
+      <PolicyFields users={users} value={value} update={setValue} channels={channels.data?.items ?? []} accounts={accounts.items} />
       {accounts.next && <EuiButtonEmpty size="xs" onClick={() => void accounts.loadMore()}>{t("加载更多可选账号")}</EuiButtonEmpty>}
     </form>
   </Drawer>;

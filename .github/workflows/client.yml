@@ -4,6 +4,11 @@ on:
   pull_request:
     paths: ["clients/nsh/**", "crates/anser-blink1/**", "vendor/blink1rs/**", "anser-plugins/blink1/schema.json", ".github/workflows/client.yml", ".github/actions/setup-macos/**", ".github/scripts/nsh-icon.py"]
   workflow_call:
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
   workflow_dispatch:
 
 permissions:
@@ -20,7 +25,7 @@ jobs:
           - {runner: ubuntu-24.04, platform: macos, arch: x86_64, target: x86_64-apple-darwin}
           - {runner: windows-2025, platform: windows, arch: x86_64, target: ""}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
@@ -101,6 +106,28 @@ jobs:
           node clients/nsh/tests/web-package.mjs "$RUNNER_TEMP/nsh-ts/node_modules/playwright-core/index.mjs" "$url"
           cp clients/nsh/LICENSE-Kubai.txt "$web_dir/"
           tar -C "$web_dir" -czf client-dist/anser-client-web.tar.gz .
+      - name: Sign Android ARM64 APK for release
+        if: matrix.platform == 'linux' && github.ref_type == 'tag' && github.event_name == 'push'
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          NSH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          store="$RUNNER_TEMP/anser.p12"
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "${KEYSTORE_B64:?Missing Android release key}" | base64 -d > "$store"
+          unset KEYSTORE_B64
+          : "${NSH_KEYSTORE_PASSWORD:?Missing Android signing password}"
+          rustup target add aarch64-linux-android
+          out="$RUNNER_TEMP/client-android"
+          nsh package clients/nsh --target android --abi arm64-v8a --out "$out" --keystore "$store" --key-alias anser
+          unset NSH_KEYSTORE_PASSWORD
+          mapfile -t apks < <(find "$out" -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$tools" verify --print-certs "${apks[0]}" | grep -Fi 'certificate SHA-256 digest: b401109c3b0f8928a5b7eb3d7e6c5a2fb53ed0f0323e0dd8c328ff130f017844'
+          cp "${apks[0]}" client-dist/anser-client-android-arm64.apk
       - uses: ./.github/actions/setup-macos
         if: matrix.platform == 'macos'
         with:

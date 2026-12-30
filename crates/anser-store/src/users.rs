@@ -306,7 +306,7 @@ impl Store {
             "SELECT i.id,i.from_username,i.topic,i.title,i.body,i.format,i.created_at,i.read_at,
               '/v1/speech/audio/' || audio.token || '.mp3' AS audio_path, a.id AS interaction_id
              FROM inbox i LEFT JOIN interactions a ON a.inbox_id=i.id
-             LEFT JOIN notification_audio audio ON i.message_id=audio.message_id
+             LEFT JOIN notification_audio audio ON i.include_audio=1 AND i.message_id=audio.message_id
              AND audio.expires_at>",
         );
         values
@@ -349,6 +349,16 @@ impl Store {
         affected(result.rows_affected())
     }
 
+    pub async fn enabled_inbox_users(&self, ids: &[String]) -> Result<bool> {
+        let n: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users WHERE enabled=1 AND id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(serde_json::to_string(ids)?)
+        .fetch_one(&self.0)
+        .await?;
+        Ok(n == ids.len() as i64)
+    }
+
     pub async fn send_inbox(
         &self,
         key_id: &str,
@@ -361,7 +371,7 @@ impl Store {
         self.send_inbox_with_speech(
             key_id,
             sender,
-            recipient,
+            &[recipient],
             InboxSpeech {
                 message,
                 speech: None,
@@ -376,7 +386,7 @@ impl Store {
         &self,
         key_id: &str,
         sender: Option<&str>,
-        recipient: &str,
+        recipient: &[&str],
         input: InboxSpeech<'_>,
         idempotency_key: Option<&str>,
         retention_ms: i64,
@@ -436,7 +446,7 @@ pub(crate) async fn enqueue_inbox(
     tx: &mut sqlx::SqliteConnection,
     key_id: &str,
     sender: Option<&str>,
-    recipient: &str,
+    recipient: &[&str],
     input: InboxSpeech<'_>,
     now: i64,
     retention_ms: i64,
@@ -446,15 +456,15 @@ pub(crate) async fn enqueue_inbox(
     let format = serde_json::to_value(message.format)?;
     let message_id = new_id();
     sqlx::query("INSERT INTO messages(id,key_id,body,request,status,inbox_deliveries,inbox_recipient,created_at,retain_until)
-        VALUES(?1,?2,?3,?3,'success',1,?4,?5,?6)")
-        .bind(&message_id).bind(key_id).bind(body).bind(recipient).bind(now).bind(now.saturating_add(retention_ms))
+        VALUES(?1,?2,?3,?3,'success',?4,?5,?6,?7)")
+        .bind(&message_id).bind(key_id).bind(body).bind(recipient.len() as i64).bind(match recipient { [one]=>Some(*one), _=>None }).bind(now).bind(now.saturating_add(retention_ms))
         .execute(&mut *tx).await?;
     if let Some(speech) = speech {
         speech.insert(tx, &message_id, now, retention_ms).await?;
     }
-    let id = sqlx::query_scalar(
+    let ids: Vec<i64> = sqlx::query_scalar(
         "INSERT INTO inbox(user_id,message_id,from_username,title,body,format,created_at)
-        SELECT id,?,?,?,?,?,? FROM users WHERE username=? AND enabled=1 RETURNING id",
+        SELECT id,?,?,?,?,?,? FROM users WHERE username IN (SELECT value FROM json_each(?)) AND enabled=1 RETURNING id",
     )
     .bind(&message_id)
     .bind(sender)
@@ -462,10 +472,12 @@ pub(crate) async fn enqueue_inbox(
     .bind(&message.body)
     .bind(format.as_str().unwrap_or("text"))
     .bind(now)
-    .bind(recipient)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(DataError::Missing)?;
+    .bind(serde_json::to_string(recipient)?)
+    .fetch_all(&mut *tx).await?;
+    if ids.len() != recipient.len() {
+        return Err(DataError::Missing);
+    }
+    let id = *ids.first().ok_or(DataError::Missing)?;
     Ok(InboxReceipt { id, message_id })
 }
 

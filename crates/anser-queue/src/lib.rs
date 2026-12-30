@@ -31,6 +31,14 @@ pub struct Limits {
     pub retention_ms: i64,
 }
 
+pub type SpeechFuture<'a> = std::pin::Pin<
+    Box<dyn Future<Output = Result<anser_store::speech::SpeechWrite, SendError>> + Send + 'a>,
+>;
+pub trait InboxService: Send + Sync {
+    fn synthesize(&self, message: Message) -> SpeechFuture<'_>;
+    fn wake(&self);
+}
+
 pub struct Workers {
     stop: CancellationToken,
     tasks: Vec<JoinHandle<()>>,
@@ -42,6 +50,7 @@ impl Workers {
         host: Arc<ChannelHost>,
         cipher: Arc<Cipher>,
         limits: Limits,
+        inbox: Arc<dyn InboxService>,
     ) -> Self {
         let stop = CancellationToken::new();
         let context = Arc::new(Context {
@@ -49,6 +58,7 @@ impl Workers {
             host,
             cipher,
             limits,
+            inbox,
             total: Semaphore::new(limits.concurrency),
             per_account: Mutex::new(HashMap::new()),
             per_channel: Mutex::new(HashMap::new()),
@@ -76,6 +86,7 @@ impl Workers {
 }
 
 struct Context {
+    inbox: Arc<dyn InboxService>,
     store: Arc<Store>,
     host: Arc<ChannelHost>,
     cipher: Arc<Cipher>,
@@ -133,9 +144,15 @@ async fn run_route(context: Arc<Context>, lease: Arc<Lease>) -> anser_store::Res
     }
 
     let message = Arc::new(context.store.message_body(&lease.message_id).await?);
+    // Inbox groups share one recording. Commit it before reserving the next
+    // group, without serializing unrelated channel deliveries.
+    let mut inbox_selected = false;
     let selected: std::collections::HashSet<_> = plan
         .send
         .into_iter()
+        .filter(|&index| {
+            deliveries[index].channel != "inbox" || !std::mem::replace(&mut inbox_selected, true)
+        })
         .take(context.limits.concurrency.min(16))
         .collect();
     let mut jobs = JoinSet::new();
@@ -214,6 +231,7 @@ fn decision(
         .iter()
         .map(|delivery| {
             if matches!(delivery.state.as_str(), "ready" | "waiting")
+                && delivery.channel != "inbox"
                 && !available(&delivery.channel)
             {
                 paused = true;
@@ -260,7 +278,7 @@ async fn send_one(
     message: Arc<Message>,
     delivery: PendingDelivery,
 ) -> anser_store::Result<()> {
-    if !context.host.egress_available(&delivery.channel) {
+    if delivery.channel != "inbox" && !context.host.egress_available(&delivery.channel) {
         return context.store.defer(&lease, &delivery, 500).await;
     }
     let channel = limiter(
@@ -285,9 +303,41 @@ async fn send_one(
     if now >= lease.deadline {
         return Ok(());
     }
-    let Slot::Started { n, account, proxy } = context.store.reserve(&lease, &delivery).await?
-    else {
-        return Ok(());
+    let (n, account, proxy) = match context.store.reserve(&lease, &delivery).await? {
+        Slot::Started { n, account, proxy } => (n, account, proxy),
+        Slot::Inbox { n, synthesize } => {
+            let audio = if synthesize {
+                match tokio::time::timeout(
+                    duration((lease.deadline - now_ms()).min(60_000)),
+                    context.inbox.synthesize((*message).clone()),
+                )
+                .await
+                .unwrap_or_else(|_| {
+                    Err(SendError::new(
+                        "speech_timeout",
+                        "Speech synthesis timed out",
+                        true,
+                    ))
+                }) {
+                    Ok(audio) => Some(audio),
+                    Err(error) => {
+                        return record_result(&context, &lease, &policy, &delivery, n, Err(error))
+                            .await;
+                    }
+                }
+            } else {
+                None
+            };
+            if context
+                .store
+                .finish_inbox(&lease, &delivery, n, &message, audio)
+                .await?
+            {
+                context.inbox.wake();
+            }
+            return Ok(());
+        }
+        _ => return Ok(()),
     };
     let timeout = duration((lease.deadline - now_ms()).min(15_000));
     let send = async {
@@ -354,6 +404,16 @@ async fn send_one(
                 true,
             ))
         });
+    record_result(&context, &lease, &policy, &delivery, n, result).await
+}
+async fn record_result(
+    context: &Context,
+    lease: &Lease,
+    policy: &Policy,
+    delivery: &PendingDelivery,
+    n: i64,
+    result: Result<(), SendError>,
+) -> anser_store::Result<()> {
     let now = now_ms();
     let outcome = match &result {
         Ok(()) => Outcome {
@@ -392,10 +452,7 @@ async fn send_one(
             }
         }
     };
-    context
-        .store
-        .record(&lease, &delivery, n, now, outcome)
-        .await
+    context.store.record(lease, delivery, n, now, outcome).await
 }
 
 fn limiter(

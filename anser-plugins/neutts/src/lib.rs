@@ -45,7 +45,12 @@ const VOICES: &[(&str, &str, &str)] = &[
     ("chloe", "French · female", "法语 · 女声"),
     ("louis", "French · male", "法语 · 男声"),
 ];
-const FIELDS: &[&str] = &["voice", "default_speech", "audio_retention_days"];
+const FIELDS: &[&str] = &[
+    "voice",
+    "default_speech",
+    "audio_retention_days",
+    "audio_play_limit",
+];
 static SLOT: Semaphore = Semaphore::const_new(1);
 
 #[derive(Default)]
@@ -58,6 +63,8 @@ struct Settings {
     #[serde(rename = "default_speech")]
     _default_speech: Option<bool>,
     audio_retention_days: Option<u16>,
+    #[serde(rename = "audio_play_limit")]
+    _audio_play_limit: Option<u16>,
 }
 
 fn settings(value: &Value) -> Result<Settings, SendError> {
@@ -95,7 +102,8 @@ impl Plugin for NeuTts {
                 "properties":{
                     "voice":{"type":"string","enum":voices,"default":"mei","x-anser-ui":{"option_labels":labels,"label":{"en":"Voice","zh-CN":"音色"}}},
                     "default_speech":{"type":"boolean","default":false,"x-anser-ui":{"label":{"en":"Use for voice notifications instead of OpenAI TTS","zh-CN":"替代 OpenAI TTS，作为默认语音通知引擎"}}},
-                    "audio_retention_days":{"type":"integer","minimum":1,"maximum":MAX_AUDIO_RETENTION_DAYS,"default":DEFAULT_AUDIO_RETENTION_DAYS,"x-anser-ui":{"label":{"en":"Audio retention (days)","zh-CN":"音频保留天数"}}}
+                    "audio_play_limit":{"type":"integer","minimum":0,"maximum":65535,"default":0,"x-anser-ui":{"label":{"en":"Delete after plays (0: unlimited)","zh-CN":"播放几次后删除（0 不限）"},"description":{"en":"New recordings only. Completed plays across all recipients share this limit. Expiry still applies.","zh-CN":"仅对新音频生效，所有收件人合计，按客户端上报的播放完成次数计。保留天数仍生效。"}}},
+            "audio_retention_days":{"type":"integer","minimum":1,"maximum":MAX_AUDIO_RETENTION_DAYS,"default":DEFAULT_AUDIO_RETENTION_DAYS,"x-anser-ui":{"label":{"en":"Audio retention (days)","zh-CN":"音频保留天数"}}}
                 }
             })).with_editor(ConfigEditor::new(FIELDS))
     }

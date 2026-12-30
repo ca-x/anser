@@ -102,6 +102,8 @@ export interface ProxyProfileInput {
 }
 
 export interface Target {
+  inbox_users?: string[];
+  inbox_speech?: boolean;
   channel?: string;
   account_id?: string;
   tag_selector?: string[];
@@ -124,6 +126,8 @@ export interface Strategy {
   retry?: Retry;
   success_criteria?: Criteria;
 }
+
+export interface NamedRoute { name: string; policy: Policy }
 
 export interface Policy extends Strategy {
   mode: Mode;

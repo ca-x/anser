@@ -10,16 +10,9 @@ import {
 import { t } from "nsh/i18n";
 import type { AnserApi } from "../api";
 import logo from "../assets/logo.png";
-import { Panel } from "../components/Controls";
-import { WorkspacePage } from "../components/Workspace";
-
-export function About(props: { api: AnserApi; onBack: () => void }) {
-  return (
-    <WorkspacePage title={t("about.title")} back={props.onBack}>
-      <AboutContent api={props.api} />
-    </WorkspacePage>
-  );
-}
+import { Action, Panel } from "../components/Controls";
+import { promptForUpdate } from "nsh/updater";
+import { platform, signal } from "nsh";
 
 export function AboutContent(props: { api?: AnserApi }) {
   const server = resource(
@@ -39,6 +32,11 @@ export function AboutContent(props: { api?: AnserApi }) {
           easing: [0.23, 1, 0.32, 1],
         },
   });
+  const checking = signal(false);
+  async function check() {
+    checking.set(true);
+    try { await promptForUpdate(); } finally { checking.set(false); }
+  }
   const clientVersion = appInfo().version;
 
   return (
@@ -48,7 +46,7 @@ export function AboutContent(props: { api?: AnserApi }) {
           src={logo}
           fadeDuration={0}
           accessibilityElementsHidden
-          class="size-28"
+          class="size-20"
           style={motion.style}
         />
         <Text class="text-2xl font-semibold text-foreground">
@@ -70,6 +68,9 @@ export function AboutContent(props: { api?: AnserApi }) {
               }
             />
           </View>
+        </If>
+        <If when={platform.os !== "web"}>
+          <Action label={t(checking() ? "about.checking" : "about.check")} disabled={checking()} onPress={check} />
         </If>
       </Panel>
     </View>

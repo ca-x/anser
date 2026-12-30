@@ -31,7 +31,6 @@ export function Topics(props: {
   admin?: boolean;
   onOpen: (topic: Topic) => void;
   onCreate: () => void;
-  onDefault: () => void;
 }) {
   const list = paged(props.api.topics.bind(props.api));
   return (
@@ -44,12 +43,6 @@ export function Topics(props: {
             kind="quiet"
             disabled={list.loading()}
           />
-          <If when={props.admin !== false}>
-            <Action
-              label={t("common.default_routing")}
-              onPress={props.onDefault}
-            />
-          </If>
         </View>
         <If when={props.admin !== false}>
           <Action

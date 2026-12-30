@@ -19,7 +19,7 @@ import {
   Hint,
   Panel,
   Problem,
-  ReadState,
+  ReadState, RefreshAction,
   Section,
   Toggle,
 } from "../components/Controls";
@@ -41,29 +41,11 @@ export function Accounts(props: {
   api: AnserApi;
   channels: Channel[];
   revision: number;
-  onPlugins?: () => void;
-  onProxies?: () => void;
   onOpen: (account: Account) => void;
   onCreate: () => void;
 }) {
   return (
     <WorkspacePage title={t("accounts.channel_accounts")}>
-      <If when={props.onPlugins || props.onProxies}>
-        <View class="flex-row flex-wrap gap-2">
-          <If when={props.onPlugins}>
-            <Action
-              label={t("plugins.title")}
-              onPress={() => props.onPlugins?.()}
-            />
-          </If>
-          <If when={props.onProxies}>
-            <Action
-              label={t("proxies.title")}
-              onPress={() => props.onProxies?.()}
-            />
-          </If>
-        </View>
-      </If>
       <AccountList
         api={props.api}
         channels={props.channels}
@@ -103,12 +85,7 @@ export function AccountList(props: {
   return (
     <>
       <View class="flex-row flex-wrap justify-between gap-2">
-        <Action
-          label={t("common.refresh")}
-          kind="quiet"
-          onPress={list.reload}
-          disabled={list.loading()}
-        />
+        <RefreshAction onPress={list.reload} loading={list.loading()} />
         <Action
           label={t("accounts.add_account")}
           kind="primary"

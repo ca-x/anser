@@ -1,10 +1,11 @@
+import { InboxUsers } from "../components/InboxUsers";
 import { useChannelName, useT } from "../preferences";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import {
   EuiAccordion, EuiBasicTable, EuiButton, EuiButtonEmpty, EuiButtonGroup, EuiButtonIcon, EuiCallOut, EuiFieldPassword, EuiFieldText, EuiFormRow,
   EuiLink, EuiSelect, EuiSwitch, EuiText, EuiTextArea, useIsWithinBreakpoints,
 } from "@elastic/eui";
-import { Api, ApiError, errorMessage, segment, type Account, type Attempt, type Channel, type Delivery as DeliveryRecord, type MessageDetail, type NotificationTemplate, type Page, type Publish, type Receipt, type Topic, type User } from "../api";
+import { Api, ApiError, errorMessage, segment, type Account, type Attempt, type Channel, type Delivery as DeliveryRecord, type MessageDetail, type NotificationTemplate, type Page, type Policy, type Publish, type Receipt, type Topic, type User } from "../api";
 import { Confirm, RowAction, useDate, Empty, Failure, JsonInput, More, object, PageTitle, Progress, split, Status, Tags } from "../components/Common";
 import { ReplayNotification } from "../components/ReplayNotification";
 import { Composer } from "../components/Composer";
@@ -123,6 +124,10 @@ function DeliveryAudio({ path }: { path: string }) {
   const audio = useRef<HTMLAudioElement>(null);
   return <div className="delivery-audio">
     <audio ref={audio} controls preload="none" src={path} aria-label={t("播放语音通知")}
+      onEnded={(event) => {
+        event.currentTarget.load();
+        void fetch(`${path}/played`, { method: "POST", redirect: "error", keepalive: true }).catch(() => undefined);
+      }}
       onError={() => setFailed(true)} onPlaying={() => setFailed(false)} />
     {failed && <EuiButtonEmpty size="s" iconType="refresh" onClick={() => {
       const player = audio.current;
@@ -233,7 +238,7 @@ export function Send({ api, session, navigate }: { api: Api; session: SendSessio
   const sourceManual = `${sourceControl}-manual`;
   const sourceTemplate = `${sourceControl}-template`;
   const users = usePage<User>(api, inbox ? "/users" : undefined);
-  const usernames = useId();
+
   const [password, setPassword] = useState("");
   const [adding, setAdding] = useState(false);
   const task = useMutation();
@@ -264,10 +269,12 @@ export function Send({ api, session, navigate }: { api: Api; session: SendSessio
   if (selectedTopic?.enabled && !listedTopic) availableTopics.push(selectedTopic);
   const resolvingAccount = !!accountPath && (accountLookup.path !== accountPath || accountLookup.loading);
   const resolvingTopic = !!topicPath && (topicLookup.path !== topicPath || topicLookup.loading);
-  const noExternalTarget = accountsComplete && !availableAccounts.length && !resolvingAccount;
+  const noAccounts = accountsComplete && !availableAccounts.length && !resolvingAccount;
+  const fallback = useResource<Policy>(api, noAccounts && !inbox && !topic && !route ? "/default-route" : undefined);
+  const noExternalTarget = noAccounts && !fallback.data?.targets?.some(item => item.channel === "inbox");
   const invalidTarget = (!!account && !choices.some((item) => item.id === account)) ||
     (!!channel && !availableChannels.some((item) => item.id === channel)) || (!!topic && !selectedTopic?.enabled);
-  const blocked = inbox ? !recipient.trim() : (!route && (invalidTarget || (!topic && noExternalTarget))) || (useTemplate && !selectedTemplate);
+  const blocked = inbox ? !recipient.length : (!route && (invalidTarget || (!topic && noExternalTarget))) || (useTemplate && !selectedTemplate);
   const resourceError = inbox ? users.error : routes.error ?? topics.error ?? channels.error ?? accounts.error
     ?? (accountPath && accountLookup.path === accountPath ? accountLookup.error : undefined)
     ?? (topicPath && topicLookup.path === topicPath ? topicLookup.error : undefined);
@@ -282,7 +289,7 @@ export function Send({ api, session, navigate }: { api: Api; session: SendSessio
         const manual = { title: message.title.trim(), body: message.body, format: message.format };
         let result: Receipt | undefined;
         if (inbox) {
-          const username = recipient.trim();
+          const username = recipient.length === 1 ? recipient[0] : recipient;
           result = await session.submit(JSON.stringify({ recipient: username, payload: manual, speech }), (key) => speech
             ? api.sendSpeech({ destination: { kind: "inbox", username }, message: manual }, key)
             : api.sendInbox(username, manual, key));
@@ -329,14 +336,7 @@ export function Send({ api, session, navigate }: { api: Api; session: SendSessio
           ...availableTopics.map(({ name }) => ({ value: `topic:${name}`, text: t("主题 · {name}", { name }) })),
         ])} />
       </EuiFormRow>
-      {inbox && <>
-        <EuiFormRow label={t("收件用户名")} helpText={t("输入此服务器上的用户名，也可以发给自己。")} fullWidth>
-          <EuiFieldText required fullWidth autoComplete="off" autoCapitalize="none" spellCheck={false} list={usernames}
-            value={recipient} onChange={(event) => session.edit({ recipient: event.target.value })} />
-        </EuiFormRow>
-        <datalist id={usernames}>{users.items.filter((user) => user.enabled).map((user) => <option key={user.id} value={user.username} />)}</datalist>
-        {users.next && <EuiButtonEmpty size="xs" onClick={() => void users.loadMore()}>{t("加载更多用户")}</EuiButtonEmpty>}
-      </>}
+      {inbox && <InboxUsers users={users} value={recipient} byName update={recipient => session.edit({ recipient })} />}
       {!inbox && <>
         {routes.next && <EuiButtonEmpty size="xs" onClick={() => void routes.loadMore()}>{t("加载更多路由")}</EuiButtonEmpty>}
         {topics.next && <EuiButtonEmpty size="xs" onClick={() => void topics.loadMore()}>{t("加载更多主题")}</EuiButtonEmpty>}

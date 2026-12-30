@@ -35,6 +35,8 @@ struct Config {
     #[serde(default)]
     response_format: AudioFormat,
     audio_retention_days: Option<u16>,
+    #[serde(rename = "audio_play_limit")]
+    _audio_play_limit: Option<u16>,
 }
 
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -88,6 +90,7 @@ impl Plugin for OpenAiTts {
                 "voice",
                 "response_format",
                 "audio_retention_days",
+                "audio_play_limit",
             ])
             .credential("api_key", &["server_url"]),
         )
@@ -99,7 +102,7 @@ fn config_schema() -> Value {
         "type": "object",
         "x-anser-ui": {
             "label":{"en":"OpenAI TTS","zh-CN":"文本转语音"},
-            "form_fields":["server_url","api_key","model","voice","response_format","audio_retention_days"]
+            "form_fields":["server_url","api_key","model","voice","response_format","audio_retention_days","audio_play_limit"]
         },
         "properties": {
             "server_url": {
@@ -126,6 +129,7 @@ fn config_schema() -> Value {
                 "type": "string", "enum": ["mp3","opus","aac","flac","wav","pcm"], "default":"mp3",
                 "x-anser-ui": {"label":{"en":"Audio format","zh-CN":"音频格式"}}
             },
+            "audio_play_limit":{"type":"integer","minimum":0,"maximum":65535,"default":0,"x-anser-ui":{"label":{"en":"Delete after plays (0: unlimited)","zh-CN":"播放几次后删除（0 不限）"},"description":{"en":"New recordings only. Completed plays across all recipients share this limit. Expiry still applies.","zh-CN":"仅对新音频生效，所有收件人合计，按客户端上报的播放完成次数计。保留天数仍生效。"}}},
             "audio_retention_days": {
                 "type": "integer", "default": DEFAULT_AUDIO_RETENTION_DAYS,
                 "minimum": 1, "maximum": MAX_AUDIO_RETENTION_DAYS,
@@ -536,6 +540,7 @@ mod tests {
             voice: "alloy".into(),
             response_format: AudioFormat::Mp3,
             audio_retention_days: None,
+            _audio_play_limit: None,
         }
     }
 

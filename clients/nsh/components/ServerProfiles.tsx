@@ -5,7 +5,7 @@ import { messageFor } from "../api";
 import { serverLabel, type ServerProfile, type Servers } from "../servers";
 import { Action, confirm, Field, Hint, Panel, Problem, Section } from "./Controls";
 import { Icon } from "nsh-icon";
-import { Check } from "nsh-icon-kubai";
+import { Check, Pencil } from "nsh-icon-kubai";
 
 export function ServerTags(props: {
   items: ServerProfile[];
@@ -116,7 +116,7 @@ export function ServerProfiles(props: {
                   <Button
                     accessibilityLabel={t("servers.select_name", { name: label() })}
                     selected={active() || props.selected === server().origin}
-                    class="min-h-12 min-w-0 flex-1 justify-center gap-0.5 rounded-(--radius) px-3 py-2 hover:bg-muted active:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-100 motion-reduce:transition-none"
+                    class="min-h-11 min-w-0 flex-1 flex-row items-center justify-between gap-2 rounded-(--radius) px-3 py-2 hover:bg-muted active:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-100 motion-reduce:transition-none"
                     onPress={() => props.onChoose(server().origin)}
                   >
                     <Text class="line-clamp-1 text-sm font-semibold text-foreground">{label()}</Text>
@@ -125,7 +125,7 @@ export function ServerProfiles(props: {
                     </Text>
                   </Button>
                   <Action
-                    label={t("servers.edit_short")}
+                    label={t("servers.edit_short")} iconOnly icon={Pencil}
                     accessibilityLabel={t("servers.edit_name", { name: label() })}
                     kind="quiet"
                     onPress={() => edit(server())}

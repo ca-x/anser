@@ -4,7 +4,7 @@ import { Button, NavPage } from "nsh/base";
 import { Action } from "./Controls";
 import logo from "../assets/logo.png";
 import { Icon } from "nsh-icon";
-import { ChevronLeft, ChevronRight } from "nsh-icon-kubai";
+import { ChevronLeft, ChevronRight, Pencil } from "nsh-icon-kubai";
 
 export function Brand(props: { compact?: boolean; iconOnly?: boolean }) {
   return (
@@ -46,12 +46,12 @@ export function WorkspacePage(props: {
       title={props.title}
       header={
         <View class="border-b border-border bg-card">
-          <View class="min-h-16 w-full max-w-4xl flex-row items-center gap-2 self-center px-4 md:px-8">
+          <View class="min-h-14 w-full flex-row items-center gap-2 px-3 md:px-5">
             <If when={props.back}>
               <Action
                 label={t("workspace.back")}
                 accessibilityLabel={t("workspace.back")}
-                icon={ChevronLeft}
+                iconOnly icon={ChevronLeft}
                 onPress={() => props.back?.()}
                 kind="quiet"
               />
@@ -107,7 +107,7 @@ export function MessageRow(props: {
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
-      class={`min-h-16 min-w-0 flex-row items-center gap-2 px-3 py-3 hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-100 motion-reduce:transition-none ${props.divider ? "border-b border-border" : ""}`}
+      class={`min-h-16 min-w-0 flex-row items-center gap-2 px-3 py-2 hover:bg-muted active:bg-accent focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-100 motion-reduce:transition-none ${props.divider ? "border-b border-border" : ""}`}
     >
       <View class="min-w-0 flex-1 gap-1">
         <View class="flex-row items-center gap-2">
@@ -134,7 +134,7 @@ export function RecordRow(props: {
 }) {
   return (
     <View
-      class={`min-h-16 flex-row flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-2.5 ${props.class ?? ""}`}
+      class={`min-h-14 flex-row flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-2 py-1.5 ${props.class ?? ""}`}
     >
       <View class="min-w-24 flex-1 gap-1">
         <Text class="line-clamp-2 text-base font-medium text-foreground">
@@ -149,6 +149,7 @@ export function RecordRow(props: {
       {props.status}
       <If when={props.onPress}>
         <Action
+          iconOnly icon={props.action ? Pencil : ChevronRight}
           label={props.action?.label ?? t("workspace.view")}
           accessibilityLabel={props.action?.accessibilityLabel}
           onPress={() => props.onPress?.()}

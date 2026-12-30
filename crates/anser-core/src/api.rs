@@ -40,6 +40,10 @@ pub fn apply_recipient_override(
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inbox_users: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub inbox_speech: bool,
     pub channel: Option<String>,
     pub account_id: Option<String>,
     #[serde(default)]

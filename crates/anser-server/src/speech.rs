@@ -20,6 +20,27 @@ use crate::api::{App, Wait, enqueue_prepared, idempotency_key};
 use crate::auth::{Identity, random_secret};
 use crate::error::{ApiError, ApiJson, ApiPath, ApiResult};
 
+impl anser_queue::InboxService for App {
+    fn wake(&self) {
+        self.inbox_wakeup.notify_waiters();
+    }
+    fn synthesize(&self, message: Message) -> anser_queue::SpeechFuture<'_> {
+        Box::pin(async move {
+            synthesize(self, message, None, None, None, false)
+                .await
+                .map(|(_, audio)| audio)
+                .map_err(|error| {
+                    anser_plugin_api::SendError::new(
+                        "speech_failed",
+                        error.message,
+                        error.status.is_server_error()
+                            || error.status == StatusCode::TOO_MANY_REQUESTS,
+                    )
+                })
+        })
+    }
+}
+
 static AUDIO_READERS: Semaphore = Semaphore::const_new(16);
 
 #[derive(Deserialize)]
@@ -35,7 +56,7 @@ pub(crate) struct Input {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Destination {
-    Inbox { username: String },
+    Inbox { username: crate::api::Recipients },
     Topic { name: String },
     Route { name: String },
     Channels,
@@ -65,11 +86,10 @@ pub(crate) async fn send(
     }
     let external = match &input.destination {
         Destination::Inbox { username } => {
-            if username.trim().is_empty() || username.len() > 64 {
-                return Err(ApiError::bad("Invalid recipient"));
-            }
-            if !app.store.user_named(username).await?.enabled {
-                return Err(anser_store::DataError::Missing.into());
+            for name in username.names()? {
+                if !app.store.user_named(name).await?.enabled {
+                    return Err(anser_store::DataError::Missing.into());
+                }
             }
             false
         }
@@ -103,7 +123,7 @@ pub(crate) async fn send(
             .send_inbox_with_speech(
                 &identity.key_id,
                 identity.user.as_ref().map(|user| user.username.as_str()),
-                &username,
+                &username.names()?,
                 InboxSpeech {
                     message: &message,
                     speech: Some(speech),
@@ -172,6 +192,13 @@ pub(crate) async fn synthesize(
     let speech = SpeechWrite {
         token: random_secret().to_string(),
         bytes: Vec::new(),
+        play_limit: match fields.get("audio_play_limit") {
+            None | Some(Value::Null) => 0,
+            Some(value) => value
+                .as_u64()
+                .and_then(|n| u16::try_from(n).ok())
+                .ok_or_else(|| ApiError::bad("Invalid audio play limit"))?,
+        },
         retention_ms,
     };
     let link = if external {
@@ -236,15 +263,7 @@ pub(crate) async fn media(
     ApiPath(file): ApiPath<String>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let token = file
-        .strip_suffix(".mp3")
-        .filter(|value| {
-            value.len() == 43
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
-        })
-        .ok_or(anser_store::DataError::Missing)?;
+    let token = media_token(&file)?;
     let permit = AUDIO_READERS
         .try_acquire()
         .map_err(|_| ApiError::limited())?;
@@ -317,6 +336,25 @@ fn byte_range(range: &str, len: usize) -> Option<(usize, usize)> {
         end.parse::<usize>().ok()?.min(last)
     };
     (start <= end).then_some((start, end))
+}
+
+fn media_token(file: &str) -> ApiResult<&str> {
+    file.strip_suffix(".mp3")
+        .filter(|value| {
+            value.len() == 43
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+        })
+        .ok_or_else(|| anser_store::DataError::Missing.into())
+}
+
+pub(crate) async fn played(
+    State(app): State<Arc<App>>,
+    ApiPath(file): ApiPath<String>,
+) -> ApiResult<StatusCode> {
+    app.store.speech_played(media_token(&file)?).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

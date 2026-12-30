@@ -9,7 +9,7 @@ import {
   Hint,
   Panel,
   Problem,
-  ReadState,
+  ReadState, RefreshAction,
   Toggle,
 } from "../components/Controls";
 import { RecordRow, WorkspacePage } from "../components/Workspace";
@@ -38,7 +38,6 @@ function proxyOrigin(value: string) {
 export function ProxyProfiles(props: {
   api: AnserApi;
   revision: number;
-  onBack: () => void;
   onOpen: (profile: ProxyProfile) => void;
   onCreate: () => void;
 }) {
@@ -53,14 +52,9 @@ export function ProxyProfiles(props: {
   });
 
   return (
-    <WorkspacePage title={t("proxies.title")} back={props.onBack}>
+    <View class="gap-3">
       <View class="flex-row flex-wrap justify-between gap-2">
-        <Action
-          label={t("common.refresh")}
-          kind="quiet"
-          onPress={list.reload}
-          disabled={list.loading()}
-        />
+        <RefreshAction onPress={list.reload} loading={list.loading()} />
         <Action
           label={t("proxies.add")}
           kind="primary"
@@ -96,7 +90,7 @@ export function ProxyProfiles(props: {
           disabled={list.loading()}
         />
       </If>
-    </WorkspacePage>
+    </View>
   );
 }
 

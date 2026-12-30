@@ -17,6 +17,7 @@ import type {
   LazycatDevices,
   Message,
   Page,
+  NamedRoute,
   PersonalProfile,
   Policy,
   ProxyProfile,
@@ -328,7 +329,7 @@ export class AnserApi {
   readInbox(id: number) {
     return this.request<void>(`/inbox/${id}/read`, "POST");
   }
-  sendInbox(recipient: string, message: Message, idempotencyKey: string, speech = false) {
+  sendInbox(recipient: string | string[], message: Message, idempotencyKey: string, speech = false) {
     if (speech) {
       return this.request<{ message_id: string }>("/speech/send", "POST", {
         destination: { kind: "inbox", username: recipient },
@@ -506,6 +507,19 @@ export class AnserApi {
         return { items: [], next_cursor: null };
       throw error;
     }
+  }
+  routes(cursor?: string | null, signal?: AbortSignal) {
+    return this.request<Page<NamedRoute>>(pagePath("/routes", cursor), "GET", undefined, signal);
+  }
+  recipients(cursor?: string | null, signal?: AbortSignal) {
+    return this.request<Page<User & { enabled: boolean }>>(pagePath("/users", cursor), "GET", undefined, signal);
+  }
+  saveRoute(name: string, policy: Policy, create: boolean) {
+    return create ? this.request<NamedRoute>("/routes", "POST", { name, policy })
+      : this.request<Policy>(`/routes/${segment(name)}`, "PUT", policy);
+  }
+  deleteRoute(name: string) {
+    return this.request<void>(`/routes/${segment(name)}`, "DELETE");
   }
   defaultRoute(signal?: AbortSignal) {
     return this.request<Policy>("/default-route", "GET", undefined, signal);

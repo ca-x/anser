@@ -149,6 +149,7 @@ export function speechPlayback(preferences: Preferences) {
     const current = active();
     if (current?.sequence !== id) return;
     if (failed) failure.set(current);
+    else void fetch(`${current.url}/played`, { method: "POST", redirect: "error" }).catch(() => undefined);
     start(pending.shift());
   }
 

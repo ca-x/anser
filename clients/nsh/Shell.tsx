@@ -1,3 +1,5 @@
+import { TabsTrigger } from "nsh-ui";
+import { promptForUpdate } from "nsh/updater";
 import { t } from "nsh/i18n";
 import { DesktopTray } from "anser-native";
 import {
@@ -22,23 +24,23 @@ import { Head } from "nsh/web";
 import { messageFor, type AnserApi } from "./api";
 import appIcon from "./assets/logo.png";
 import { Icon } from "nsh-icon";
-import { ChevronLeft, ChevronRight, History as HistoryIcon, IdBadge, Inbox as InboxIcon, LogOut, Send, Server, Settings, Tag } from "nsh-icon-kubai";
+import { Puzzle, ChevronLeft, ChevronRight, History as HistoryIcon, IdBadge, Inbox as InboxIcon, LogOut, Route as RouteIcon, Send, Server, Settings, Tag } from "nsh-icon-kubai";
 import { SpeechPlayer, speechPlayback, type SpeechPlayback } from "./components/Speech";
-import { Action, Hint, Panel } from "./components/Controls";
+import { Action, FilterGroup, Hint, Panel } from "./components/Controls";
 import { AccountMenu } from "./components/AccountMenu";
 import { Brand, WorkspacePage } from "./components/Workspace";
 import { NotificationControls, PreferenceControls } from "./components/Preferences";
 import { ServerProfiles } from "./components/ServerProfiles";
 import { createPreferences, type Preferences } from "./preferences";
-import type { Account, Channel, ProxyProfile, Topic, User } from "./contracts";
+import type { Account, Channel, NamedRoute, ProxyProfile, Topic, User } from "./contracts";
 import { decodeInboxNoticeId, inboxState, systemNotifications, type InboxState, type SystemNotifications } from "./inbox";
 import type { Pairing } from "./pairing";
 import { parsePairing } from "./pairing";
 import { AccountEditor, Accounts } from "./pages/Accounts";
-import { About } from "./pages/About";
+import { AboutContent } from "./pages/About";
 import { Compose, composeDraft } from "./pages/Compose";
 import { Connection } from "./pages/Connection";
-import { DefaultRoute } from "./pages/DefaultRoute";
+import { Routes, RouteEditor } from "./pages/Routes";
 import { History, MessageDetail } from "./pages/History";
 import { Inbox, inboxDraft, InboxDetail, InboxSend } from "./pages/Inbox";
 import { PluginSettings, Plugins } from "./pages/Plugins";
@@ -62,25 +64,24 @@ type Session = {
 };
 
 type AuthMethod = "password" | "key" | "pairing";
-type Section = "compose" | "topics" | "accounts" | "history" | "inbox" | "more";
+type Section = "compose" | "topics" | "routes" | "plugins" | "accounts" | "history" | "inbox" | "more";
 
 type Route =
   | { name: "compose"; topic?: Topic }
   | { name: "topics" }
   | { name: "topic"; topic: Topic }
   | { name: "topic-editor"; topic?: Topic }
-  | { name: "default-route" }
+  | { name: "routes" }
+  | { name: "route-editor"; item?: NamedRoute }
   | { name: "preferences" }
   | { name: "notifications" }
   | { name: "more" }
   | { name: "servers" }
   | { name: "connect-server"; origin: string; activate: boolean; invitation?: Pairing }
-  | { name: "about" }
   | { name: "security" }
   | { name: "accounts" }
   | { name: "account-editor"; account?: Account; presetChannel?: string }
   | { name: "plugins" }
-  | { name: "proxies" }
   | { name: "proxy-editor"; profile?: ProxyProfile }
   | { name: "plugin"; channel: Channel }
   | { name: "history" }
@@ -112,11 +113,22 @@ const sections: {
     android: "android:ic_menu_agenda",
   },
   {
+    id: "routes",
+    title: () => t("routes.tab"),
+    icon: RouteIcon,
+    ios: "arrow.triangle.branch",
+    android: "android:ic_menu_directions",
+  },
+  {
     id: "accounts",
     title: () => t("accounts.channel_accounts"),
     icon: IdBadge,
     ios: "person.crop.circle",
     android: "android:ic_menu_manage",
+  },
+  {
+    id: "plugins", title: () => t("plugins.title"), icon: Puzzle,
+    ios: "puzzlepiece", android: "android:ic_menu_manage",
   },
   {
     id: "history",
@@ -143,6 +155,7 @@ const sections: {
 
 export function AnserApp() {
   const preferences = createPreferences();
+  if (desktopAvailable && platform.os !== "web") void promptForUpdate({ quiet: true });
   const servers = createServers();
   let restoreWindow = () => {};
   if (desktopAvailable && platform.os !== "web") {
@@ -403,6 +416,7 @@ function Workspace(props: {
   const channels = props.session.channels;
   const outboundChannels = () => channels().filter((channel) => channel.direction !== "ingress");
   const accountsRevision = signal(0);
+  const routesRevision = signal(0);
   const proxyRevision = signal(0);
   const nav = createNavStack<Route>([{ name: "compose" }]);
   const draftFor = props.session.compose;
@@ -423,10 +437,10 @@ function Workspace(props: {
   const accountAdmin = globalAdmin;
   const open = (page: Route) => nav.push(page);
   const back = () => nav.pop();
+  const preferenceTab = signal("general");
   const openPreferences = () => {
     const current = nav.routes().at(-1)?.name;
-    if (current === "about") back();
-    else if (current !== "preferences") open({ name: "preferences" });
+    if (current !== "preferences") open({ name: "preferences" });
   };
   const finishAccountEdit = () => {
     accountsRevision.update((revision) => revision + 1);
@@ -458,8 +472,13 @@ function Workspace(props: {
       : [{ name: "inbox" }, { name: "inbox-detail", id: target.id }]);
     props.inboxRoute.set(undefined);
   });
-  const activeSection = () => !wide() && selection() === "accounts" ? "more" : selection();
+  // Keep the native tab bar within five destinations for signed-in admins.
+  const topicsInMore = () => systemTabs && globalAdmin() && Boolean(user);
+  const activeSection = () => (!wide() && (selection() === "accounts" || selection() === "plugins")) || (topicsInMore() && selection() === "topics") ? "more" : selection();
   const enabledSections = () => sections.filter((tab) =>
+    (tab.id !== "plugins" || (globalAdmin() && wide())) &&
+    (tab.id !== "routes" || globalAdmin()) &&
+    (tab.id !== "topics" || !topicsInMore()) &&
     (tab.id !== "inbox" || Boolean(user)) &&
     (tab.id !== "accounts" || (accountAdmin() && wide())) &&
     (tab.id !== "more" || !wide()),
@@ -651,7 +670,6 @@ function Workspace(props: {
                     servers={props.servers}
                     connections={props.sessions.filter((item) => !item.expired()).map((item) => item.api)}
                     onConnectServer={(origin) => open({ name: "connect-server", origin, activate: false })}
-                    onManageServers={openServers}
                     onServerDelivery={(origin, id) => {
                       if (origin === api.origin) open({ name: "message", id });
                       else open({ name: "remote-message", origin, id });
@@ -674,16 +692,6 @@ function Workspace(props: {
                     api={api}
                     channels={outboundChannels()}
                     revision={accountsRevision()}
-                    onPlugins={
-                      globalAdmin()
-                        ? () => open({ name: "plugins" })
-                        : undefined
-                    }
-                    onProxies={
-                      globalAdmin()
-                        ? () => open({ name: "proxies" })
-                        : undefined
-                    }
                     onOpen={(account) =>
                       open({ name: "account-editor", account })
                     }
@@ -708,24 +716,9 @@ function Workspace(props: {
                   <Plugins
                     api={api}
                     channels={channels()}
-                    onBack={back}
                     onOpen={(channel) => open({ name: "plugin", channel })}
                     onRefresh={channels.set}
                   />
-                );
-              case "proxies":
-                return (
-                  globalAdmin() && (
-                    <ProxyProfiles
-                      api={api}
-                      revision={proxyRevision()}
-                      onBack={back}
-                      onOpen={(profile) =>
-                        open({ name: "proxy-editor", profile })
-                      }
-                      onCreate={() => open({ name: "proxy-editor" })}
-                    />
-                  )
                 );
               case "proxy-editor":
                 return (
@@ -778,7 +771,6 @@ function Workspace(props: {
                     admin={accountAdmin()}
                     onOpen={(topic) => open({ name: "topic", topic })}
                     onCreate={() => open({ name: "topic-editor" })}
-                    onDefault={() => open({ name: "default-route" })}
                   />
                 );
               case "topic":
@@ -816,14 +808,22 @@ function Workspace(props: {
               case "preferences":
                 return (
                   <WorkspacePage title={t("preferences.title")} back={back}>
-                    <PreferenceControls preferences={props.preferences} />
-                    <Action label={t("inbox.notification_settings")} class="self-start" onPress={() => open({ name: "notifications" })} />
-                    <Action label={t("servers.title")} class="self-start" onPress={openServers} />
-                    <Action
-                      label={t("about.title")}
-                      class="self-start"
-                      onPress={() => open({ name: "about" })}
-                    />
+                    <Scroll horizontal>
+                      <FilterGroup label={t("preferences.title")} value={preferenceTab()} onChange={preferenceTab.set}>
+                        <TabsTrigger value="general">{t("preferences.general")}</TabsTrigger>
+                        <TabsTrigger value="notifications">{t("preferences.notifications")}</TabsTrigger>
+                        <TabsTrigger value="servers">{t("servers.title")}</TabsTrigger>
+                        <If when={globalAdmin()}><TabsTrigger value="proxy">{t("preferences.proxy")}</TabsTrigger></If>
+                        <TabsTrigger value="about">{t("about.title")}</TabsTrigger>
+                      </FilterGroup>
+                    </Scroll>
+                    <If when={preferenceTab() === "general"}><PreferenceControls preferences={props.preferences} /></If>
+                    <If when={preferenceTab() === "notifications"}><NotificationControls notifications={props.notifications} speech={speech} /></If>
+                    <If when={preferenceTab() === "servers"}><ServerProfiles servers={props.servers} active={props.session.expired() ? undefined : api.origin} isConnected={isConnected} onChoose={selectServer} onConnect={selectServer} /></If>
+                    <If when={globalAdmin() && preferenceTab() === "proxy"}>
+                      <ProxyProfiles api={api} revision={proxyRevision()} onOpen={(profile) => open({ name: "proxy-editor", profile })} onCreate={() => open({ name: "proxy-editor" })} />
+                    </If>
+                    <If when={preferenceTab() === "about"}><AboutContent api={api} /></If>
                   </WorkspacePage>
                 );
               case "notifications":
@@ -837,10 +837,12 @@ function Workspace(props: {
                       <AccountMenu name={displayName()} avatar={profile()?.avatar} server={serverName()}
                         onProfile={() => showProfile.set(true)} onSecurity={() => open({ name: "security" })} />
                     </If>
+                    <If when={topicsInMore()}><Action label={t("shell.topics")} onPress={() => go("topics")} /></If>
                     <Action label={t("servers.title")} onPress={openServers} />
                     <If when={accountAdmin()}>
                       <Action label={t("accounts.channel_accounts")} onPress={() => open({ name: "accounts" })} />
                     </If>
+                    <If when={globalAdmin()}><Action label={t("plugins.title")} onPress={() => open({ name: "plugins" })} /></If>
                     <Action label={t("preferences.title")} onPress={openPreferences} />
                     <Action label={t("shell.disconnect_2")} kind="quiet" onPress={props.onDisconnect} />
                   </Panel>
@@ -871,17 +873,12 @@ function Workspace(props: {
                 );
               case "security":
                 return user && <Security api={api} onBack={back} />;
-              case "about":
-                return <About api={api} onBack={back} />;
-              case "default-route":
-                return (
-                  <DefaultRoute
-                    api={api}
-                    channels={outboundChannels()}
-                    onBack={back}
-                    onSaved={back}
-                  />
-                );
+              case "routes":
+                return <Routes api={api} revision={routesRevision()}
+                  onEdit={(item) => open({ name: "route-editor", item })} />;
+              case "route-editor":
+                return <RouteEditor api={api} item={route.item} channels={outboundChannels()} onBack={back}
+                  onSaved={() => { routesRevision.update(n => n + 1); back(); }} />;
               case "history":
                 return (
                   <History

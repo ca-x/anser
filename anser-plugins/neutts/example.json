@@ -1,5 +1,6 @@
 {
   "voice": "mei",
   "default_speech": true,
+  "audio_play_limit": 0,
   "audio_retention_days": 7
 }

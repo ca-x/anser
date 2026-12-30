@@ -71,7 +71,7 @@ impl Store {
             &mut tx,
             input.key_id,
             input.sender,
-            input.recipient,
+            &[input.recipient],
             InboxSpeech {
                 message: input.message,
                 speech: None,

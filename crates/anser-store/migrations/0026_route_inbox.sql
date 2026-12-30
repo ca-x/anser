@@ -1,0 +1,2 @@
+ALTER TABLE deliveries ADD COLUMN inbox_target TEXT;
+ALTER TABLE inbox ADD COLUMN include_audio INTEGER NOT NULL DEFAULT 1;

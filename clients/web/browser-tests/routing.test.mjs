@@ -21,6 +21,9 @@ test("retry settings stay aligned and reachable after opening, zooming, resizing
     if (path === "/admin/routing") return route.fulfill({ path: fileURLToPath(new URL("index.html", dist)) });
     if (path.startsWith("/assets/anser/")) return route.fulfill({ path: fileURLToPath(new URL(path.slice("/assets/anser/".length), dist)) });
     if (path === "/v1/auth/me") return route.fulfill({ json: { id: "user", username: "editor", admin: true, enabled: true } });
+    if (path === "/v1/users") return route.fulfill({ json: { ...emptyPage, items: [
+      { id: "u1", username: "alice", enabled: true }, { id: "u2", username: "bob", enabled: true },
+    ] } });
     if (path === "/v1/routes") {
       if (route.request().method() === "POST") named.push(route.request().postDataJSON());
       return route.fulfill({ json: { ...emptyPage, items: named } });
@@ -35,9 +38,19 @@ test("retry settings stay aligned and reachable after opening, zooming, resizing
   await page.goto(site + "/admin/routing");
   await page.getByRole("button", { name: "新增路由" }).click();
   await page.getByLabel("路由名称", { exact: true }).fill("夜班");
+  await page.getByRole("button", { name: "添加目标" }).click();
+  await page.locator("select").filter({ has: page.locator('option[value="inbox"]') }).selectOption("inbox");
+  for (const name of ["alice", "bob"]) {
+    await page.locator(".route-fields .euiComboBox input").first().fill(name);
+    await page.getByRole("option", { name }).click();
+  }
+  await page.keyboard.press("Escape");
+  await page.getByRole("switch", { name: "发送语音消息" }).click();
   await page.getByRole("button", { name: "保存路由" }).click();
   await page.getByRole("button", { name: "夜班", exact: true }).waitFor();
   assert.equal(named[0].name, "夜班");
+  assert.deepEqual(named[0].policy.targets[0].inbox_users, ["u1", "u2"]);
+  assert.equal(named[0].policy.targets[0].inbox_speech, true);
   await page.getByRole("button", { name: "默认路由", exact: true }).click();
   await page.getByRole("button", { name: "重试和过期" }).click();
 

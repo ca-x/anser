@@ -51,6 +51,8 @@ function baseNetwork(): Exclude<
     [`${endpoints}/accounts`]: { body: page() },
     [`${endpoints}/auth/profile`]: { body: { nickname: null, avatar: null } },
     [`${endpoints}/route-names`]: { body: page() },
+    [`${endpoints}/routes`]: { body: page() },
+    [`${endpoints}/users`]: { body: page([{ ...user, enabled: true }]) },
     [`${endpoints}/topics`]: { body: page([topic]) },
     [`${endpoints}/inbox`]: { body: page([], "0") },
     [`${endpoints}/inbox?*`]: { body: page([], "0") },
@@ -1074,8 +1076,7 @@ test("shows localized plugin help and inbound calls without an outbound account 
     },
   });
   await login(app);
-  await app.press("role:button[渠道账号]");
-  await app.press("插件管理");
+  await app.press("role:button[插件管理]");
   await app.waitFor("label:入口");
   await app.press("label:配置脚本消息");
   await app.waitFor("把通知发送到指定主题。");
@@ -1153,8 +1154,7 @@ test("manages plugin runtime and configures an account for that plugin", async (
     },
   });
   await login(app);
-  await app.press("role:button[渠道账号]");
-  await app.press("插件管理");
+  await app.press("role:button[插件管理]");
   await app.waitFor("text:飞书");
   await app.waitFor("text:Server酱");
   await app.waitFor("任务插件");
@@ -1237,8 +1237,7 @@ test("configures a transform with saved credentials and provider voice choices",
     },
   });
   await login(app);
-  await app.press("role:button[渠道账号]");
-  await app.press("插件管理");
+  await app.press("role:button[插件管理]");
   await app.press("配置文本转语音");
   await app.waitFor("Alloy");
   await app.press("label:音色（必填）");
@@ -1491,8 +1490,8 @@ test("admin manages reusable proxy profiles without reading credentials", async 
     },
   });
   await login(app);
-  await app.press("role:button[渠道账号]");
-  await app.press("代理配置");
+  await app.press("偏好设置");
+  await app.press("代理");
   await app.press("添加代理配置");
   await app.type("label:配置名称", proxyProfile.name);
   await app.type(
@@ -2009,13 +2008,13 @@ test("creates and edits a Topic and saves workspace default routing", async () =
   await app.type("label:描述", "Household alerts");
   await app.press("保存主题");
   await app.waitFor("Household alerts");
-  await app.press("role:button[主题]");
+  await app.press("role:button[路由]");
   await app.press("默认路由");
   await app.waitFor("保存默认路由");
   await app.press("label:路由方式");
   await app.press("加权随机选择");
   await app.press("保存默认路由");
-  await app.waitFor("创建主题");
+  await app.waitFor("新增路由");
   expect(defaultMode).toBe("weighted");
 });
 
@@ -2337,4 +2336,40 @@ test("selects a named route for direct delivery on the current server", async ()
   await app.type("label:标题", "Night alert");
   await app.press("role:button[发送通知]");
   await app.waitFor("投递详情");
+});
+
+test("pages through routes and saves a shared voice inbox target", async () => {
+  let saved: unknown;
+  const policy = { mode: "broadcast", targets: [] };
+  const app = await open("./App.tsx", {
+    platform: "linux", locale: "zh-CN", width: 1120, height: 900,
+    network: {
+      ...baseNetwork(),
+      [`${endpoints}/default-route`]: { body: policy },
+      [`${endpoints}/routes`]: { body: page([{ name: "first", policy }], "cursor") },
+      [`${endpoints}/routes?*`]: { body: page([{ name: "second", policy }]) },
+      [`${endpoints}/users`]: { body: page([{ ...user, enabled: true }, { id: "u2", username: "bob", enabled: true }]) },
+      [`PUT ${endpoints}/routes/second`]: ({ body }) => {
+        const input = JSON.parse(body ?? "{}");
+        saved = input.targets;
+        return { body: input };
+      },
+    },
+  });
+  await login(app);
+  expect(app.shows("管理服务器")).toBe(false);
+  await app.press("role:button[路由]");
+  await app.waitFor("first");
+  await app.press("加载更多路由");
+  await app.press("second");
+  await app.press("添加目标");
+  await app.press("label:渠道");
+  await app.press("个人收件箱");
+  await app.press("role:checkbox[alice]");
+  await app.press("role:checkbox[bob]");
+  await app.press("发送语音消息");
+  await app.press("role:button[添加]");
+  await app.press("保存路由");
+  await app.waitFor("新增路由");
+  expect(saved).toEqual([{ channel: "inbox", inbox_users: ["u1", "u2"], inbox_speech: true }]);
 });
