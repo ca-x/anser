@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { EuiButton, EuiCallOut, EuiFieldText, EuiFormRow, EuiLink, EuiSelect, EuiTextArea } from "@elastic/eui";
 import { Api, segment, type InstalledPlugin, type JsonObject, type Message, type Receipt } from "../api";
 import { acceptsTaskInput, configDefaults, dynamicOptionInputs, serializeConfig, supportsTransformSettings } from "../form-values";
+import { usePluginRoutes } from "./PluginRoutes";
 import { PluginHelp } from "./PluginHelp";
 import { useT } from "../preferences";
 import { useMutation, useResource } from "../resources";
@@ -111,6 +112,7 @@ export function PluginRunner({ api, plugin, close }: { api: Api; plugin: Install
     await api.write(`${path}/download`, "POST", { voice: config.voice }, 600_000);
     setVerified(japanese ? "japanese" : "base");
   });
+  const routes = usePluginRoutes(api, speech, destination);
   const sending = speech && destination !== "preview";
   const saveConfig = () => saving.run(async () => {
     if (!settingsPath) return;
@@ -141,7 +143,8 @@ export function PluginRunner({ api, plugin, close }: { api: Api; plugin: Install
         if (sending) {
           const key = pendingKey.current ??= crypto.randomUUID();
           const targetValue = target.trim();
-          const address = destination === "inbox" ? { kind: destination, username: targetValue }
+          const address = routes.route ? { kind: "route", name: routes.route }
+            : destination === "inbox" ? { kind: destination, username: targetValue }
             : destination === "topic" ? { kind: destination, name: targetValue } : { kind: "channels" };
           const accepted = await api.sendSpeech({
             ...invocation, ...(local ? { provider: "neutts" } : {}), message: { body: source, format: "text" }, destination: address,
@@ -183,9 +186,11 @@ export function PluginRunner({ api, plugin, close }: { api: Api; plugin: Install
           { value: "inbox", text: t("个人收件箱") },
           { value: "topic", text: t("发布到主题") },
           { value: "channels", text: t("按默认路由发送") },
+          ...routes.options,
         ]} />
       </EuiFormRow>}
-      {sending && destination !== "channels" && <EuiFormRow fullWidth
+      {routes.controls}
+      {sending && !routes.route && destination !== "channels" && <EuiFormRow fullWidth
         label={t(destination === "inbox" ? "收件用户名" : "主题名称")}>
         <EuiFieldText fullWidth required value={target} onChange={(event) => {
           setTarget(event.target.value); resetSubmission();

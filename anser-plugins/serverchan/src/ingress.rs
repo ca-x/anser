@@ -9,7 +9,7 @@ pub(super) const ROUTES: &[IngressRoute] = &[
     IngressRoute {
         method: "POST",
         path: "/send",
-        description: "Publish a ServerChan message using the default route",
+        description: "Publish a ServerChan message using the default route or X-Anser-Route",
         example: r#"curl "$ANSER_URL/v1/receive/serverchan/send" -H "Authorization: Bearer $ANSER_KEY" --data-urlencode "title=Backup" --data-urlencode "desp=Done""#,
     },
     IngressRoute {

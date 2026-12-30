@@ -1560,12 +1560,21 @@ mod tests {
 
         let (temp, store) = fixture().await;
         store
+            .create_route(&anser_core::api::NamedRoute {
+                name: "daily".into(),
+                policy: store.default_policy().await.unwrap(),
+            })
+            .await
+            .unwrap();
+        store.set_default_policy(&Policy::default()).await.unwrap();
+        store
             .create_schedule(NewSchedule {
                 id: "weather",
                 name: "Weather",
                 plugin_id: "wttr-weather",
                 encrypted_input: &[1],
                 topic: None,
+                route: Some("daily"),
                 rule: &anser_core::schedule::Rule::Interval { minutes: 60 },
                 next_at: 0,
             })
@@ -1574,6 +1583,11 @@ mod tests {
         let stale = store.claim_schedule(now_ms()).await.unwrap().unwrap();
         assert!(store.claim_schedule(now_ms()).await.unwrap().is_none());
         let (schedule, encrypted) = store.schedule_detail("weather").await.unwrap();
+        assert_eq!(schedule.route.as_deref(), Some("daily"));
+        assert!(matches!(
+            store.delete_route("daily").await,
+            Err(DataError::Conflict)
+        ));
         assert!(matches!(
             store
                 .edit_schedule(crate::scheduled_tasks::ScheduleEdit {
@@ -1581,6 +1595,7 @@ mod tests {
                     name: "Edited",
                     plugin_id: &schedule.plugin_id,
                     topic: None,
+                    route: None,
                     expected_input: &encrypted,
                     encrypted_input: None,
                     timing: None,
@@ -1648,6 +1663,7 @@ mod tests {
                 plugin_id: "wttr-weather",
                 encrypted_input: &[1],
                 topic: None,
+                route: None,
                 rule: &Rule::Once { at },
                 next_at: at,
             })

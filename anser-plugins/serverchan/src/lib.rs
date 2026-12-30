@@ -145,7 +145,7 @@ fn config_schema() -> Value {
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "x-anser-ui": {"help":{"en":"Post form or JSON fields title, desp, tags and short with an Anser send key. /send uses the default route; /{topic}.send publishes to an Anser Topic. Use provider SendKeys only in outbound accounts.","zh-CN":"使用具有发送权限的雁字密钥提交表单或 JSON，字段包括 title、desp、tags 和 short。/send 使用默认路由，/{topic}.send 使用指定主题。服务商的 SendKey 仅用于配置出口账号。"},"label":{"en":"ServerChan","zh-CN":"Server酱"},
+        "x-anser-ui": {"help":{"en":"Post form or JSON fields title, desp, tags and short with an Anser send key. Use /send with the default route, X-Anser-Route or X-Anser-Topic; /{topic}.send publishes to an Anser Topic. Use provider SendKeys only in outbound accounts.","zh-CN":"使用具有发送权限的雁字密钥提交表单或 JSON，字段包括 title、desp、tags 和 short。/send 使用默认路由。在 /send 上可用 X-Anser-Route 指定路由，或用 X-Anser-Topic 指定主题。/{topic}.send 使用指定主题。服务商的 SendKey 仅用于配置出口账号。"},"label":{"en":"ServerChan","zh-CN":"Server酱"},
             "form_fields": ["sendkey"]
         },
         "properties": {

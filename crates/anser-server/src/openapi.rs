@@ -527,6 +527,7 @@ pub async fn document(
                 .collect();
             parameters.extend([
                 json!({"name":"Idempotency-Key","in":"header","description":"Use the same key when retrying the same publication.","schema":{"type":"string","pattern":"^[!-~]{1,128}$"}}),
+                json!({"name":"X-Anser-Route","in":"header","description":"Named route. Cannot be combined with a Topic.","schema":{"type":"string"}}),
                 json!({"name":"X-Anser-Topic","in":"header","description":"Destination Topic when the native request does not select one. Must agree with a Topic in the request.","schema":{"type":"string"}}),
                 json!({"name":"X-Anser-Topic-Password","in":"header","description":"Password for a protected destination Topic, when required.","schema":{"type":"string","format":"password"}}),
             ]);
@@ -884,9 +885,9 @@ fn schemas() -> Value {
             ]},
             "ScheduleInput":{"type":"object","additionalProperties":false,"required":["name","plugin_id","config"],
                 "oneOf":[{"required":["rule"]},{"required":["interval_minutes"]}],
-                "properties":{"name":string,"plugin_id":string,"rule":reference("ScheduleRule"),"interval_minutes":{"type":"integer","minimum":1,"maximum":43200,"description":"Legacy fixed interval."},"topic":{"type":["string","null"]},"start_at":{"type":"integer","format":"int64","description":"Optional Unix epoch in milliseconds for interval schedules only."},"config":{"type":"object","writeOnly":true},"input":{"writeOnly":true}}},
+                "properties":{"name":string,"plugin_id":string,"rule":reference("ScheduleRule"),"interval_minutes":{"type":"integer","minimum":1,"maximum":43200,"description":"Legacy fixed interval."},"route":{"type":["string","null"],"description":"Named route, mutually exclusive with topic. Omit both to use the default route."},"topic":{"type":["string","null"]},"start_at":{"type":"integer","format":"int64","description":"Optional Unix epoch in milliseconds for interval schedules only."},"config":{"type":"object","writeOnly":true},"input":{"writeOnly":true}}},
             "ScheduleEdit":{"type":"object","additionalProperties":false,"required":["name","plugin_id"],
-                "properties":{"name":string,"plugin_id":string,"topic":{"type":"string","nullable":true},
+                "properties":{"name":string,"plugin_id":string,"route":{"type":["string","null"],"description":"Named route, mutually exclusive with topic. Omitting both retains a named route. Set route and topic to null to select the default route."},"topic":{"type":"string","nullable":true},
                 "rule":reference("ScheduleRule"),"start_at":{"type":"integer","format":"int64"},
                 "config":{"type":"object","writeOnly":true},"input":{"writeOnly":true}},
                 "description":"Omit rule and start_at to retain the next run. Omit config and input to retain them unless changing task plugin."},
@@ -894,7 +895,7 @@ fn schemas() -> Value {
             "HistoryRetention":{"type":"object","additionalProperties":false,"required":["enabled","days"],
                 "properties":{"enabled":boolean,"days":{"type":"integer","minimum":1,"maximum":3650}}},
             "ScheduleState":{"type":"object","required":["enabled"],"properties":{"enabled":boolean}},
-            "Schedule":{"type":"object","properties":{"id":string,"name":string,"plugin_id":string,"topic":{"type":["string","null"]},
+            "Schedule":{"type":"object","properties":{"id":string,"name":string,"plugin_id":string,"route":{"type":["string","null"],"description":"Named route, mutually exclusive with topic. Omit both to use the default route."},"topic":{"type":["string","null"]},
                 "rule":reference("ScheduleRule"),"interval_minutes":{"type":"integer","nullable":true},"enabled":boolean,"completed":boolean,
                 "next_at":{"type":"integer","format":"int64","nullable":true},"last_at":{"type":["integer","null"]},"last_status":{"type":["string","null"]},"last_count":integer}},
             "PluginTaskInput":{"type":"object","required":["config"],"properties":{"config":{"type":"object","writeOnly":true},"input":{}}},
@@ -951,6 +952,7 @@ fn schemas() -> Value {
                 "message":reference("Message"),
                 "destination":{"oneOf":[
                     {"type":"object","required":["kind","username"],"properties":{"kind":{"const":"inbox"},"username":string}},
+                    {"type":"object","required":["kind","name"],"properties":{"kind":{"const":"route"},"name":string}},
                     {"type":"object","required":["kind","name"],"properties":{"kind":{"const":"topic"},"name":string}},
                     {"type":"object","required":["kind"],"properties":{"kind":{"const":"channels"}}}
                 ]}

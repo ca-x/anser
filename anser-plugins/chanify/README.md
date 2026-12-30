@@ -15,7 +15,7 @@ Anser 通过 `/v1/sender` 发送消息，并在 `token` 请求头中传递令牌
 
 ## 以 Chanify 格式投递到雁字
 
-先在管理后台「插件管理」中启用该渠道的入口开关。`POST /v1/receive/chanify/v1/sender` 接受 UTF-8 纯文本、JSON 和 URL 编码表单。将具有 `send` 权限的雁字密钥放在 Chanify 的 `token` 请求头，或使用雁字 Bearer 认证，消息通过空间默认路由分发。Chanify 服务商令牌仅用于出口账号。
+先在管理后台「插件管理」中启用该渠道的入口开关。`POST /v1/receive/chanify/v1/sender` 接受 UTF-8 纯文本、JSON 和 URL 编码表单。将具有 `send` 权限的雁字密钥放在 Chanify 的 `token` 请求头，或使用雁字 Bearer 认证，消息通过空间默认路由分发，也可用 `X-Anser-Route` 指定路由，或用 `X-Anser-Topic` 指定主题。Chanify 服务商令牌仅用于出口账号。
 
 ```sh
 curl "$ANSER_URL/v1/receive/chanify/v1/sender" \

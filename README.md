@@ -148,7 +148,7 @@ ANSER_REQUIRE_WEB=1 cargo build --locked --release -p anser-server
 
 从 `v0.12.0` 起，所有内置插件使用[插件协议 V2](docs/plugin-protocol-v2.md)。运行 `anser plugin-manifests` 查看当前构建的插件、版本和能力；登录后通过 `GET /v1/plugins` 查看运行状态。升级保留原有插件 ID、账号和收发开关。市场只展示项目信息，不自动安装插件。
 
-插件页按渠道、任务和内容转换分类。证书检查支持多个 HTTPS 站点和提前提醒天数，wttr.in 提供实时、当天、次日及 1 到 3 天预报，独立的 Open-Meteo 任务支持一周和自定义 1 到 16 天预报。在「定时任务」选择任务插件和目标后，可以按分钟、小时、天循环，按每周指定时间运行，或在指定日期和时间运行一次。服务器会把结果发到所选主题，或发到默认路由中明确配置的目标；默认路由未配置目标时不会投递到任何账号。「插件市场」检索带 `anser-plugin` 标签的公开 GitHub 仓库，主题公告可在市场内单独访问。
+插件页按渠道、任务和内容转换分类。证书检查支持多个 HTTPS 站点和提前提醒天数，wttr.in 提供实时、当天、次日及 1 到 3 天预报，独立的 Open-Meteo 任务支持一周和自定义 1 到 16 天预报。在「定时任务」选择任务插件和目标后，可以按分钟、小时、天循环，按每周指定时间运行，或在指定日期和时间运行一次。任务可选择主题、指定路由或默认路由。指定路由在每次入队时解析，删除路由前需先解除定时任务绑定。语音插件也支持指定路由（`/v1/speech/send` 的 `destination` 传 `{"kind":"route","name":"night"}`）；默认路由未配置目标时不会投递到任何账号。「插件市场」检索带 `anser-plugin` 标签的公开 GitHub 仓库，主题公告可在市场内单独访问。
 
 如需本地合成，管理员可在「插件 → 内容转换 → NeuTTS 本地语音」选择音色，点击「下载或修复模型」，试听后勾选默认引擎并保存。Docker 内置运行时和音色，不含模型。模型只在手动点击时下载，旧版雁字客户端无需升级。详见[二进制部署说明与 NeuTTS 许可](anser-plugins/neutts/README.md)。
 
@@ -194,7 +194,7 @@ curl --fail-with-body -X PUT "$ANSER_URL/v1/receive/ntfy/ops" \
   -H 'Title: Backup' --data-binary 'Backup completed'
 ```
 
-返回 HTTP 200 表示雁字已持久化消息。ntfy 返回的 `id` 可用于查询 `GET /v1/messages/{id}`。重试同一次备份使用相同的 `BACKUP_ID`。Chanify 的 `/v1/sender`、Bark 的 `/push` 和 Server酱的 `/send` 默认走空间默认路由，也可用 `X-Anser-Topic` 指定主题。若请求中已有主题，两处必须一致。受密码保护的主题在需要时通过 `X-Anser-Topic-Password` 传递密码。上游通过请求头提交雁字凭据，出口渠道凭据由雁字账号管理。Chanify SDK 可通过原生 `token` 请求头传递雁字密钥；Bark SDK 必须填设备标识时使用 `default`。Server酱官方 SDK 固定请求其公网地址，接入自托管服务需要适配传输层。[SDK 实测与调用示例](https://github.com/ca-x/anser/tree/main/tests/receive-sdk)
+返回 HTTP 200 表示雁字已持久化消息。ntfy 返回的 `id` 可用于查询 `GET /v1/messages/{id}`。重试同一次备份使用相同的 `BACKUP_ID`。Chanify 的 `/v1/sender`、Bark 的 `/push` 和 Server酱的 `/send` 默认走空间默认路由，也可用 `X-Anser-Route` 指定路由，或用 `X-Anser-Topic` 指定主题。路由不能与路径或请求头中的主题同时使用。若请求中已有主题，两处必须一致。受密码保护的主题在需要时通过 `X-Anser-Topic-Password` 传递密码。上游通过请求头提交雁字凭据，出口渠道凭据由雁字账号管理。Chanify SDK 可通过原生 `token` 请求头传递雁字密钥；Bark SDK 必须填设备标识时使用 `default`。Server酱官方 SDK 固定请求其公网地址，接入自托管服务需要适配传输层。[SDK 实测与调用示例](https://github.com/ca-x/anser/tree/main/tests/receive-sdk)
 
 ### 管理投递记录
 

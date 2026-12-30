@@ -340,12 +340,22 @@ impl Store {
         )
     }
 
+    pub async fn require_route(&self, name: &str) -> Result<()> {
+        sqlx::query("SELECT 1 FROM named_routes WHERE name=?")
+            .bind(name)
+            .fetch_optional(&self.0)
+            .await?
+            .ok_or(DataError::Missing)?;
+        Ok(())
+    }
+
     pub async fn delete_route(&self, name: &str) -> Result<()> {
         affected(
             sqlx::query("DELETE FROM named_routes WHERE name=?")
                 .bind(name)
                 .execute(&self.0)
-                .await?
+                .await
+                .map_err(conflict)?
                 .rows_affected(),
         )
     }

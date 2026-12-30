@@ -27,6 +27,7 @@ pub(crate) struct Create {
     interval_minutes: Option<i64>,
     rule: Option<Rule>,
     topic: Option<String>,
+    route: Option<String>,
     start_at: Option<i64>,
     config: Value,
     #[serde(default)]
@@ -39,6 +40,8 @@ pub(crate) struct Edit {
     name: String,
     plugin_id: String,
     topic: Option<String>,
+    #[serde(default, deserialize_with = "crate::api::nullable")]
+    route: Option<Option<String>>,
     rule: Option<Rule>,
     start_at: Option<i64>,
     config: Option<Value>,
@@ -67,12 +70,25 @@ pub(crate) async fn list(
     Ok(Json(app.store.schedules(page.after(), page.limit()).await?))
 }
 
+fn validate_destination(topic: Option<&str>, route: Option<&str>) -> ApiResult<()> {
+    if let Some(name) = route {
+        crate::api::validate_route_name(name)?;
+        if topic.is_some() {
+            return Err(ApiError::bad(
+                "A named route cannot be combined with a topic",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn create(
     State(app): State<Arc<App>>,
     identity: Identity,
     ApiJson(request): ApiJson<Create>,
 ) -> ApiResult<(StatusCode, Json<Schedule>)> {
     identity.admin_global()?;
+    validate_destination(request.topic.as_deref(), request.route.as_deref())?;
     let name = schedule_name(&request.name)?;
     require_task(&app, &request.plugin_id)?;
     plugins::validate_config(&request.config)?;
@@ -97,6 +113,7 @@ pub(crate) async fn create(
             plugin_id: &request.plugin_id,
             encrypted_input: &encrypted_input,
             topic: request.topic.as_deref(),
+            route: request.route.as_deref(),
             rule: &rule,
             next_at,
         })
@@ -144,8 +161,18 @@ pub(crate) async fn edit(
     ApiJson(request): ApiJson<Edit>,
 ) -> ApiResult<Json<Schedule>> {
     identity.admin_global()?;
+    validate_destination(
+        request.topic.as_deref(),
+        request.route.as_ref().and_then(Option::as_deref),
+    )?;
     let name = schedule_name(&request.name)?;
     let (schedule, encrypted) = app.store.schedule_detail(&id).await?;
+    // Older editors do not send a route. Never silently reset a named route to default.
+    let route = match &request.route {
+        Some(route) => route.as_deref(),
+        None if request.topic.is_none() => schedule.route.as_deref(),
+        None => None,
+    };
     let changed_plugin = request.plugin_id != schedule.plugin_id;
     let replacement = if changed_plugin {
         require_task(&app, &request.plugin_id)?;
@@ -192,6 +219,7 @@ pub(crate) async fn edit(
             name,
             plugin_id: &request.plugin_id,
             topic: request.topic.as_deref(),
+            route,
             expected_input: &encrypted,
             encrypted_input: replacement.as_deref(),
             timing: timing.as_ref().map(|(rule, next)| (rule, *next)),

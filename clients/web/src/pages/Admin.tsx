@@ -90,7 +90,7 @@ export function Routes({ api }: { api: Api }) {
       close={() => setDeleting(undefined)} confirm={() => void remove.run(async () => {
         await api.write(`/routes/${segment(deleting)}`, "DELETE"); setDeleting(undefined); setNotice(""); routes.reload();
       })}>
-      <p>{t("已入队的通知继续投递。之后指定此路由的发送请求会失败。")}</p><Failure message={remove.error} />
+      <p>{t("请先解除定时任务对该路由的引用。删除后，已入队的通知继续投递，新的发送请求会失败。")}</p><Failure message={remove.error} />
     </Confirm>}
   </>;
 }

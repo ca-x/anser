@@ -87,6 +87,7 @@ async fn receive(
         ));
     }
     field(&parts.headers, "idempotency-key")?;
+    let route = field(&parts.headers, "x-anser-route")?.map(str::to_owned);
     let header_topic = field(&parts.headers, "x-anser-topic")?;
     let password = field(&parts.headers, "x-anser-topic-password")?.map(str::to_owned);
     let body = axum::body::to_bytes(body, 512 * 1024).await.map_err(|_| {
@@ -125,6 +126,7 @@ async fn receive(
         return Err(ApiError::bad("A topic password requires a topic"));
     }
     let input = Publish {
+        route,
         message: incoming.message.clone(),
         topic_password: password,
         ..Default::default()

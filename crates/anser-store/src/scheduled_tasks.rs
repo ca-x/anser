@@ -12,6 +12,7 @@ pub struct Schedule {
     pub name: String,
     pub plugin_id: String,
     pub topic: Option<String>,
+    pub route: Option<String>,
     pub interval_minutes: Option<i64>,
     #[sqlx(json)]
     pub rule: Rule,
@@ -29,6 +30,7 @@ pub struct NewSchedule<'a> {
     pub plugin_id: &'a str,
     pub encrypted_input: &'a [u8],
     pub topic: Option<&'a str>,
+    pub route: Option<&'a str>,
     pub rule: &'a Rule,
     pub next_at: i64,
 }
@@ -38,6 +40,7 @@ pub struct ScheduleEdit<'a> {
     pub name: &'a str,
     pub plugin_id: &'a str,
     pub topic: Option<&'a str>,
+    pub route: Option<&'a str>,
     pub expected_input: &'a [u8],
     pub encrypted_input: Option<&'a [u8]>,
     pub timing: Option<(&'a Rule, i64)>,
@@ -49,6 +52,17 @@ pub struct ScheduledRun {
     pub plugin_id: String,
     pub encrypted_input: Vec<u8>,
     token: String,
+}
+
+fn schedule_write_error(error: sqlx::Error) -> DataError {
+    if error
+        .as_database_error()
+        .is_some_and(|e| e.is_foreign_key_violation())
+    {
+        DataError::Missing
+    } else {
+        error.into()
+    }
 }
 
 impl Store {
@@ -70,10 +84,10 @@ impl Store {
         } else {
             None
         };
-        sqlx::query("INSERT INTO scheduled_tasks(id,name,plugin_id,encrypted_input,topic_id,interval_minutes,next_at,rule) VALUES(?,?,?,?,?,?,?,?)")
+        sqlx::query("INSERT INTO scheduled_tasks(id,name,plugin_id,encrypted_input,topic_id,route,interval_minutes,next_at,rule) VALUES(?,?,?,?,?,?,?,?,?)")
             .bind(item.id).bind(item.name).bind(item.plugin_id).bind(item.encrypted_input)
-            .bind(topic_id).bind(item.rule.interval_minutes().unwrap_or(1)).bind(item.next_at)
-            .bind(Json(item.rule)).execute(&mut *tx).await?;
+            .bind(topic_id).bind(item.route).bind(item.rule.interval_minutes().unwrap_or(1)).bind(item.next_at)
+            .bind(Json(item.rule)).execute(&mut *tx).await.map_err(schedule_write_error)?;
         let result = sqlx::query_as("SELECT * FROM scheduled_task_views WHERE id=?")
             .bind(item.id)
             .fetch_one(&mut *tx)
@@ -108,7 +122,7 @@ impl Store {
         };
         let (rule, next_at) = edit.timing.unzip();
         let result = sqlx::query(
-            "UPDATE scheduled_tasks SET name=?,plugin_id=?,topic_id=?,
+            "UPDATE scheduled_tasks SET name=?,plugin_id=?,topic_id=?,route=?,
              encrypted_input=coalesce(?,encrypted_input),
              interval_minutes=coalesce(?,interval_minutes),rule=coalesce(?,rule),
              next_at=coalesce(?,next_at),
@@ -120,6 +134,7 @@ impl Store {
         .bind(edit.name)
         .bind(edit.plugin_id)
         .bind(topic_id)
+        .bind(edit.route)
         .bind(edit.encrypted_input)
         .bind(rule.map(|rule| rule.interval_minutes().unwrap_or(1)))
         .bind(rule.map(Json))
@@ -130,7 +145,8 @@ impl Store {
         .bind(edit.expected_input)
         .bind(now_ms())
         .execute(&mut *tx)
-        .await?;
+        .await
+        .map_err(schedule_write_error)?;
         if result.rows_affected() == 0 {
             let exists: bool =
                 sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM scheduled_tasks WHERE id=?)")
@@ -192,8 +208,8 @@ impl Store {
         let _writer = self.2.lock().await;
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
         let now = now_ms();
-        let job: Option<(Option<String>, Json<Rule>)> = sqlx::query_as(
-            "SELECT v.topic,v.rule FROM scheduled_tasks s JOIN scheduled_task_views v ON v.id=s.id
+        let job: Option<Schedule> = sqlx::query_as(
+            "SELECT v.* FROM scheduled_tasks s JOIN scheduled_task_views v ON v.id=s.id
              WHERE s.id=? AND s.enabled=1 AND s.completed=0 AND s.lease_token=? AND s.lease_until>?",
         )
         .bind(&run.id)
@@ -201,7 +217,10 @@ impl Store {
         .bind(now)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((topic, Json(rule))) = job else {
+        let Some(Schedule {
+            topic, route, rule, ..
+        }) = job
+        else {
             return Ok(false);
         };
         let count = if error.is_none() {
@@ -221,6 +240,7 @@ impl Store {
             for mut item in submissions {
                 item.key_id = SCHEDULE_KEY.into();
                 item.topic.clone_from(&topic);
+                item.request.route.clone_from(&route);
                 enqueue_one(&mut tx, item).await?;
             }
         }

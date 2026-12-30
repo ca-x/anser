@@ -63,6 +63,7 @@ test("groups installed plugins by capability and renders website list options su
       }
       return route.fulfill({ json: finishedSchedule() });
     }
+    if (path === "/v1/route-names") return route.fulfill({ json: { items: ["alerts"] } });
     if (path === "/v1/topics") return route.fulfill({ json: { items: [{ name: "alerts", enabled: true }] } });
     if (path === "/v1/plugins/task/certificate-expiration/run") {
       payload = route.request().postDataJSON();
@@ -112,7 +113,7 @@ test("groups installed plugins by capability and renders website list options su
   const fillSchedule = async (name) => {
     await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog.getByLabel("Website URLs").fill("https://example.com");
-    await dialog.getByLabel("Send to").selectOption("alerts");
+    await dialog.getByLabel("Send to").selectOption("topic:alerts");
   };
   const reopen = () => page.getByRole("button", { name: "Schedule a notification" }).click();
   const save = async () => {
@@ -124,7 +125,7 @@ test("groups installed plugins by capability and renders website list options su
   await dialog.getByLabel("Interval", { exact: true }).fill("30");
   await save();
   assert.deepEqual(schedule, {
-    name: "TLS reminders", plugin_id: "certificate-expiration", rule: { kind: "interval", minutes: 30 }, topic: "alerts",
+    name: "TLS reminders", plugin_id: "certificate-expiration", rule: { kind: "interval", minutes: 30 }, topic: "alerts", route: null,
     config: { urls: ["https://example.com"], warning_days: 30 }, input: null,
   });
   for (const [unit, minutes] of [["hours", 120], ["days", 2880]]) {
@@ -150,23 +151,26 @@ test("groups installed plugins by capability and renders website list options su
 
   await reopen();
   await fillSchedule("One-time TLS check");
+  await dialog.getByLabel("Send to").selectOption("route:alerts");
   await dialog.getByLabel("Schedule type").selectOption("once");
   const at = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 16);
   await dialog.getByLabel("Run date and time").fill(at);
   await save();
   assert.deepEqual(schedule.rule, { kind: "once", at: new Date(`${at}+08:00`).getTime() });
   const finished = page.getByRole("row").filter({ hasText: "One-time TLS check" });
+  await finished.getByText("Route · alerts").waitFor();
   await finished.getByText("Finished", { exact: true }).waitFor();
   assert.ok(await finished.getByRole("button", { name: "Run now" }).isDisabled());
   assert.ok(await finished.getByRole("button", { name: "Resume" }).isDisabled());
   await finished.getByRole("button", { name: "Edit", exact: true }).click();
   assert.equal(await dialog.getByLabel("Website URLs").inputValue(), "https://example.com");
+  assert.equal(await dialog.getByLabel("Send to").inputValue(), "route:alerts");
   assert.equal(await dialog.getByLabel("Run date and time").inputValue(), at);
   await dialog.getByLabel("Name", { exact: true }).fill("Renamed TLS check");
   await dialog.getByLabel("Warning days").fill("14");
   await save();
   assert.deepEqual(updated, {
-    name: "Renamed TLS check", plugin_id: "certificate-expiration", topic: "alerts",
+    name: "Renamed TLS check", plugin_id: "certificate-expiration", topic: null, route: "alerts",
     config: { urls: ["https://example.com"], warning_days: 14 },
   });
   await page.getByRole("row", { name: /Renamed TLS check/ }).waitFor();

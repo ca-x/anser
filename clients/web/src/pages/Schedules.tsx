@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { EuiBasicTable, EuiBadge, EuiButton, EuiButtonEmpty, EuiCheckboxGroup, EuiFieldNumber, EuiFieldText, EuiFlexGroup, EuiFlexItem, EuiFormRow, EuiSelect, EuiSwitch } from "@elastic/eui";
 import { Api, segment, type InstalledPlugin, type JsonObject, type Page, type Topic } from "../api";
+import { usePluginRoutes } from "../components/PluginRoutes";
 import { ChannelFields } from "../components/ChannelFields";
 import { RowAction, Confirm, Drawer, Empty, Failure, JsonInput, More, object, PageTitle, Progress, useDate } from "../components/Common";
 import { acceptsTaskInput, configDefaults, hasFeature, pluginLabel, serializeConfig } from "../form-values";
@@ -29,7 +30,7 @@ function toLocalInput(epoch: number) {
 }
 
 type Schedule = {
-  id: string; name: string; plugin_id: string; topic: string | null; rule: ScheduleRule;
+  id: string; name: string; plugin_id: string; topic: string | null; route?: string | null; rule: ScheduleRule;
   enabled: boolean; completed: boolean; next_at: number | null; last_at: number | null; last_status: string | null; last_count: number;
 };
 
@@ -70,7 +71,7 @@ export default function Schedules({ api }: { api: Api }) {
     list.reload();
   });
   return <>
-    <PageTitle title={t("定时任务")} description={t("定时运行任务插件，把生成的通知发送到指定主题或默认路由中明确配置的目标。")}
+    <PageTitle title={t("定时任务")} description={t("定时运行任务插件，将通知发送到默认路由、指定路由或主题。")}
       action={<div className="row-actions">
         <EuiButtonEmpty size="s" iconType="refresh" onClick={list.reload}>{t("刷新")}</EuiButtonEmpty>
         <EuiButton size="s" fill iconType="plusCircle" onClick={() => setEditor("new")}>{t("创建定时推送")}</EuiButton>
@@ -80,7 +81,7 @@ export default function Schedules({ api }: { api: Api }) {
     {list.loading ? <Progress /> : list.items.length ? <div className="data-surface">
       <EuiBasicTable<Schedule> tableCaption={t("任务计划")} rowHeader="name" itemId="id" items={list.items} columns={[
         { field: "name", name: t("名称"), render: (_, item) => <div><strong>{item.name}</strong><p className="muted">{pluginName(item.plugin_id)}</p></div> },
-        { field: "topic", name: t("发送到"), render: (topic: string | null) => topic || t("默认路由") },
+        { field: "topic", name: t("发送到"), render: (topic: string | null, row: Schedule) => row.route ? t("路由 · {name}", { name: row.route }) : topic ? t("主题 · {name}", { name: topic }) : t("默认路由") },
         { field: "next_at", name: t("下次执行"), render: (_, item) => <div>
           {item.completed ? <EuiBadge>{t("已结束")}</EuiBadge> : item.enabled ? date(item.next_at) : <EuiBadge>{t("已暂停")}</EuiBadge>}
           <p className="muted">{cadence(item.rule)}</p>
@@ -143,7 +144,9 @@ function ScheduleEditor({ api, plugins, preset, nameOf, close, done, schedule }:
   const [zoneOptions] = useState(() =>
     Array.from(new Set([zone, localZone, "UTC", ...(Intl.supportedValuesOf?.("timeZone") ?? [])])).sort(),
   );
-  const [topic, setTopic] = useState(schedule?.topic ?? "");
+  const [destination, setDestination] = useState(schedule?.route ? `route:${schedule.route}` : schedule?.topic ? `topic:${schedule.topic}` : "");
+  const routes = usePluginRoutes(api, true, destination);
+  const topic = destination.startsWith("topic:") ? destination.slice(6) : "";
   const topics = usePage<Topic>(api, "/topics");
   const task = useMutation();
   const plugin = plugins.find(({ id }) => id === pluginId);
@@ -182,7 +185,7 @@ function ScheduleEditor({ api, plugins, preset, nameOf, close, done, schedule }:
         const replacing = !samePlugin || !!config;
         const input = taskInput && (!samePlugin || replaceInput) ? object(source || "{}") : undefined;
         await api.write(schedule ? `/schedules/${segment(schedule.id)}` : "/schedules", schedule ? "PATCH" : "POST",
-          { name: name.trim(), plugin_id: pluginId, rule, topic: topic || null, start_at: startAt,
+          { name: name.trim(), plugin_id: pluginId, rule, topic: topic || null, route: routes.route ?? null, start_at: startAt,
             config: plugin && replacing ? serializeConfig(plugin, fields) : undefined,
             input: schedule ? input : input ?? null });
         done();
@@ -199,10 +202,11 @@ function ScheduleEditor({ api, plugins, preset, nameOf, close, done, schedule }:
       {taskInput && samePlugin && <EuiSwitch label={t("替换任务输入")} checked={replaceInput}
         onChange={(event) => setReplaceInput(event.target.checked)} />}
       {taskInput && (!samePlugin || replaceInput) && <JsonInput label={t("任务输入")} value={source} set={setSource} />}
-      <EuiFormRow label={t("发送到")} fullWidth><EuiSelect fullWidth value={topic} onChange={(event) => setTopic(event.target.value)}
-        options={[{ value: "", text: t("默认路由") },
-          ...(topic && !topics.items.some(({ enabled, name }) => enabled && name === topic) ? [{ value: topic, text: topic }] : []),
-          ...topics.items.filter(({ enabled }) => enabled).map(({ name }) => ({ value: name, text: name }))]} /></EuiFormRow>
+      <EuiFormRow label={t("发送到")} fullWidth><EuiSelect fullWidth value={destination} onChange={(event) => setDestination(event.target.value)}
+        options={[{ value: "", text: t("默认路由") }, ...routes.options,
+          ...(topic && !topics.items.some(({ enabled, name }) => enabled && name === topic) ? [{ value: destination, text: t("主题 · {name}", { name: topic }) }] : []),
+          ...topics.items.filter(({ enabled }) => enabled).map(({ name }) => ({ value: `topic:${name}`, text: t("主题 · {name}", { name }) }))]} /></EuiFormRow>
+      {routes.controls}
       <Failure message={topics.error} retry={topics.reload} />
       <More next={topics.next} busy={topics.busy} load={() => void topics.loadMore()} />
       <EuiFormRow label={t("执行方式")} fullWidth><EuiSelect fullWidth value={kind}

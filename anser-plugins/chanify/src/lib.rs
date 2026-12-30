@@ -109,7 +109,7 @@ fn config_schema() -> Value {
     json!({
         "$schema":"https://json-schema.org/draft/2020-12/schema",
         "type":"object",
-        "x-anser-ui": {"help":{"en":"Send UTF-8 text, a form or JSON to /v1/sender with an Anser send key in the token or Bearer header. The default route delivers the message. JSON and forms accept text, title, sound and priority. Configure a Chanify account for outbound delivery.","zh-CN":"将具有发送权限的雁字密钥放在 token 或 Bearer 请求头，向 /v1/sender 提交 UTF-8 正文、表单或 JSON，通过默认路由投递。表单与 JSON 支持 text、title、sound、priority。向外部 Chanify 节点投递时再配置渠道账号。"},"label":{"en":"Chanify","zh-CN":"Chanify"}},
+        "x-anser-ui": {"help":{"en":"Send UTF-8 text, a form or JSON to /v1/sender with an Anser send key in the token or Bearer header. Set X-Anser-Route for a named route or X-Anser-Topic for a topic. Otherwise the default route is used. JSON and forms accept text, title, sound and priority. Configure a Chanify account for outbound delivery.","zh-CN":"将具有发送权限的雁字密钥放在 token 或 Bearer 请求头，向 /v1/sender 提交 UTF-8 正文、表单或 JSON，通过默认路由投递。可用 X-Anser-Route 指定路由，或用 X-Anser-Topic 指定主题。表单与 JSON 支持 text、title、sound、priority。向外部 Chanify 节点投递时再配置渠道账号。"},"label":{"en":"Chanify","zh-CN":"Chanify"}},
         "properties":{
             "server_url":{"x-anser-ui":{"label":{"en":"Server URL","zh-CN":"服务器地址"}},"type":"string","format":"uri","default":DEFAULT_URL},
             "token":{"x-anser-ui":{"label":{"en":"Access token","zh-CN":"访问令牌"}},"type":"string","minLength":1,"maxLength":4096,"format":"password","writeOnly":true},

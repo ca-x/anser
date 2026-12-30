@@ -120,6 +120,7 @@ test("NeuTTS downloads only on request and uses the selected voice for speech", 
       downloads.push(route.request().postDataJSON());
       return route.fulfill({ json: { verified: true } });
     }
+    if (path === "/v1/route-names") return route.fulfill({ json: { items: ["night"] } });
     if (path === "/v1/speech/send") {
       sent = route.request().postDataJSON();
       return route.fulfill({ json: { message_id: "test", status: "success" } });
@@ -135,12 +136,13 @@ test("NeuTTS downloads only on request and uses the selected voice for speech", 
   assert.deepEqual(downloads, []);
   await dialog.getByRole("button", { name: "Download or repair model" }).click();
   await dialog.getByText(/Model verified/).waitFor();
-  await dialog.locator('select:has(option[value="channels"])').selectOption("channels");
+  await dialog.locator('select:has(option[value="channels"])').selectOption("route:night");
   await dialog.getByLabel("Content to transform").fill("こんにちは");
   const response = page.waitForResponse((r) => r.url().endsWith("/speech/send"));
   await dialog.locator('button[type="submit"]').click();
   await response;
   assert.deepEqual(downloads, [{ voice: "kenji" }]);
+  assert.deepEqual(sent.destination, { kind: "route", name: "night" });
   assert.equal(sent.provider, "neutts");
   assert.equal(sent.config.voice, "kenji");
 });

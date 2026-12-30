@@ -1474,24 +1474,24 @@ mod durable_delivery {
             json!({"name":"Independent ntfy receiver","channel":"ntfy","config":{
                 "server_url":format!("http://{address}"),"topic":"restart-alerts","token":PROVIDER_TOKEN}}),
             StatusCode::CREATED).await;
-        let _: Value = server
-            .json(
-                Method::PUT,
-                "/v1/default-route",
-                Some(BOOTSTRAP_KEY),
-                json!({"mode":"broadcast","targets":[{"account_id":account["id"]}]}),
-                StatusCode::OK,
-            )
-            .await;
-        let ack: Value = server
-            .json(
-                Method::POST,
-                "/v1/receive/bark/push",
-                Some(BOOTSTRAP_KEY),
-                json!({"title":"Restart test","body":"Bark to ntfy"}),
-                StatusCode::OK,
-            )
-            .await;
+        let _: Value = server.json(Method::POST, "/v1/routes", Some(BOOTSTRAP_KEY),
+            json!({"name":"daily","policy":{"mode":"broadcast","targets":[{"account_id":account["id"]}]}}),StatusCode::CREATED).await;
+        let push = || {
+            server
+                .request(Method::POST, "/v1/receive/bark/push", Some(BOOTSTRAP_KEY))
+                .header("X-Anser-Route", "daily")
+                .json(&json!({"title":"Restart test","body":"Bark to ntfy"}))
+        };
+        assert_eq!(
+            push()
+                .header("X-Anser-Topic", "alerts")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let ack: Value = checked_json(push().send().await.unwrap(), StatusCode::OK).await;
         assert_eq!(ack["code"], 200);
         let messages: Value = server.get("/v1/messages", Some(BOOTSTRAP_KEY)).await;
         let id = json_string(&messages["items"][0], "id");
@@ -3351,6 +3351,35 @@ async fn schedule_api_accepts_legacy_and_weekly_rules_and_finishes_a_due_one_tim
         request
     };
 
+    for (target, status) in [
+        (
+            json!({"interval_minutes":120,"route":"missing"}),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            json!({"interval_minutes":120,"route":"daily","topic":"alerts"}),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let _: Value = server
+            .json(
+                Method::POST,
+                SCHEDULES,
+                Some(&admin),
+                create(target),
+                status,
+            )
+            .await;
+    }
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/routes",
+            Some(&admin),
+            json!({"name":"daily","policy":{}}),
+            StatusCode::CREATED,
+        )
+        .await;
     let legacy: Value = server
         .json(
             Method::POST,
@@ -3371,12 +3400,34 @@ async fn schedule_api_accepts_legacy_and_weekly_rules_and_finishes_a_due_one_tim
             Method::PATCH,
             &legacy_path,
             Some(&admin),
-            json!({"name":"Edited weather","plugin_id":"wttr-weather","topic":null,
+            json!({"name":"Edited weather","plugin_id":"wttr-weather","topic":null,"route":"daily",
             "config":{"location":"Paris","forecast":"custom","forecast_days":3},"input":{"private":"never returned"}}),
             StatusCode::OK,
         )
         .await;
     assert_eq!(edited["name"], "Edited weather");
+    assert_eq!(edited["route"], "daily");
+    for (patch, expected) in [
+        (
+            json!({"name":"Edited weather","plugin_id":"wttr-weather","topic":null}),
+            json!("daily"),
+        ),
+        (
+            json!({"name":"Edited weather","plugin_id":"wttr-weather","topic":null,"route":null}),
+            Value::Null,
+        ),
+    ] {
+        let saved: Value = server
+            .json(
+                Method::PATCH,
+                &legacy_path,
+                Some(&admin),
+                patch,
+                StatusCode::OK,
+            )
+            .await;
+        assert_eq!(saved["route"], expected);
+    }
     assert_eq!(edited["next_at"], legacy["next_at"]);
     assert_eq!(edited["rule"], legacy["rule"]);
     assert!(edited.get("config").is_none());
@@ -3909,6 +3960,17 @@ async fn speech_delivery_reuses_audio_for_inbox_and_topic_links() {
             .header("Idempotency-Key", key)
             .json(&payload)
     };
+    let mut unknown = payload.clone();
+    unknown["destination"] = json!({"kind":"route","name":"missing"});
+    assert_eq!(
+        send(unknown, "missing-route")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(provider_calls.load(Ordering::SeqCst), 0);
     let first: Value = checked_json(
         send(payload.clone(), "voice-42").send().await.unwrap(),
         StatusCode::CREATED,
@@ -3968,7 +4030,7 @@ async fn speech_delivery_reuses_audio_for_inbox_and_topic_links() {
             StatusCode::CREATED,
         )
         .await;
-    let mut announcement = payload;
+    let mut announcement = payload.clone();
     announcement["destination"] = json!({"kind":"topic","name":"speech"});
     announcement["config"]
         .as_object_mut()
@@ -4041,6 +4103,35 @@ async fn speech_delivery_reuses_audio_for_inbox_and_topic_links() {
             .await;
         assert!(detail["audio_path"].as_str().is_some());
         assert_eq!(provider_calls.load(Ordering::SeqCst), expected);
+    }
+    #[cfg(feature = "ntfy")]
+    {
+        let account: Value = server.json(Method::POST,"/v1/accounts",Some(&admin),
+            json!({"name":"Voice receiver","channel":"ntfy","config":{"server_url":provider_url,"topic":"speech"}}),StatusCode::CREATED).await;
+        let _: Value = server
+            .json(
+                Method::POST,
+                "/v1/routes",
+                Some(&admin),
+                json!({"name":"night","policy":{"targets":[{"account_id":account["id"]}]}}),
+                StatusCode::CREATED,
+            )
+            .await;
+        let mut routed = payload;
+        routed["destination"] = json!({"kind":"route","name":"night"});
+        let receipt: Value = checked_json(
+            send(routed, "night-voice").send().await.unwrap(),
+            StatusCode::ACCEPTED,
+        )
+        .await;
+        let detail: Value = server
+            .get(
+                &format!("/v1/messages/{}", json_string(&receipt, "message_id")),
+                Some(&admin),
+            )
+            .await;
+        assert_eq!(detail["deliveries"][0]["account_id"], account["id"]);
+        assert!(detail["audio_path"].is_string());
     }
     drop(server);
 

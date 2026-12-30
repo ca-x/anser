@@ -23,10 +23,11 @@ The server URL may end with `/v1`. The plugin appends the remaining path to `/v1
 
 ## Deliver the speech
 
-Choose a recipient, a topic, or the default route in the plugin panel. The equivalent API is `POST /v1/speech/send` with a `destination` alongside `config` and `message`.
+Choose a recipient, a topic, a named route, or the default route in the plugin panel. The equivalent API is `POST /v1/speech/send` with a `destination` alongside `config` and `message`.
 
 - `{"kind":"inbox","username":"alice"}` sends directly to an Anser inbox.
 - `{"kind":"topic","name":"alerts"}` uses the topic policy and subscriptions.
+- `{"kind":"route","name":"night"}` uses a named route.
 - `{"kind":"channels"}` uses the server’s default route.
 
 Anser renders one MP3 and stores it with the notification. The connected NSH client attempts to play new voice notifications in order. The inbox also has a manual play action and an autoplay switch. Browser playback follows browser media policy.

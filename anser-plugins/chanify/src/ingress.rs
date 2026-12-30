@@ -8,7 +8,7 @@ use crate::{MAX_TEXT, MAX_TITLE};
 pub(super) const ROUTES: &[IngressRoute] = &[IngressRoute {
     method: "POST",
     path: "/v1/sender",
-    description: "Send a Chanify text notification through the default route",
+    description: "Send a Chanify text notification through the default route or X-Anser-Route",
     example: r#"curl "$ANSER_URL/v1/receive/chanify/v1/sender" -H "token: $ANSER_KEY" --json '{"text":"Build finished","title":"CI"}'"#,
 }];
 

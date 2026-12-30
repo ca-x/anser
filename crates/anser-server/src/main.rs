@@ -271,6 +271,7 @@ fn cors(origins: &[String], host: &ChannelHost) -> anyhow::Result<CorsLayer> {
         header::AUTHORIZATION,
         header::CONTENT_TYPE,
         header::HeaderName::from_static("idempotency-key"),
+        header::HeaderName::from_static("x-anser-route"),
         header::HeaderName::from_static("x-anser-topic"),
         header::HeaderName::from_static("x-anser-topic-password"),
     ];

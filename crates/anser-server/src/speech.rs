@@ -37,6 +37,7 @@ pub(crate) struct Input {
 enum Destination {
     Inbox { username: String },
     Topic { name: String },
+    Route { name: String },
     Channels,
 }
 
@@ -79,6 +80,11 @@ pub(crate) async fn send(
             }
             true
         }
+        Destination::Route { name } => {
+            crate::api::validate_route_name(name)?;
+            app.store.require_route(name).await?;
+            true
+        }
         Destination::Channels => true,
     };
     let (message, speech) = synthesize(
@@ -115,9 +121,10 @@ pub(crate) async fn send(
             }),
         ));
     }
-    let topic = match input.destination {
-        Destination::Topic { ref name } => Some(name.as_str()),
-        _ => None,
+    let (topic, route) = match input.destination {
+        Destination::Topic { ref name } => (Some(name.as_str()), None),
+        Destination::Route { name } => (None, Some(name)),
+        _ => (None, None),
     };
     enqueue_prepared(
         &app,
@@ -127,6 +134,7 @@ pub(crate) async fn send(
         &headers,
         Publish {
             message,
+            route,
             ..Publish::default()
         }
         .into(),

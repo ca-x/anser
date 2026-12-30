@@ -15,7 +15,7 @@
 
 ## 以 Server酱格式投递到雁字
 
-先在管理后台「插件管理」中启用该渠道的入口开关。使用具有 `send` 权限的雁字 Bearer 密钥。路径中的 `alerts` 是已配置的雁字主题名称，入口会应用该主题的路由与订阅。使用 `/send` 可以投递至空间默认路由。Server酱签发的 SendKey 仅用于出口账号。
+先在管理后台「插件管理」中启用该渠道的入口开关。使用具有 `send` 权限的雁字 Bearer 密钥。路径中的 `alerts` 是已配置的雁字主题名称，入口会应用该主题的路由与订阅。使用 `/send` 可以投递至空间默认路由，也可用 `X-Anser-Route` 指定路由，或用 `X-Anser-Topic` 指定主题。Server酱签发的 SendKey 仅用于出口账号。
 
 ```sh
 curl "$ANSER_URL/v1/receive/serverchan/alerts.send" \

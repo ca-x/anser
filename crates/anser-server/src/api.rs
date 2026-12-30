@@ -730,7 +730,7 @@ async fn test_account(
     Ok(Json(outcome))
 }
 
-fn validate_route_name(name: &str) -> ApiResult<()> {
+pub(crate) fn validate_route_name(name: &str) -> ApiResult<()> {
     if name.is_empty()
         || name.chars().count() > 64
         || matches!(name, "." | ".." | "默认路由")
@@ -845,7 +845,7 @@ struct TopicInput {
     password: Option<Option<String>>,
 }
 
-fn nullable<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+pub(crate) fn nullable<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<Option<Option<T>>, D::Error> {
     Option::<T>::deserialize(deserializer).map(Some)

@@ -146,7 +146,7 @@ fn config_schema() -> Value {
     json!({
         "$schema":"https://json-schema.org/draft/2020-12/schema",
         "type":"object",
-        "x-anser-ui": {"help":{"zh-CN":"入口接收 Bark JSON 消息，可填写标题、正文、链接、分组和级别。使用雁字密钥认证，可省略设备密钥或填写 default。通过 X-Anser-Topic 指定主题，否则使用默认路由。成功回执表示已入队。出口账号使用真实 Bark 设备密钥。","en":"Receive Bark JSON with title, body, url, group and level. Authenticate with an Anser key. Omit device_key or use default. Set X-Anser-Topic to publish to a topic, or use the default route. Success means queued. Outbound accounts use real Bark device keys."},"label":{"en":"Bark","zh-CN":"Bark"}},
+        "x-anser-ui": {"help":{"zh-CN":"入口接收 Bark JSON 消息，可填写标题、正文、链接、分组和级别。使用雁字密钥认证，可省略设备密钥或填写 default。未指定目标时走默认路由。可用 X-Anser-Route 指定路由，或用 X-Anser-Topic 指定主题。成功回执表示已入队。出口账号使用真实 Bark 设备密钥。","en":"Receive Bark JSON with title, body, url, group and level. Authenticate with an Anser key. Omit device_key or use default. Set X-Anser-Route for a named route or X-Anser-Topic for a topic. Otherwise the default route is used. Success means queued. Outbound accounts use real Bark device keys."},"label":{"en":"Bark","zh-CN":"Bark"}},
         "properties":{
             "server_url":{"x-anser-ui":{"label":{"en":"Server URL","zh-CN":"服务器地址"}},"type":"string","format":"uri","default":default_server()},
             "device_key":device_key,

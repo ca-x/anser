@@ -6,7 +6,7 @@ use serde::Deserialize;
 pub(super) const ROUTES: &[IngressRoute] = &[IngressRoute {
     method: "POST",
     path: "/push",
-    description: "Publish a Bark JSON notification using the default route or X-Anser-Topic.",
+    description: "Publish a Bark JSON notification using the default route, X-Anser-Route or X-Anser-Topic.",
     example: r#"curl "$ANSER_URL/v1/receive/bark/push" -H "Authorization: Bearer $ANSER_KEY" -H "Content-Type: application/json" -d '{"title":"Backup","body":"Complete"}'"#,
 }];
 

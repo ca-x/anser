@@ -103,6 +103,7 @@ mod tests {
                 .unwrap();
         assert_eq!(schedule.rule, Rule::Interval { minutes: 90 });
         assert_eq!(schedule.interval_minutes, Some(90));
+        assert!(schedule.route.is_none());
         assert_eq!(schedule.next_at, Some(123));
         assert!(schedule.enabled);
         assert!(!schedule.completed);
