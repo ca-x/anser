@@ -50,6 +50,7 @@ function baseNetwork(): Exclude<
     [`${endpoints}/info`]: { body: { version: "0.9.1", features: { speech_publish: true } } },
     [`${endpoints}/accounts`]: { body: page() },
     [`${endpoints}/auth/profile`]: { body: { nickname: null, avatar: null } },
+    [`${endpoints}/route-names`]: { body: page() },
     [`${endpoints}/topics`]: { body: page([topic]) },
     [`${endpoints}/inbox`]: { body: page([], "0") },
     [`${endpoints}/inbox?*`]: { body: page([], "0") },
@@ -2312,4 +2313,28 @@ test("the desktop light ignores history and uses saved settings for fresh inbox 
   expect(app.texts().includes(error)).toBe(false);
   publish = true;
   await app.waitFor(error);
+});
+
+
+test("selects a named route for direct delivery on the current server", async () => {
+  const app = await open("./App.tsx", {
+    platform: "linux", locale: "zh-CN", width: 1120, height: 900,
+    network: {
+      ...baseNetwork(),
+      [`${endpoints}/route-names`]: { body: page(["night"]) },
+      [`POST ${endpoints}/routes/night/send`]: ({ body }) => {
+        expect(JSON.parse(body ?? "{}").channels).toBe(undefined);
+        return { status: 202, body: { message_id: "m3", status: "pending" } };
+      },
+      [`${endpoints}/messages/m3`]: { body: {
+        id: "m3", status: "success", message: { title: "Night alert", body: "", format: "text" }, created_at: 1780000000000,
+      } },
+    },
+  });
+  await login(app);
+  await app.press("label:投递路由");
+  await app.press("night");
+  await app.type("label:标题", "Night alert");
+  await app.press("role:button[发送通知]");
+  await app.waitFor("投递详情");
 });

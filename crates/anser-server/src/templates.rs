@@ -19,7 +19,7 @@ pub(crate) struct PublishRequest {
     #[serde(skip)]
     pub(crate) replay: Option<anser_store::queue::ReplaySelection>,
     #[serde(flatten)]
-    publish: Publish,
+    pub(crate) publish: Publish,
     #[serde(default)]
     pub(crate) speech: bool,
     template_id: Option<String>,

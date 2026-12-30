@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use crate::plugins::PluginDescription;
 use anser_core::api::{
-    MessageDetail, Page, Policy, Receipt, Selector, Subscription, SubscriptionInput, Target, Topic,
+    MessageDetail, NamedRoute, Page, Policy, Receipt, Selector, Subscription, SubscriptionInput,
+    Target, Topic,
 };
 use anser_core::template::{MAX_BODY_BYTES, MAX_TITLE_BYTES};
 use anser_core::{Account, ChannelAccount, Message};
@@ -166,6 +167,13 @@ pub fn router() -> Router<Arc<App>> {
             "/v1/default-route",
             get(default_route).put(set_default_route),
         )
+        .route("/v1/routes", get(routes).post(create_route))
+        .route("/v1/route-names", get(route_names))
+        .route(
+            "/v1/routes/{name}",
+            axum::routing::put(update_route).delete(delete_route),
+        )
+        .route("/v1/routes/{name}/send", post(send_route))
         .route("/v1/topics", get(topics).post(create_topic))
         .route(
             "/v1/topics/{name}",
@@ -722,6 +730,97 @@ async fn test_account(
     Ok(Json(outcome))
 }
 
+fn validate_route_name(name: &str) -> ApiResult<()> {
+    if name.is_empty()
+        || name.chars().count() > 64
+        || matches!(name, "." | ".." | "默认路由")
+        || name.eq_ignore_ascii_case("default")
+        || !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
+        return Err(ApiError::bad("Invalid route name"));
+    }
+    Ok(())
+}
+
+async fn routes(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+    ApiQuery(page): ApiQuery<Pagination>,
+) -> ApiResult<Json<Page<NamedRoute>>> {
+    identity.admin_global()?;
+    Ok(Json(
+        app.store.named_routes(page.after(), page.limit()).await?,
+    ))
+}
+
+async fn route_names(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+    ApiQuery(page): ApiQuery<Pagination>,
+) -> ApiResult<Json<Page<String>>> {
+    identity.require("send")?;
+    identity.topic(None)?;
+    Ok(Json(
+        app.store.route_names(page.after(), page.limit()).await?,
+    ))
+}
+
+async fn create_route(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+    ApiJson(route): ApiJson<NamedRoute>,
+) -> ApiResult<(StatusCode, Json<NamedRoute>)> {
+    identity.admin_global()?;
+    validate_route_name(&route.name)?;
+    validate_policy(&route.policy)?;
+    app.store.create_route(&route).await?;
+    Ok((StatusCode::CREATED, Json(route)))
+}
+
+async fn update_route(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+    ApiPath(name): ApiPath<String>,
+    ApiJson(policy): ApiJson<Policy>,
+) -> ApiResult<Json<Policy>> {
+    identity.admin_global()?;
+    validate_policy(&policy)?;
+    app.store.update_route(&name, &policy).await?;
+    Ok(Json(policy))
+}
+
+async fn delete_route(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+    ApiPath(name): ApiPath<String>,
+) -> ApiResult<StatusCode> {
+    identity.admin_global()?;
+    app.store.delete_route(&name).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn send_route(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+    ApiPath(name): ApiPath<String>,
+    ApiQuery(wait): ApiQuery<Wait>,
+    headers: HeaderMap,
+    ApiJson(mut input): ApiJson<PublishRequest>,
+) -> ApiResult<(StatusCode, Json<Receipt>)> {
+    if input
+        .publish
+        .route
+        .as_ref()
+        .is_some_and(|route| route != &name)
+    {
+        return Err(ApiError::bad("Conflicting route names"));
+    }
+    input.publish.route = Some(name);
+    enqueue(&app, &identity, None, wait, &headers, input).await
+}
+
 async fn default_route(State(app): State<Arc<App>>, identity: Identity) -> ApiResult<Json<Policy>> {
     identity.admin_global()?;
     Ok(Json(app.store.default_policy().await?))
@@ -1081,6 +1180,14 @@ pub(crate) async fn enqueue_prepared(
         validate_message_metadata(&input.message)?;
     } else {
         validate_message(&input.message)?;
+    }
+    if let Some(name) = &input.route {
+        validate_route_name(name)?;
+        if topic.is_some() || input.channels.is_some() {
+            return Err(ApiError::bad(
+                "A named route cannot be combined with a topic or channels",
+            ));
+        }
     }
     if input.channels.as_ref().is_some_and(|targets| {
         targets.is_empty() || targets.len() > 100 || targets.iter().any(invalid_selector)

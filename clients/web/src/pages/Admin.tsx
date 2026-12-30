@@ -6,7 +6,7 @@ import {
 } from "@elastic/eui";
 import { Api, segment, type Account, type ApiKey, type Channel, type IssuedKey, type MessageDetail, type Page, type Policy, type User } from "../api";
 import { RowAction, Confirm, useDate, Drawer, Empty, Failure, More, PageTitle, Progress, Tags } from "../components/Common";
-import { PolicyFields } from "../components/PolicyFields";
+import { baselinePolicy, modes, PolicyFields } from "../components/PolicyFields";
 import { useMutation, usePage, useResource } from "../resources";
 import { historyPaths, MessageTable } from "./Delivery";
 
@@ -51,41 +51,75 @@ export function Dashboard({ api, navigate }: { api: Api; navigate: (path: string
   </>;
 }
 
-export function DefaultRoute({ api }: { api: Api }) {
+interface Route { name: string; policy: Policy }
+
+export function Routes({ api }: { api: Api }) {
   const t = useT();
   const policy = useResource<Policy>(api, "/default-route");
-  const channels = useResource<Page<Channel>>(api, "/channels");
-  const accounts = usePage<Account>(api, "/accounts");
+  const routes = usePage<Route>(api, "/routes");
+  const [editing, setEditing] = useState<Route | "new">();
+  const [deleting, setDeleting] = useState<string>();
+  const [notice, setNotice] = useState("");
+  const remove = useMutation();
+  const rows = policy.data ? [{ name: "", policy: policy.data }, ...routes.items] : routes.items;
+  const edit = (row: Route | "new") => { setEditing(row); setNotice(""); };
   return <>
-    <PageTitle title={t("默认路由")} description={t("未指定主题和渠道的直接投递只发送到此路由明确列出的目标。")} />
-    <Failure message={policy.error ?? channels.error ?? accounts.error} retry={() => { policy.reload(); channels.reload(); accounts.reload(); }} />
-    {policy.loading && <Progress />}
-    {policy.data && <DefaultRouteForm api={api} initial={policy.data} accounts={accounts.items} channels={channels.data?.items ?? []}
-      onMore={accounts.next ? () => void accounts.loadMore() : undefined} />}
+    <PageTitle title={t("路由列表")} description={t("直接发送时可指定一条路由。未选路由和渠道时使用默认路由。")}
+      action={<EuiButton fill iconType="plusCircle" onClick={() => edit("new")}>{t("新增路由")}</EuiButton>} />
+    <Failure message={policy.error ?? routes.error} retry={() => { policy.reload(); routes.reload(); }} />
+    {notice && <EuiCallOut title={notice} color="success" iconType="check" announceOnMount size="s" />}
+    {policy.loading || routes.loading ? <Progress /> : <div className="data-surface">
+      <EuiBasicTable<Route> rowHeader="name" tableCaption={t("路由列表")} items={rows} itemId="name" columns={[
+        { field: "name", name: t("路由名称"), render: (name: string, row) =>
+          <EuiButtonEmpty size="xs" flush="left" onClick={() => edit(row)}>{name || t("默认路由")}</EuiButtonEmpty> },
+        { name: t("路由模式"), render: (row: Route) => t(modes.find((m) => m.value === row.policy.mode)?.text ?? row.policy.mode) },
+        { name: t("目标数"), render: (row: Route) => row.policy.targets.length },
+        { name: t("操作"), render: (row: Route) => <div className="row-actions">
+          <RowAction icon="pencil" onClick={() => edit(row)}>{t("编辑")}</RowAction>
+          {row.name && <RowAction icon="trash" danger onClick={() => { remove.clear(); setDeleting(row.name); }}>{t("删除")}</RowAction>}
+        </div> },
+      ]} />
+      <More next={routes.next} busy={routes.busy} load={() => void routes.loadMore()} />
+    </div>}
+    {editing && <RouteEditor api={api} route={editing} close={() => setEditing(undefined)} done={(name) => {
+      setEditing(undefined); setNotice(name ? t("路由已保存") : t("默认路由已保存"));
+      if (name) routes.reload(); else policy.reload();
+    }} />}
+    {deleting && <Confirm title={t("删除路由「{name}」？", { name: deleting })} label={t("删除路由")} busy={remove.busy}
+      close={() => setDeleting(undefined)} confirm={() => void remove.run(async () => {
+        await api.write(`/routes/${segment(deleting)}`, "DELETE"); setDeleting(undefined); setNotice(""); routes.reload();
+      })}>
+      <p>{t("已入队的通知继续投递。之后指定此路由的发送请求会失败。")}</p><Failure message={remove.error} />
+    </Confirm>}
   </>;
 }
 
-function DefaultRouteForm({ api, initial, channels, accounts, onMore }: {
-  api: Api; initial: Policy; channels: Channel[]; accounts: Account[]; onMore?: () => void;
-}) {
+function RouteEditor({ api, route, close, done }: { api: Api; route: Route | "new"; close: () => void; done: (name: string) => void }) {
   const t = useT();
-  const [value, setValue] = useState(initial);
-  const [saved, setSaved] = useState<Policy>();
+  const form = useId();
+  const channels = useResource<Page<Channel>>(api, "/channels");
+  const accounts = usePage<Account>(api, "/accounts");
+  const [name, setName] = useState(route === "new" ? "" : route.name);
+  const [value, setValue] = useState(route === "new" ? baselinePolicy : route.policy);
   const task = useMutation();
-  return <form className="compose-form form-surface stack" onSubmit={(event) => {
-    event.preventDefault(); setSaved(undefined);
-    void task.run(async () => {
-      const result = await api.write<Policy>("/default-route", "PUT", value);
-      setValue((current) => current === value ? result : current);
-      setSaved(result);
-    });
-  }}>
-    <Failure message={task.error} />
-    {saved === value && <EuiCallOut title={t("默认路由已保存")} color="success" iconType="check" announceOnMount size="s" />}
-    <PolicyFields value={value} update={setValue} channels={channels} accounts={accounts} />
-    {onMore && <EuiButtonEmpty size="xs" onClick={onMore}>{t("加载更多可选账号")}</EuiButtonEmpty>}
-    <div className="form-actions"><EuiButton fill type="submit" isLoading={task.busy}>{t("保存默认路由")}</EuiButton></div>
-  </form>;
+  return <Drawer title={route === "new" ? t("新增路由") : name || t("默认路由")} close={close} size="l"
+    footer={<EuiButton fill form={form} type="submit" isLoading={task.busy}>{route !== "new" && !name ? t("保存默认路由") : t("保存路由")}</EuiButton>}>
+    <form id={form} className="stack" onSubmit={(event) => {
+      event.preventDefault();
+      void task.run(async () => {
+        if (route === "new") await api.write("/routes", "POST", { name: name.trim(), policy: value });
+        else await api.write(name ? `/routes/${segment(name)}` : "/default-route", "PUT", value);
+        done(name);
+      });
+    }}>
+      <Failure message={task.error ?? channels.error ?? accounts.error} />
+      {route === "new" && <EuiFormRow label={t("路由名称")} fullWidth helpText={t("最多 64 个字符，可用中文、字母、数字、点、下划线和连字符。") }>
+        <EuiFieldText required fullWidth maxLength={64} value={name} onChange={(event) => setName(event.target.value)} />
+      </EuiFormRow>}
+      <PolicyFields value={value} update={setValue} channels={channels.data?.items ?? []} accounts={accounts.items} />
+      {accounts.next && <EuiButtonEmpty size="xs" onClick={() => void accounts.loadMore()}>{t("加载更多可选账号")}</EuiButtonEmpty>}
+    </form>
+  </Drawer>;
 }
 
 export function Users({ api }: { api: Api }) {

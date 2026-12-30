@@ -216,8 +216,8 @@ export class Api {
       signal,
     }, timeoutMs);
   }
-  send(topic: string | undefined, message: Publish, key: string) {
-    return this.submit<Receipt>(topic ? `/topics/${segment(topic)}/publish` : "/send", message, key, message.speech ? 65_000 : undefined);
+  send(topic: string | undefined, message: Publish, key: string, route?: string) {
+    return this.submit<Receipt>(route ? `/routes/${segment(route)}/send` : topic ? `/topics/${segment(topic)}/publish` : "/send", message, key, message.speech ? 65_000 : undefined);
   }
   sendSpeech(value: JsonObject, key: string) {
     return this.request<Receipt>("/speech/send", {

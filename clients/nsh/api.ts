@@ -497,6 +497,16 @@ export class AnserApi {
       signal,
     );
   }
+  async routeNames(cursor?: string | null, signal?: AbortSignal): Promise<Page<string>> {
+    try {
+      return await this.request<Page<string>>(pagePath("/route-names", cursor), "GET", undefined, signal);
+    } catch (error) {
+      // Older servers and topic-scoped credentials cannot list direct routes.
+      if (error instanceof ApiError && (error.status === 404 || error.status === 403))
+        return { items: [], next_cursor: null };
+      throw error;
+    }
+  }
   defaultRoute(signal?: AbortSignal) {
     return this.request<Policy>("/default-route", "GET", undefined, signal);
   }
@@ -549,8 +559,9 @@ export class AnserApi {
     message: Publish,
     idempotencyKey: string,
     wait?: boolean,
+    route?: string,
   ) {
-    const path = topic ? `/topics/${segment(topic)}/publish` : "/send";
+    const path = route ? `/routes/${segment(route)}/send` : topic ? `/topics/${segment(topic)}/publish` : "/send";
     return this.request<Acceptance>(
       wait ? `${path}?wait=true` : path,
       "POST",

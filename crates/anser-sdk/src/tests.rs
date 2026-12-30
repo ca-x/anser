@@ -355,3 +355,22 @@ async fn totp_methods_send_codes_only_to_their_intended_endpoints() {
         json!({"password":"fixture-pass", "code":"recovery-fixture"})
     );
 }
+
+#[tokio::test]
+async fn named_delivery_uses_a_distinct_endpoint() {
+    let (base, requests) = mock::serve_sequence(&[
+        ("200 OK", "", r#"{"items":["ops"],"next_cursor":null}"#),
+        ("202 Accepted", "", RECEIPT),
+    ])
+    .await;
+    let client = fixture_client(base.as_str());
+    let names = client.route_names(&PageOptions::default()).await.unwrap();
+    client
+        .send_to_route(&names.items[0], &Publish::default())
+        .await
+        .unwrap();
+    let requests = requests.await.unwrap();
+    assert!(requests[0].headers.starts_with("GET /v1/route-names"));
+    assert!(requests[1].headers.starts_with("POST /v1/routes/ops/send "));
+    assert!(header(&requests[1], "idempotency-key").is_some());
+}

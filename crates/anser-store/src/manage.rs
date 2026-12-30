@@ -1,7 +1,7 @@
 //! Account, topic, subscription and API key persistence.
 
 use anser_core::Account;
-use anser_core::api::{Page, Policy, Subscription, SubscriptionInput, Topic};
+use anser_core::api::{NamedRoute, Page, Policy, Subscription, SubscriptionInput, Topic};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Select};
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -287,6 +287,67 @@ impl Store {
         affected(result.rows_affected())?;
         tx.commit().await?;
         Ok(())
+    }
+
+    pub async fn named_routes(&self, after: &str, limit: u32) -> Result<Page<NamedRoute>> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT name,policy FROM named_routes WHERE name>? ORDER BY name LIMIT ?",
+        )
+        .bind(after)
+        .bind(limit + 1)
+        .fetch_all(&self.0)
+        .await?;
+        let mut routes = rows
+            .into_iter()
+            .map(|(name, json)| {
+                Ok(NamedRoute {
+                    name,
+                    policy: serde_json::from_str(&json)?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(page(&mut routes, limit, |r| &r.name))
+    }
+
+    pub async fn route_names(&self, after: &str, limit: u32) -> Result<Page<String>> {
+        let mut names =
+            sqlx::query_scalar("SELECT name FROM named_routes WHERE name>? ORDER BY name LIMIT ?")
+                .bind(after)
+                .bind(limit + 1)
+                .fetch_all(&self.0)
+                .await?;
+        Ok(page(&mut names, limit, String::as_str))
+    }
+
+    pub async fn create_route(&self, route: &NamedRoute) -> Result<()> {
+        sqlx::query("INSERT INTO named_routes(name,policy) VALUES(?,?)")
+            .bind(&route.name)
+            .bind(serde_json::to_string(&route.policy)?)
+            .execute(&self.0)
+            .await
+            .map_err(conflict)?;
+        Ok(())
+    }
+
+    pub async fn update_route(&self, name: &str, policy: &Policy) -> Result<()> {
+        affected(
+            sqlx::query("UPDATE named_routes SET policy=? WHERE name=?")
+                .bind(serde_json::to_string(policy)?)
+                .bind(name)
+                .execute(&self.0)
+                .await?
+                .rows_affected(),
+        )
+    }
+
+    pub async fn delete_route(&self, name: &str) -> Result<()> {
+        affected(
+            sqlx::query("DELETE FROM named_routes WHERE name=?")
+                .bind(name)
+                .execute(&self.0)
+                .await?
+                .rows_affected(),
+        )
     }
 
     pub async fn default_policy(&self) -> Result<Policy> {

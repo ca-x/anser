@@ -1599,6 +1599,99 @@ mod durable_delivery {
     }
 
     #[tokio::test]
+    async fn named_routes_list_and_send_without_default_fallback() {
+        let temp = tempfile::tempdir().unwrap();
+        let server = Server::start(&temp.path().join("named.sqlite3"));
+        let (mock, address, _provider) = mock_server().await;
+        mock.success.store(true, Ordering::SeqCst);
+        let admin = Some(BOOTSTRAP_KEY);
+        let account:Value=server.json(Method::POST,"/v1/accounts",admin,json!({"name":"On-call","channel":"ntfy","config":{"server_url":format!("http://{address}"),"topic":"restart-alerts","token":PROVIDER_TOKEN}}),StatusCode::CREATED).await;
+        for name in ["night", "day"] {
+            let _: Value = server
+                .json(
+                    Method::POST,
+                    "/v1/routes",
+                    admin,
+                    json!({"name":name,"policy":{}}),
+                    StatusCode::CREATED,
+                )
+                .await;
+        }
+        let _: Value = server
+            .json(
+                Method::PUT,
+                "/v1/routes/night",
+                admin,
+                json!({"targets":[{"account_id":account["id"]}]}),
+                StatusCode::OK,
+            )
+            .await;
+        let key: Value = server
+            .json(
+                Method::POST,
+                "/v1/api-keys",
+                admin,
+                json!({"name":"sender","scopes":["send"]}),
+                StatusCode::CREATED,
+            )
+            .await;
+        let sender = Some(json_string(&key, "token"));
+        let page: Value = server.get("/v1/route-names?limit=1", sender).await;
+        assert_eq!(page["items"], json!(["day"]));
+        assert_eq!(page["next_cursor"], "day");
+        let page: Value = server.get("/v1/routes?cursor=day", admin).await;
+        assert_eq!(page["items"][0]["name"], "night");
+        assert_eq!(
+            server
+                .request(Method::GET, "/v1/routes", sender)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        let _: Value = server
+            .json(
+                Method::POST,
+                "/v1/routes/night/send",
+                sender,
+                json!({"title":"bad", "channels":["ntfy"]}),
+                StatusCode::BAD_REQUEST,
+            )
+            .await;
+        let receipt: Receipt = server
+            .json(
+                Method::POST,
+                "/v1/routes/night/send",
+                sender,
+                json!({"title":"Restart test","body":"Persist this across server processes"}),
+                StatusCode::ACCEPTED,
+            )
+            .await;
+        let detail = wait_for(&server, &receipt.message_id, |m| m.status == "success").await;
+        assert_eq!(detail.deliveries.len(), 1);
+        assert_eq!(
+            server
+                .request(Method::DELETE, "/v1/routes/night", admin)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        let _: Value = server
+            .json(
+                Method::POST,
+                "/v1/routes/night/send",
+                sender,
+                json!({"title":"missing"}),
+                StatusCode::NOT_FOUND,
+            )
+            .await;
+        assert_eq!(mock.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
     async fn default_delivery_retries_temporary_errors_but_stops_on_permanent_errors() {
         let temp = tempfile::tempdir().unwrap();
         let calls = Arc::new(AtomicUsize::new(0));

@@ -4,6 +4,7 @@ export interface SendDraft {
   inbox: boolean;
   speech: boolean;
   recipient: string;
+  route: string;
   topic: string;
   channel: string;
   account: string;
@@ -20,7 +21,7 @@ export interface SendDraft {
 
 function emptyDraft(): SendDraft {
   return {
-    inbox: false, speech: false, recipient: "", topic: "", channel: "", account: "", message: { title: "", body: "", format: "text" },
+    inbox: false, speech: false, recipient: "", topic: "", route: "", channel: "", account: "", message: { title: "", body: "", format: "text" },
     tags: "", url: "", attachment: "", callback: "", extra: "",
     templateEnabled: false, templateId: "", templateVariables: {},
   };

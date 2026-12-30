@@ -11,6 +11,7 @@ test("retry settings stay aligned and reachable after opening, zooming, resizing
   t.after(() => browser.close());
   const page = await browser.newPage({ locale: "zh-CN", colorScheme: "dark", reducedMotion: "reduce" });
   const emptyPage = { items: [], next_cursor: null };
+  const named = [];
   let policy = {
     mode: "broadcast", targets: [], success_criteria: "all",
     retry: { max_attempts: 3, backoff: "exponential", base_delay: 1000, max_delay: 30000, jitter: true, until_success: false, ttl: 3600000 },
@@ -20,6 +21,10 @@ test("retry settings stay aligned and reachable after opening, zooming, resizing
     if (path === "/admin/routing") return route.fulfill({ path: fileURLToPath(new URL("index.html", dist)) });
     if (path.startsWith("/assets/anser/")) return route.fulfill({ path: fileURLToPath(new URL(path.slice("/assets/anser/".length), dist)) });
     if (path === "/v1/auth/me") return route.fulfill({ json: { id: "user", username: "editor", admin: true, enabled: true } });
+    if (path === "/v1/routes") {
+      if (route.request().method() === "POST") named.push(route.request().postDataJSON());
+      return route.fulfill({ json: { ...emptyPage, items: named } });
+    }
     if (path === "/v1/default-route") {
       if (route.request().method() === "PUT") policy = route.request().postDataJSON();
       return route.fulfill({ json: policy });
@@ -28,6 +33,12 @@ test("retry settings stay aligned and reachable after opening, zooming, resizing
   });
   await page.addInitScript(() => sessionStorage.setItem("anser.auth.session", "layout-fixture"));
   await page.goto(site + "/admin/routing");
+  await page.getByRole("button", { name: "新增路由" }).click();
+  await page.getByLabel("路由名称", { exact: true }).fill("夜班");
+  await page.getByRole("button", { name: "保存路由" }).click();
+  await page.getByRole("button", { name: "夜班", exact: true }).waitFor();
+  assert.equal(named[0].name, "夜班");
+  await page.getByRole("button", { name: "默认路由", exact: true }).click();
   await page.getByRole("button", { name: "重试和过期" }).click();
 
   for (const [width, zoom] of [[1280, 1], [1180, 1.5], [390, 1]]) {
@@ -50,6 +61,7 @@ test("retry settings stay aligned and reachable after opening, zooming, resizing
   await page.getByText("默认路由已保存", { exact: true }).waitFor();
   assert.equal(policy.retry.until_success, true);
   await page.reload();
+  await page.getByRole("button", { name: "默认路由", exact: true }).click();
   await page.getByRole("button", { name: "重试和过期" }).click();
   assert.equal(await page.getByRole("switch", { name: "在有效期内重试直到成功" }).isChecked(), true);
 });

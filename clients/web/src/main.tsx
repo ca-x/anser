@@ -35,7 +35,7 @@ const GithubMarket = lazy(() => import("./pages/GithubMarket"));
 const Schedules = lazy(() => import("./pages/Schedules"));
 const PluginMarket = lazy(() => import("./pages/PluginMarket"));
 const Dashboard = lazy(() => import("./pages/Admin").then(({ Dashboard }) => ({ default: Dashboard })));
-const DefaultRoute = lazy(() => import("./pages/Admin").then(({ DefaultRoute }) => ({ default: DefaultRoute })));
+const Routes = lazy(() => import("./pages/Admin").then(({ Routes }) => ({ default: Routes })));
 const Keys = lazy(() => import("./pages/Admin").then(({ Keys }) => ({ default: Keys })));
 const Pair = lazy(() => import("./pages/Pair"));
 const Users = lazy(() => import("./pages/Admin").then(({ Users }) => ({ default: Users })));
@@ -63,7 +63,7 @@ const navigation = [
     { path: "/admin/accounts", label: "渠道账号", icon: accountsIcon },
     { path: "/admin/channels", label: "插件管理", icon: channelsIcon },
     { path: "/admin/topics", label: "主题与订阅", icon: topicsIcon },
-    { path: "/admin/routing", label: "默认路由", icon: routingIcon },
+    { path: "/admin/routing", label: "路由列表", icon: routingIcon },
     { path: "/admin/proxies", label: "出站代理", icon: proxyIcon },
   ] },
   { id: "system", label: "系统管理", items: [
@@ -340,7 +340,7 @@ function Workspace({ path, api, username, sendSession, navigate }: { path: strin
     case "/admin/accounts": return <Accounts api={api} />;
     case "/admin/channels": return <Channels api={api} navigate={navigate} />;
     case "/admin/topics": return <Topics api={api} />;
-    case "/admin/routing": return <DefaultRoute api={api} />;
+    case "/admin/routing": return <Routes api={api} />;
     case "/admin/proxies": return <Proxies api={api} />;
     case "/admin/users": return <Users api={api} />;
     case "/admin/api-keys": return <Keys api={api} />;

@@ -189,6 +189,25 @@ pub async fn document(
             "/v1/default-route",
             &["GET / Read default policy", "PUT / Update default policy"],
         ),
+        (
+            "/v1/routes",
+            &[
+                "GET / List named routing policies",
+                "POST / Create a named route",
+            ],
+        ),
+        (
+            "/v1/routes/{name}",
+            &[
+                "PUT / Replace a named policy",
+                "DELETE / Remove a named route",
+            ],
+        ),
+        (
+            "/v1/route-names",
+            &["GET / List route names for direct delivery"],
+        ),
+        ("/v1/routes/{name}/send", &["POST / Send via a named route"]),
         ("/v1/topics", &["GET / List Topics", "POST / Create Topic"]),
         (
             "/v1/topics/{name}",
@@ -285,7 +304,9 @@ pub async fn document(
             );
             let mut method_params: Vec<_> = path.split('/').filter_map(|segment| segment.strip_prefix('{')?.strip_suffix('}'))
                 .map(|name| json!({"name":name,"in":"path","required":true,"schema":{"type":"string"}})).collect();
-            let publishes = path == "/v1/send" || path.ends_with("/publish");
+            let publishes = path == "/v1/routes/{name}/send"
+                || path == "/v1/send"
+                || path.ends_with("/publish");
             if publishes
                 || path.ends_with("/replay")
                 || matches!(path, "/v1/inbox/send" | "/v1/speech/send")
@@ -302,6 +323,8 @@ pub async fn document(
                 && matches!(
                     path,
                     "/v1/accounts"
+                        | "/v1/routes"
+                        | "/v1/route-names"
                         | "/v1/topics"
                         | "/v1/messages"
                         | "/v1/templates"
@@ -577,10 +600,13 @@ fn request_schema(path: &str, method: &str) -> Option<&'static str> {
         ("PUT", "/v1/plugins/content_transform/{id}/config") => Some("PluginConfigDraft"),
         ("POST", "/v1/plugins/content_transform/{id}/options/{field}") => Some("PluginConfigDraft"),
         ("PUT", "/v1/channels/{id}/runtime") => Some("ChannelChange"),
-        ("PUT", "/v1/default-route") => Some("Policy"),
+        ("POST", "/v1/routes") => Some("NamedRoute"),
+        ("PUT", "/v1/default-route" | "/v1/routes/{name}") => Some("Policy"),
         ("POST", "/v1/topics") | ("PUT", "/v1/topics/{name}") => Some("TopicInput"),
         ("POST", "/v1/topics/{name}/subscriptions") => Some("SubscriptionInput"),
-        ("POST", "/v1/send" | "/v1/topics/{name}/publish") => Some("Publish"),
+        ("POST", "/v1/send" | "/v1/routes/{name}/send" | "/v1/topics/{name}/publish") => {
+            Some("Publish")
+        }
         ("POST", "/v1/templates") | ("PUT", "/v1/templates/{id}") => Some("TemplateInput"),
         ("POST", "/v1/interactions") => Some("InteractionInput"),
         ("POST", "/v1/inbox/{id}/interaction") => Some("InteractionReply"),
@@ -659,12 +685,21 @@ fn success_schema(path: &str, method: &str) -> Option<(&'static str, Value)> {
         ("GET", "/v1/channels/{id}") => ("200", reference("Channel")),
         ("PUT", "/v1/channels/{id}/runtime") => ("200", reference("ChannelRuntime")),
         ("GET" | "PUT", "/v1/default-route") => ("200", reference("Policy")),
+        ("GET", "/v1/routes") => ("200", page("NamedRoute")),
+        ("GET", "/v1/route-names") => (
+            "200",
+            json!({"type":"object","properties":{"items":{"type":"array","items":{"type":"string"}},"next_cursor":{"type":["string","null"]}}}),
+        ),
+        ("POST", "/v1/routes") => ("201", reference("NamedRoute")),
+        ("PUT", "/v1/routes/{name}") => ("200", reference("Policy")),
         ("GET", "/v1/topics") => ("200", page("Topic")),
         ("POST", "/v1/topics") => ("201", reference("Topic")),
         ("GET" | "PUT", "/v1/topics/{name}") => ("200", reference("Topic")),
         ("GET", "/v1/topics/{name}/subscriptions") => ("200", page("Subscription")),
         ("POST", "/v1/topics/{name}/subscriptions") => ("201", reference("Subscription")),
-        ("POST", "/v1/send" | "/v1/topics/{name}/publish") => ("200", reference("Receipt")),
+        ("POST", "/v1/send" | "/v1/routes/{name}/send" | "/v1/topics/{name}/publish") => {
+            ("200", reference("Receipt"))
+        }
         ("POST", "/v1/speech/send") => ("201", reference("Receipt")),
         ("GET", "/v1/templates") => ("200", page("Template")),
         ("POST", "/v1/templates") => ("201", reference("Template")),
@@ -769,6 +804,7 @@ fn schemas() -> Value {
                 ],
                 "type":"object","properties":{
                     "speech":{"type":"boolean","default":false,"description":"Generate speech using saved server settings. Requires global admin authorization."},"expire_at":time,"callback_url":{"type":"string","format":"uri"},"topic_password":secret,
+                    "route":{"type":"string","description":"Named direct route. Cannot be combined with topics or channels."},
                     "channels":{"type":"array","items":{"oneOf":[string,reference("Target")]}},"strategy":reference("Strategy")
                 }
             },
@@ -789,6 +825,7 @@ fn schemas() -> Value {
             "Template":{"type":"object","required":["id","name","title","body","format","variables","shared","builtin","can_edit","created_at","updated_at"],"properties":template_output},
             "Target":{"type":"object","properties":{"channel":string,"account_id":string,"tag_selector":strings,"priority":integer,"weight":integer}},
             "Strategy":{"type":"object","properties":{"mode":mode,"retry":reference("Retry"),"success_criteria":success}},
+            "NamedRoute":{"type":"object","required":["name","policy"],"properties":{"name":{"type":"string","maxLength":64},"policy":reference("Policy")}},
             "Policy":{"type":"object","properties":{"mode":mode,"targets":{"type":"array","items":reference("Target")},"retry":reference("Retry"),"success_criteria":success}},
             "Retry":{"type":"object","properties":{"max_attempts":integer,"backoff":{"type":"string","enum":["fixed","exponential"]},"base_delay":integer,"max_delay":integer,"ttl":integer,"until_success":boolean,"jitter":boolean}},
             "Topic":{"type":"object","required":["name"],"properties":topic_fields},

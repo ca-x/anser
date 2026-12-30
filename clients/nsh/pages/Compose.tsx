@@ -33,6 +33,7 @@ type SendResult =
 
 export function composeDraft(initialTopic = "") {
   const topic = signal(initialTopic);
+  const route = signal("");
   const title = signal("");
   const body = signal("");
   const format = signal<Format>("text");
@@ -78,7 +79,8 @@ export function composeDraft(initialTopic = "") {
         format: format(),
       };
       if (speech()) next.speech = true;
-      if (local && targets().length) next.channels = targets();
+      const routeName = local && !topic() ? route() : "";
+      if (local && !routeName && targets().length) next.channels = targets();
       const messageTags = tagsFrom(tags());
       if (messageTags.length) next.tags = messageTags;
       next.url = optionalHttpUrl(link(), t("compose.notification_link"));
@@ -110,7 +112,7 @@ export function composeDraft(initialTopic = "") {
         if (Object.keys(requestedStrategy).length) next.strategy = requestedStrategy;
       }
       // A changed Topic password still addresses the same logical delivery.
-      const request = JSON.stringify([destination, { ...next, topic_password: undefined }, expirySeconds]);
+      const request = JSON.stringify([destination, routeName, { ...next, topic_password: undefined }, expirySeconds]);
       if (!pending || pending.request !== request) {
         pending = {
           request,
@@ -154,7 +156,7 @@ export function composeDraft(initialTopic = "") {
         if (uncertain && uncertain !== api.credentialSession)
           return { origin: api.origin, error: t("compose.receipt_unknown_after_sign_in") };
         try {
-          const accepted = await api.publish(destination, next, batch.key, waitForResult);
+          const accepted = await api.publish(destination, next, batch.key, waitForResult, routeName);
           batch.accepted.set(api.origin, accepted);
           batch.uncertain.delete(api.origin);
           return { origin: api.origin, receipt: accepted };
@@ -192,6 +194,7 @@ export function composeDraft(initialTopic = "") {
 
   return {
     topic,
+    route,
     title,
     body,
     format,
@@ -245,11 +248,13 @@ export function Compose(props: {
     if (canManage && !hadAccountAccess) void accounts.reload();
     hadAccountAccess = canManage;
   });
+  const routes = paged(props.api.routeNames.bind(props.api));
   const topics = props.fixedTopic
     ? undefined
     : paged(props.api.topics.bind(props.api));
   const {
     topic,
+    route,
     title,
     body,
     format,
@@ -345,6 +350,7 @@ export function Compose(props: {
               {checkingTargets() ? t("controls.loading") :
                 !local() ? t("servers.count", { count: destinations().length }) : topic()
                 ? t("common.topic_name_value", { name: topic() })
+                : route() ? t("compose.route_name", { name: route() })
                 : targets().length
                   ? t("compose.target_count", { count: targets().length })
                   : t("compose.use_default_routing")}
@@ -414,7 +420,7 @@ export function Compose(props: {
             items={props.servers.items()}
             selected={selected()}
             disabled={busy()}
-            onToggle={(origin) => props.draft.servers.set(toggleOrigin(selected(), origin))}
+            onToggle={(origin) => { route.set(""); props.draft.servers.set(toggleOrigin(selected(), origin)); }}
           />
           <If when={!local()}><Hint>{t("servers.route_hint")}</Hint></If>
           <Each of={missing()}>
@@ -442,6 +448,7 @@ export function Compose(props: {
                 })),
               ]}
               onChange={(value) => {
+                route.set("");
                 topic.set(value ?? "");
                 topicPassword.set("");
                 needsTopicPassword.set(false);
@@ -454,6 +461,22 @@ export function Compose(props: {
               {t("common.topic_name_value", { name: fixed().name })}
             </Text>
           )}
+        </If>
+        <If when={local() && !topic() && !props.fixedTopic}>
+          <If when={routes.items().length || route()}>
+            <Choice label={t("compose.route")} value={route()} disabled={busy()}
+              items={[
+                { value: "", title: t("common.default_routing") },
+                ...routes.items().map((name) => ({ value: name, title: name })),
+                ...(route() && !routes.items().includes(route()) ? [{ value: route(), title: route() }] : []),
+              ]}
+              onChange={(value) => { targets.set([]); route.set(value ?? ""); }} />
+          </If>
+          <Problem message={routes.problem()} />
+          <If when={routes.problem() || routes.next()}>
+            <Action label={routes.problem() ? t("common.refresh") : t("compose.more_routes")} kind="quiet"
+              disabled={busy() || routes.loading()} onPress={() => void (routes.problem() ? routes.reload() : routes.more())} />
+          </If>
         </If>
         <If
           when={needsTopicPassword() || (props.fixedTopic?.protected ??
@@ -512,7 +535,7 @@ export function Compose(props: {
           <If when={speech()}><Hint>{t("speech.uses_server_settings")}</Hint></If>
         </If>
       </Panel>
-      <If when={local() && (props.canManageTargets || targets().length > 0)}>
+      <If when={local() && !route() && (props.canManageTargets || targets().length > 0)}>
         <Section title={t("compose.choose_channel_accounts")}>
           <Hint>{topic() ? t("compose.use_this_topic_s_routing_and") : t("compose.use_the_server_s_default_routing")}</Hint>
           <SelectionTags

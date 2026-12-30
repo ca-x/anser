@@ -810,10 +810,18 @@ pub(crate) async fn enqueue_one(tx: &mut SqliteConnection, input: Submission) ->
             .map_or(input.retention_ms, |days| i64::from(days) * 86_400_000);
         (topic.policy, subs, retention)
     } else {
-        let policy: String =
+        // Resolve in the same transaction as the delivery snapshot, after deduplication.
+        let policy: String = if let Some(name) = &request.route {
+            sqlx::query_scalar("SELECT policy FROM named_routes WHERE name=?")
+                .bind(name)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(DataError::Missing)?
+        } else {
             sqlx::query_scalar("SELECT default_policy FROM spaces WHERE id='default'")
                 .fetch_one(&mut *tx)
-                .await?;
+                .await?
+        };
         (
             serde_json::from_str(&policy)?,
             Vec::new(),
@@ -1237,6 +1245,44 @@ mod tests {
             listing: None,
             speech: None,
         }
+    }
+
+    #[tokio::test]
+    async fn named_route_snapshot_and_receipt_survive_deletion_without_fallback() {
+        let (_temp, store) = fixture().await;
+        let route = anser_core::api::NamedRoute {
+            name: "告警".into(),
+            policy: store.default_policy().await.unwrap(),
+        };
+        store.create_route(&route).await.unwrap();
+        assert!(matches!(
+            store.create_route(&route).await,
+            Err(DataError::Conflict)
+        ));
+        let send = |key| {
+            let mut input = submission(Some(key));
+            input.request.route = Some(route.name.clone());
+            input
+        };
+        let id = store.enqueue(send("first")).await.unwrap().message_id;
+        store
+            .update_route(&route.name, &Policy::default())
+            .await
+            .unwrap();
+        assert!(matches!(
+            store.enqueue(send("second")).await,
+            Err(DataError::NoTargets)
+        ));
+        store.delete_route(&route.name).await.unwrap();
+        assert!(matches!(
+            store.enqueue(send("third")).await,
+            Err(DataError::Missing)
+        ));
+        assert_eq!(store.enqueue(send("first")).await.unwrap().message_id, id);
+        let detail = store.message(&id, None, None).await.unwrap();
+        assert_eq!(detail.deliveries.len(), 1);
+        assert_eq!(detail.deliveries[0].channel, "ntfy");
+        assert!(store.enqueue(submission(None)).await.is_ok());
     }
 
     #[tokio::test]

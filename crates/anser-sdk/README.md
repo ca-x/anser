@@ -2,6 +2,8 @@
 
 正式 SDK 已单独维护。使用 `cargo add anser-sdk` 安装，示例与版本记录见[官方 Rust SDK 仓库](https://github.com/lib-x/anser-sdk-rust)。此目录供工作区内部开发和兼容性验证。
 
+正式 SDK 0.3.0 配合服务端 0.15.0 起，可用 `client.route_names(&PageOptions::default()).await?` 查询路由，再用 `client.send_to_route("night", &publish).await?` 指定路由发送。
+
 从 Anser 仓库引用 `crates/anser-sdk`。异步请求使用 Tokio。
 
 ```rust,no_run

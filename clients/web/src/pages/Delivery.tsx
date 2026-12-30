@@ -210,11 +210,12 @@ function withSelection(value: string, label: string, options: { value: string; t
 export function Send({ api, session, navigate }: { api: Api; session: SendSession; navigate: Navigate }) {
   const channelName = useChannelName();
   const t = useT();
+  const routes = usePage<string>(api, "/route-names");
   const topics = usePage<Topic>(api, "/topics");
   const channels = useResource<Page<Channel>>(api, "/channels");
   const accounts = usePage<Account>(api, "/accounts");
   const { draft, busy, receipt, error } = useSyncExternalStore(session.subscribe, session.snapshot);
-  const { inbox, speech, recipient, topic, channel, account, message, tags, url, attachment, callback, extra,
+  const { inbox, speech, recipient, topic, route, channel, account, message, tags, url, attachment, callback, extra,
     templateEnabled, templateId, templateVariables } = draft;
   const templateName = useTemplateName();
   const sourceControl = useId();
@@ -266,11 +267,11 @@ export function Send({ api, session, navigate }: { api: Api; session: SendSessio
   const noExternalTarget = accountsComplete && !availableAccounts.length && !resolvingAccount;
   const invalidTarget = (!!account && !choices.some((item) => item.id === account)) ||
     (!!channel && !availableChannels.some((item) => item.id === channel)) || (!!topic && !selectedTopic?.enabled);
-  const blocked = inbox ? !recipient.trim() : invalidTarget || (!topic && noExternalTarget) || (useTemplate && !selectedTemplate);
-  const resourceError = inbox ? users.error : topics.error ?? channels.error ?? accounts.error
+  const blocked = inbox ? !recipient.trim() : (!route && (invalidTarget || (!topic && noExternalTarget))) || (useTemplate && !selectedTemplate);
+  const resourceError = inbox ? users.error : routes.error ?? topics.error ?? channels.error ?? accounts.error
     ?? (accountPath && accountLookup.path === accountPath ? accountLookup.error : undefined)
     ?? (topicPath && topicLookup.path === topicPath ? topicLookup.error : undefined);
-  const destination = inbox ? "inbox" : topic ? `topic:${topic}` : "channels";
+  const destination = inbox ? "inbox" : route ? `route:${route}` : topic ? `topic:${topic}` : "channels";
 
   return <>
     <PageTitle title={t("发送通知")} />
@@ -296,11 +297,11 @@ export function Send({ api, session, navigate }: { api: Api; session: SendSessio
           payload.tags = split(tags);
           payload.url = url || undefined;
           payload.attachments = attachment ? [{ url: attachment }] : undefined;
-          payload.channels = account ? [{ account_id: account }] : channel ? [{ channel }] : undefined;
+          if (!route) payload.channels = account ? [{ account_id: account }] : channel ? [{ channel }] : undefined;
           payload.callback_url = callback || undefined;
           payload.extras = extra.trim() ? object(extra) : undefined;
-          result = await session.submit(JSON.stringify({ topic, payload }), (key) => api.send(topic || undefined,
-            { ...payload, topic_password: topic && password ? password : undefined }, key));
+          result = await session.submit(JSON.stringify({ topic, route, payload }), (key) => api.send(topic || undefined,
+            { ...payload, topic_password: topic && password ? password : undefined }, key, route));
         }
         if (result && mounted.current) {
           session.acknowledgeReceipt();
@@ -311,7 +312,7 @@ export function Send({ api, session, navigate }: { api: Api; session: SendSessio
       <Failure message={task.error ?? (error ? errorMessage(error) : undefined)} retry={refreshTemplate ? reloadTemplates : undefined} />
       <Failure message={resourceError} retry={() => {
         if (inbox) users.reload();
-        else { accounts.reload(); topics.reload(); channels.reload(); accountLookup.reload(); topicLookup.reload(); }
+        else { routes.reload(); accounts.reload(); topics.reload(); channels.reload(); accountLookup.reload(); topicLookup.reload(); }
       }} />
       {receipt && <EuiCallOut size="s" color="success" title={t("上次通知已提交")}>
         <EuiButtonEmpty size="xs" flush="left" onClick={() => { session.acknowledgeReceipt(); navigate(`/admin/messages/${segment(receipt.message_id)}`); }}>{t("查看投递结果")}</EuiButtonEmpty>
@@ -319,11 +320,12 @@ export function Send({ api, session, navigate }: { api: Api; session: SendSessio
       <EuiFormRow label={t("发送到")} fullWidth>
         <EuiSelect fullWidth value={destination} onChange={(event) => {
           const value = event.target.value;
-          session.edit({ inbox: value === "inbox", topic: value.startsWith("topic:") ? value.slice(6) : "" });
+          session.edit({ inbox: value === "inbox", route: value.startsWith("route:") ? value.slice(6) : "", topic: value.startsWith("topic:") ? value.slice(6) : "" });
           setPassword("");
           task.clear();
-        }} options={withSelection(destination, topic, [
+        }} options={withSelection(destination, route || topic, [
           { value: "channels", text: t("渠道账号") }, { value: "inbox", text: t("个人收件箱") },
+          ...routes.items.map((name) => ({ value: `route:${name}`, text: t("路由 · {name}", { name }) })),
           ...availableTopics.map(({ name }) => ({ value: `topic:${name}`, text: t("主题 · {name}", { name }) })),
         ])} />
       </EuiFormRow>
@@ -336,7 +338,10 @@ export function Send({ api, session, navigate }: { api: Api; session: SendSessio
         {users.next && <EuiButtonEmpty size="xs" onClick={() => void users.loadMore()}>{t("加载更多用户")}</EuiButtonEmpty>}
       </>}
       {!inbox && <>
+        {routes.next && <EuiButtonEmpty size="xs" onClick={() => void routes.loadMore()}>{t("加载更多路由")}</EuiButtonEmpty>}
         {topics.next && <EuiButtonEmpty size="xs" onClick={() => void topics.loadMore()}>{t("加载更多主题")}</EuiButtonEmpty>}
+      </>}
+      {!inbox && !route && <>
         {selectedTopic?.protected && <EuiFormRow label={t("主题密码（如需要）")} fullWidth>
           <EuiFieldPassword type="password" fullWidth value={password} onChange={(event) => setPassword(event.target.value)} />
         </EuiFormRow>}

@@ -162,6 +162,7 @@ Open Anser through your signed-in LazyCat app and create a LazyCat channel accou
 
 - The server exposes OpenAPI at `/v1/openapi.json` and a health check at `/healthz`.
 - Administrators can open a plugin's settings in the console or NSH client to enable it, disable it, reload it, or configure its accounts. Disabled plugins stay disabled after restart, and new deliveries skip their accounts.
+- Since 0.15.0, admins can configure multiple named routes. With global send permission, list names using `GET /v1/route-names`, then post the usual `/v1/send` payload without a topic or `channels` to `POST /v1/routes/{name}/send`. Missing routes fail without falling back to the default. Editing or deleting a route does not change queued deliveries.
 - `POST /v1/send` and `POST /v1/topics/{name}/publish` durably queue messages and accept `Idempotency-Key` and `?wait=true`. Send API keys in `Authorization: Bearer ...`.
 - `POST /v1/inbox/send` sends directly to a username and accepts an `Idempotency-Key`. The receipt contains the recipient’s inbox item `id` and a sender-visible `message_id` for delivery history. Direct messages sent before the upgrade remain in their recipients’ inboxes.
 - `GET /v1/messages?outcome=pending` lists messages still queued, sending or awaiting retry. A broadcast that has met its success criterion is excluded even if individual destinations are retrying. Keep `outcome` when paging.

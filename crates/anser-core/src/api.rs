@@ -103,6 +103,13 @@ pub struct Policy {
     pub success_criteria: SuccessCriteria,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedRoute {
+    pub name: String,
+    pub policy: Policy,
+}
+
 impl Default for Policy {
     fn default() -> Self {
         Self {
@@ -133,6 +140,8 @@ pub struct Strategy {
 pub struct Publish {
     #[serde(flatten)]
     pub message: Message,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
     pub channels: Option<Vec<Selector>>,
     pub strategy: Option<Strategy>,
     /// UTC milliseconds since the Unix epoch.

@@ -162,6 +162,7 @@ ANSER_REQUIRE_WEB=1 cargo build --locked --release -p anser-server
 
 - API 文档由服务端提供在 `/v1/openapi.json`。健康检查在 `/healthz`。
 - 管理员可在管理台和 NSH 客户端打开各渠道插件的设置页，启用、禁用或重载插件，并用该插件专属的表单配置账号。禁用状态重启后仍然生效，该插件的账号会从新投递的候选集中跳过。
+- 从 0.15.0 起，管理员可在「路由列表」配置多条独立路由。使用全局发送权限调用 `GET /v1/route-names` 获取名称，向 `POST /v1/routes/{name}/send` 发送与 `/v1/send` 相同的消息，但不要指定主题或 `channels`。路由不存在时请求失败，不会改投默认路由。修改或删除路由不影响已入队的投递。
 - `POST /v1/send` 或 `POST /v1/topics/{name}/publish` 持久化入队，支持 `Idempotency-Key` 和 `?wait=true`。API Key 使用 `Authorization: Bearer ...`。
 - `POST /v1/inbox/send` 按用户名直发，支持 `Idempotency-Key`。回执中的 `id` 用于操作收件箱条目，`message_id` 用于查询发送结果。升级前的直发消息仍保留在收件人的收件箱中。
 - `GET /v1/messages?outcome=pending` 列出仍在排队、发送或等待重试的消息。按消息状态筛选：已满足成功条件的广播即使还有渠道重试，也不在此列。分页时保留 `outcome`。

@@ -164,7 +164,34 @@ impl Client {
         message: &Publish,
         options: &SendOptions,
     ) -> Result<Receipt, Error> {
+        if let Some(name) = &message.route {
+            return self
+                .send_to_route_with_options(name, message, options)
+                .await;
+        }
         self.enqueue(&["send"], message, options).await
+    }
+
+    /// Lists the named routes available for direct delivery (Anser 0.15+).
+    pub async fn route_names(&self, options: &PageOptions) -> Result<Page<String>, Error> {
+        let request = self.request(Method::GET, &["route-names"], true)?;
+        self.execute(with_page(request, options), true).await
+    }
+
+    /// Send through a named policy without falling back to default delivery on older servers.
+    pub async fn send_to_route(&self, name: &str, message: &Publish) -> Result<Receipt, Error> {
+        self.send_to_route_with_options(name, message, &SendOptions::default())
+            .await
+    }
+
+    pub async fn send_to_route_with_options(
+        &self,
+        name: &str,
+        message: &Publish,
+        options: &SendOptions,
+    ) -> Result<Receipt, Error> {
+        self.enqueue(&["routes", name, "send"], message, options)
+            .await
     }
 
     pub async fn publish(&self, topic: &str, message: &Publish) -> Result<Receipt, Error> {
