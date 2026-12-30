@@ -100,7 +100,17 @@ export function PluginRunner({ api, plugin, close }: { api: Api; plugin: Install
   const choices = usePluginChoices(api, path,
     JSON.stringify(persistent && ready ? dynamicOptionInputs(plugin, config, saved) : {}), revision);
   const taskInput = !transform && acceptsTaskInput(plugin);
-  const speech = transform && plugin.id === "openai-tts";
+  const local = transform && plugin.id === "neutts";
+  const speech = local || (transform && plugin.id === "openai-tts");
+  const japanese = config.voice === "haruka" || config.voice === "kenji";
+  const download = useMutation();
+  const [verified, setVerified] = useState<"base" | "japanese">();
+  const install = () => download.run(async () => {
+    setVerified(undefined);
+    task.clear();
+    await api.write(`${path}/download`, "POST", { voice: config.voice }, 600_000);
+    setVerified(japanese ? "japanese" : "base");
+  });
   const sending = speech && destination !== "preview";
   const saveConfig = () => saving.run(async () => {
     if (!settingsPath) return;
@@ -118,12 +128,12 @@ export function PluginRunner({ api, plugin, close }: { api: Api; plugin: Install
     {persistent && <EuiButton type="button" onClick={() => { void saveConfig(); }} isLoading={saving.busy} disabled={!ready || task.busy}>
       {t("保存插件配置")}
     </EuiButton>}
-    <EuiButton type="submit" form={form} fill isLoading={task.busy} isDisabled={!plugin.available || !ready || saving.busy}>
+    <EuiButton type="submit" form={form} fill isLoading={task.busy} isDisabled={!plugin.available || !ready || saving.busy || download.busy}>
       {t(sending ? "发送语音通知" : "运行插件")}
     </EuiButton></>}>
     <form id={form} className="stack" onSubmit={(event) => {
       event.preventDefault();
-      if (task.busy || saving.busy || !plugin.available || !ready) return;
+      if (task.busy || saving.busy || download.busy || !plugin.available || !ready) return;
       setResult(undefined);
       void task.run(async () => {
         const fields = serializeConfig(plugin, config);
@@ -134,7 +144,7 @@ export function PluginRunner({ api, plugin, close }: { api: Api; plugin: Install
           const address = destination === "inbox" ? { kind: destination, username: targetValue }
             : destination === "topic" ? { kind: destination, name: targetValue } : { kind: "channels" };
           const accepted = await api.sendSpeech({
-            ...invocation, message: { body: source, format: "text" }, destination: address,
+            ...invocation, ...(local ? { provider: "neutts" } : {}), message: { body: source, format: "text" }, destination: address,
           }, key);
           pendingKey.current = undefined;
           setReceipt(accepted);
@@ -149,10 +159,22 @@ export function PluginRunner({ api, plugin, close }: { api: Api; plugin: Install
       {persistent && !ready && settings.loading && <Progress />}
       {persistent && <Failure message={settings.error || saving.error} retry={settings.error ? settings.reload : undefined} />}
       {notice && <EuiCallOut title={t("插件配置已保存。")} color="success" iconType="check" size="s" announceOnMount />}
-      {ready && <fieldset disabled={saving.busy}>
+      {ready && <fieldset disabled={saving.busy || download.busy}>
         <ChannelFields channel={plugin} value={config} savedCredentials={saved?.saved_credentials} dynamicChoices={choices}
-          update={(value) => { setDraft(value); setNotice(false); resetSubmission(); }} />
+          update={(value) => { setDraft(value); setNotice(false); if (local) setResult(undefined); resetSubmission(); }} />
       </fieldset>}
+      {local && ready && <EuiFormRow fullWidth helpText={<>
+        {t(japanese ? "ModelScope · 基础模型 79 MB，日语词典另需 107 MB。" : "ModelScope · 基础模型 79 MB。")}
+        {" "}{t("仅下载缺失或损坏的文件。Docker 已包含运行时。")}{" "}
+        <EuiLink href="https://github.com/neuphonic/neutts/blob/v2.0.1/LICENSE" target="_blank">NeuTTS Open License 1.1</EuiLink>
+      </>}>
+        <EuiButton size="s" type="button" iconType="download" onClick={() => { void install(); }}
+          isLoading={download.busy} isDisabled={!config.voice || !plugin.available || task.busy || saving.busy}>
+          {t(download.busy ? "正在下载并校验…" : "下载或修复模型")}
+        </EuiButton>
+      </EuiFormRow>}
+      {local && <Failure message={download.error} />}
+      {local && verified && (!japanese || verified === "japanese") && <EuiCallOut size="s" color="success" iconType="check" announceOnMount title={t("模型已校验，可输入短文试听。")}/>}
       {speech && <EuiFormRow label={t("语音通知用途")} fullWidth>
         <EuiSelect value={destination} fullWidth onChange={(event) => {
           setDestination(event.target.value); setTarget(""); setResult(undefined); resetSubmission();
@@ -172,7 +194,7 @@ export function PluginRunner({ api, plugin, close }: { api: Api; plugin: Install
       {receipt && <EuiCallOut color="success" iconType="check" title={t("语音通知已提交")}>
         <EuiLink href={`/admin/messages/${segment(receipt.message_id)}`}>{t("查看投递结果")}</EuiLink>
       </EuiCallOut>}
-      {transform ? <EuiFormRow label={t("待转换内容")} fullWidth>
+      {transform ? <EuiFormRow label={t("待转换内容")} helpText={local ? t("使用与音色匹配的语言，最多 256 个字符。") : undefined} fullWidth>
         <EuiTextArea required fullWidth value={source} onChange={(event) => { setSource(event.target.value); resetSubmission(); }} />
       </EuiFormRow> : taskInput && <JsonInput label={t("任务输入")} value={source} set={setSource} />}
       {result && <section className="stack" aria-label={t("运行结果")}>

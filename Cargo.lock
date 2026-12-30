@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "anser-blink1"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "blink1rs",
  "libc",
@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "anser-channel-http"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anser-core",
  "anser-plugin-api",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "anser-core"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "jiff",
  "serde",
@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "anser-host"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anser-core",
  "anser-plugin-api",
@@ -107,6 +107,7 @@ dependencies = [
  "anser-plugin-gotify",
  "anser-plugin-ifttt",
  "anser-plugin-lazycat",
+ "anser-plugin-neutts",
  "anser-plugin-ntfy",
  "anser-plugin-openai-tts",
  "anser-plugin-qqbot",
@@ -136,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "anser-plugin-api"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anser-core",
  "semver",
@@ -311,6 +312,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "anser-plugin-neutts"
+version = "0.1.0"
+dependencies = [
+ "anser-channel-http",
+ "anser-core",
+ "anser-plugin-api",
+ "base64 0.22.1",
+ "chelys-mp3",
+ "neutts-mini-1",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "anser-plugin-ntfy"
 version = "0.7.0"
 dependencies = [
@@ -440,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "anser-queue"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -460,7 +477,7 @@ dependencies = [
 
 [[package]]
 name = "anser-sdk"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
@@ -475,13 +492,14 @@ dependencies = [
 
 [[package]]
 name = "anser-server"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anser-channel-http",
  "anser-core",
  "anser-host",
  "anser-mcd",
  "anser-plugin-api",
+ "anser-plugin-neutts",
  "anser-queue",
  "anser-store",
  "anyhow",
@@ -514,7 +532,7 @@ dependencies = [
 
 [[package]]
 name = "anser-store"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anser-core",
  "anser-mcd",
@@ -960,6 +978,21 @@ dependencies = [
  "cipher 0.4.4",
  "poly1305",
  "zeroize",
+]
+
+[[package]]
+name = "chelys-core"
+version = "0.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23c3bb9797b0e0134a081f6155fbac3d36ce11ebcada9e153f65a74a2a4c0d35"
+
+[[package]]
+name = "chelys-mp3"
+version = "0.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0293eccca9ef6050af1e5d10140d9ac5152b9be0445e6c6a9c2400b7f0dd1043"
+dependencies = [
+ "chelys-core",
 ]
 
 [[package]]
@@ -1499,7 +1532,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2378,6 +2411,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "libloading"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1832accd5a4ca2795ace4d05d15c4039be15b62d3b950eff99746a990e3cc10"
+dependencies = [
+ "cfg-if",
+ "windows-link",
+]
+
+[[package]]
 name = "libm"
 version = "0.2.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2554,6 +2597,16 @@ checksum = "bb85c154ba489f01b25c0d36ae69a87e4a1c73a72631fc6c0eb6dde34a73e44b"
 dependencies = [
  "num-traits",
  "pxfm",
+]
+
+[[package]]
+name = "neutts-mini-1"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da3164f3863b07bc418bd8e7eca1824f8e7cad78225eb4715b90c8c175a7fc2f"
+dependencies = [
+ "libloading",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -3017,7 +3070,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3192,6 +3245,7 @@ checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
 dependencies = [
  "base64 0.23.1",
  "bytes",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "http",
@@ -3342,7 +3396,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3410,7 +3464,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4264,7 +4318,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4836,7 +4890,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

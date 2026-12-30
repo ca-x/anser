@@ -1,0 +1,5 @@
+{
+  "voice": "mei",
+  "default_speech": true,
+  "audio_retention_days": 7
+}

@@ -25,6 +25,7 @@ static AUDIO_READERS: Semaphore = Semaphore::const_new(16);
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Input {
+    provider: Option<String>,
     config: Option<Value>,
     config_revision: Option<String>,
     message: Message,
@@ -83,6 +84,7 @@ pub(crate) async fn send(
     let (message, speech) = synthesize(
         &app,
         input.message,
+        input.provider.as_deref(),
         input.config,
         input.config_revision.as_deref(),
         external,
@@ -136,13 +138,14 @@ pub(crate) async fn send(
 pub(crate) async fn synthesize(
     app: &App,
     message: Message,
+    provider: Option<&str>,
     config: Option<Value>,
     config_revision: Option<&str>,
     external: bool,
 ) -> ApiResult<(Message, SpeechWrite)> {
     crate::api::validate_message(&message)?;
-    let mut config =
-        crate::transform_settings::resolve(app, "openai-tts", config, config_revision).await?;
+    let (id, mut config) =
+        crate::transform_settings::speech_config(app, provider, config, config_revision).await?;
     let fields = config
         .as_object_mut()
         .ok_or_else(|| ApiError::bad("Plugin configuration must be a JSON object"))?;
@@ -155,7 +158,9 @@ pub(crate) async fn synthesize(
     let retention_ms = retention_days
         .and_then(audio_retention_ms)
         .ok_or_else(|| ApiError::bad("Audio retention must be between 1 and 365 days"))?;
-    fields.insert("response_format".into(), "mp3".into());
+    if id == "openai-tts" {
+        fields.insert("response_format".into(), "mp3".into());
+    }
     let speech = SpeechWrite {
         token: random_secret().to_string(),
         bytes: Vec::new(),
@@ -166,7 +171,7 @@ pub(crate) async fn synthesize(
     } else {
         None
     };
-    let output = crate::plugins::transform_message(app, "openai-tts", config, message).await?;
+    let output = crate::plugins::transform_message(app, id, config, message).await?;
     let artifact = output
         .artifacts
         .into_iter()

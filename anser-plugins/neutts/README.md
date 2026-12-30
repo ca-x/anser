@@ -1,0 +1,24 @@
+# NeuTTS 本地语音
+
+1. 全局管理员打开「插件 → 内容转换 → NeuTTS 本地语音」，从 22 个预置音色中选择一个。中文可选 `mei`（默认女声）、`wei`、`hao`（男声）。
+2. 点击「下载或修复模型」。服务端从 ModelScope 获取固定版本的基础模型和解码器（共约 79 MB），日语 `haruka`、`kenji` 还需约 107 MB 词典。仅下载缺失或损坏的文件，按大小和 SHA-256 校验。切换到日语时需再次点击下载。
+3. 输入与音色语言一致的短文（最多 256 个字符）试听。需要用于普通语音通知时，勾选「替代 OpenAI TTS，作为默认语音通知引擎」并保存。默认不开启，见[配置示例](example.json)。
+
+构建、启动、保存、试听和发送都不会下载模型。本地合成失败不会改用云端。输出 MP3，旧版雁字客户端无需升级。`audio_retention_days` 控制生成音频的保留时间，不清除模型。
+
+## 部署
+
+Docker 已在 `/opt/neutts` 内置官方运行时、语言资源和音色，不含模型。请持久化 `/data`，模型保存在 `/data/neutts/models`。下载和合成互斥，提示忙时请稍后重试。
+
+使用独立二进制时，仅本插件需要另装官方运行时。以下为 Linux 示例，从发布包根目录执行，环境变量需传给 Anser 服务进程：
+
+```sh
+python3 -m pip install --only-binary=:all: --no-deps --require-hashes \
+  --target /opt/anser-runtime -r anser-plugins/neutts/runtime-requirements.txt
+export ANSER_NEUTTS_RUNTIME=/opt/anser-runtime/neutts
+export NEUTTS_CACHE_DIR=/var/lib/anser/neutts/models
+```
+
+运行时目录必须是可信的只读绝对路径；模型缓存仅供本实例读写。推理无需 Python。官方 2.0.1 提供 Linux x86_64、Linux ARM64、Windows x64 和 macOS Apple Silicon 运行时，不支持 Intel Mac。请确认 CPU 支持对应指令集（x86_64：AVX2/FMA/F16C；ARM64：dotprod/FP16）。
+
+运行时及模型适用 [NeuTTS Open License v1.1](https://github.com/neuphonic/neutts/blob/v2.0.1/LICENSE)，不适用 Anser 的 Apache-2.0。商用前请核对年收入 100 万美元门槛及输出使用限制。Docker 中的许可和第三方声明在 `/opt/neutts/licenses`。

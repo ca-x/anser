@@ -265,6 +265,10 @@ export class Api {
       const error = payload && typeof payload === "object" ? payload as Record<string, unknown> : undefined;
       const code = typeof error?.code === "string" ? error.code : undefined;
       if (response.status === 401 && code !== "invalid_totp" && code !== "totp_required") this.unauthorized?.();
+      const details = error?.details as Record<string, unknown> | undefined;
+      if (code === "plugin_error" && typeof details?.provider_code === "string" && details.provider_code.startsWith("neutts_") && typeof details.message === "string") {
+        throw new ApiError(response.status, details.message, details.provider_code);
+      }
       const reason = typeof error?.message === "string" ? error.message : `HTTP ${response.status}`;
       throw new ApiError(response.status, reason, code);
     }

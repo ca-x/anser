@@ -150,6 +150,13 @@ pub async fn document(
                 "PUT / Save encrypted transform settings",
             ],
         ),
+        #[cfg(feature = "neutts")]
+        (
+            "/v1/plugins/content_transform/neutts/download",
+            &[
+                "POST / Download and verify the NeuTTS model from ModelScope (global administrator only)",
+            ],
+        ),
         (
             "/v1/plugins/content_transform/{id}/options/{field}",
             &["POST / Resolve options for a plugin configuration field"],
@@ -565,6 +572,7 @@ fn request_schema(path: &str, method: &str) -> Option<&'static str> {
         ("PUT", "/v1/schedules/{id}") => Some("ScheduleState"),
         ("PATCH", "/v1/schedules/{id}") => Some("ScheduleEdit"),
         ("POST", "/v1/plugins/task/{id}/run") => Some("PluginTaskInput"),
+        ("POST", "/v1/plugins/content_transform/neutts/download") => Some("NeuTtsDownload"),
         ("POST", "/v1/plugins/content_transform/{id}/run") => Some("PluginTransformInput"),
         ("PUT", "/v1/plugins/content_transform/{id}/config") => Some("PluginConfigDraft"),
         ("POST", "/v1/plugins/content_transform/{id}/options/{field}") => Some("PluginConfigDraft"),
@@ -635,6 +643,10 @@ fn success_schema(path: &str, method: &str) -> Option<(&'static str, Value)> {
         ("GET" | "PUT", "/v1/plugins/content_transform/{id}/config") => {
             ("200", reference("AccountConfig"))
         }
+        ("POST", "/v1/plugins/content_transform/neutts/download") => (
+            "200",
+            json!({"type":"object","properties":{"verified":{"const":true}}}),
+        ),
         ("POST", "/v1/plugins/content_transform/{id}/options/{field}") => {
             ("200", reference("PluginConfigOptions"))
         }
@@ -894,8 +906,10 @@ fn schemas() -> Value {
             "KeyInput":{"type":"object","required":["name","scopes"],"properties":key_fields},
             "ApiKey":{"type":"object","properties":key_out},
             "IssuedKey":{"type":"object","properties":{"token":string,"key":reference("ApiKey")}},
+            "NeuTtsDownload":{"type":"object","required":["voice"],"properties":{"voice":{"type":"string","example":"mei"}}},
             "SpeechSend":{"type":"object","required":["message","destination"],"properties":{
-                "config":{"type":"object","writeOnly":true,"description":"OpenAI TTS plugin options. Omit to use saved settings. Voice delivery uses MP3."},
+                "provider":{"type":"string","enum":["openai-tts","neutts"],"description":"Defaults to saved speech engine. Inline settings without a provider use OpenAI TTS."},
+                "config":{"type":"object","writeOnly":true,"description":"Speech plugin options. Omit to use saved settings. Voice delivery uses MP3."},
                 "config_revision":string,
                 "message":reference("Message"),
                 "destination":{"oneOf":[

@@ -9,6 +9,7 @@ repository.workspace = true
 [features]
 blink1 = ["dep:anser-plugin-blink1"]
 certificate-expiration = ["dep:anser-plugin-certificate-expiration"]
+neutts = ["dep:anser-plugin-neutts"]
 openai-tts = ["dep:anser-plugin-openai-tts"]
 weather-wttr = ["dep:anser-plugin-weather-wttr"]
 weather-open-meteo = ["dep:anser-plugin-weather-open-meteo"]
@@ -33,6 +34,7 @@ lazycat = ["dep:anser-plugin-lazycat"]
 anser-plugin-blink1 = { path = "../../anser-plugins/blink1", optional = true }
 anser-plugin-weather-open-meteo = { path = "../../anser-plugins/weather-open-meteo", optional = true }
 anser-plugin-weather-wttr = { path = "../../anser-plugins/weather-wttr", optional = true }
+anser-plugin-neutts = { path = "../../anser-plugins/neutts", optional = true }
 anser-plugin-openai-tts = { path = "../../anser-plugins/openai-tts", optional = true }
 anser-plugin-certificate-expiration = { path = "../../anser-plugins/certificate-expiration", optional = true }
 anser-plugin-chanify = { path = "../../anser-plugins/chanify", optional = true }

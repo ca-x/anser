@@ -66,7 +66,13 @@ impl Pagination {
 }
 
 pub fn router() -> Router<Arc<App>> {
-    Router::new()
+    let router = Router::new();
+    #[cfg(feature = "neutts")]
+    let router = router.route(
+        "/v1/plugins/content_transform/neutts/download",
+        post(crate::transform_settings::download_neutts),
+    );
+    router
         .nest("/v1/receive", crate::receive::router())
         .route("/healthz", get(health))
         .route("/v1/health", get(health))
@@ -219,7 +225,7 @@ pub fn router() -> Router<Arc<App>> {
 async fn info() -> Json<Value> {
     Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
-        "features": {"speech_publish": cfg!(feature = "openai-tts"), "message_outcome": true, "message_pending": true}
+        "features": {"speech_publish": cfg!(any(feature = "openai-tts", feature = "neutts")), "message_outcome": true, "message_pending": true}
     }))
 }
 
@@ -1128,7 +1134,7 @@ pub(crate) async fn enqueue_prepared(
                 .await?;
         }
         let (message, audio) =
-            crate::speech::synthesize(app, input.message, None, None, true).await?;
+            crate::speech::synthesize(app, input.message, None, None, None, true).await?;
         input.message = message;
         speech = Some(audio);
     }

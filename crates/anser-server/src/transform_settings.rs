@@ -177,3 +177,43 @@ pub(crate) async fn options(
         Json(json!({"items": choices})),
     ))
 }
+
+#[cfg(feature = "neutts")]
+pub(crate) async fn download_neutts(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+    ApiJson(config): ApiJson<Value>,
+) -> ApiResult<Json<Value>> {
+    identity.admin_global()?;
+    manifest(&app, "neutts")?;
+    validate_config(&config)?;
+    anser_plugin_neutts::download_model(&config)
+        .await
+        .map_err(|error| plugin_error(error.into()))?;
+    Ok(Json(json!({"verified":true})))
+}
+
+/// Existing clients omit the provider. Explicit legacy config must always remain
+/// bound to OpenAI, never forward credentials or local-only text to another engine.
+pub(crate) async fn speech_config<'a>(
+    app: &App,
+    provider: Option<&'a str>,
+    config: Option<Value>,
+    revision: Option<&str>,
+) -> ApiResult<(&'a str, Value)> {
+    if provider.is_none()
+        && config.is_none()
+        && revision.is_none()
+        && let Some(bytes) = app.store.transform_settings("neutts").await?
+    {
+        let local = app.cipher.open(&context("neutts"), &bytes)?;
+        if local["default_speech"] == true {
+            return Ok(("neutts", local));
+        }
+    }
+    let id = provider.unwrap_or("openai-tts");
+    if !matches!(id, "openai-tts" | "neutts") {
+        return Err(ApiError::bad("Unknown speech provider"));
+    }
+    Ok((id, resolve(app, id, config, revision).await?))
+}

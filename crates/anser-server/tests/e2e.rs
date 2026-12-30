@@ -359,7 +359,7 @@ async fn compiled_plugins_declare_safe_account_forms_and_own_their_capability_sc
     assert_eq!(manifests.len(), installed.len());
     if cfg!(feature = "default") {
         assert_eq!(channels.len(), if cfg!(unix) { 17 } else { 16 });
-        assert_eq!(installed.len(), channels.len() + 4);
+        assert_eq!(installed.len(), channels.len() + 5);
     }
     for (plugin, manifest) in installed.iter().zip(manifests) {
         let id = json_string(plugin, "id");
@@ -3191,6 +3191,8 @@ async fn installed_plugins_group_typed_actions_and_require_global_admin_to_run()
         ("task", "wttr-weather", "0.3.0"),
         ("task", "open-meteo-weather", "0.2.0"),
         ("content_transform", "openai-tts", "0.3.0"),
+        #[cfg(feature = "neutts")]
+        ("content_transform", "neutts", "0.1.0"),
     ] {
         assert!(installed.iter().any(|plugin| {
             plugin["id"] == expected
@@ -4229,4 +4231,113 @@ async fn administrators_manage_paired_clients_independently_of_password_sessions
     assert_eq!(poll_response.status(), StatusCode::UNAUTHORIZED);
     let revoked: Value = server.get(CLIENTS, Some(BOOTSTRAP_KEY)).await;
     assert_eq!(revoked["items"][0]["enabled"], false);
+}
+
+#[cfg(feature = "neutts")]
+#[tokio::test]
+async fn neutts_settings_choose_local_speech_without_cloud_fallback() {
+    let temp = tempfile::tempdir().unwrap();
+    let server = Server::start(&temp.path().join("speech.sqlite"));
+    let admin = Some(BOOTSTRAP_KEY);
+    let path = "/v1/plugins/content_transform/neutts";
+    let config = json!({"voice":"hao","default_speech":true,"audio_retention_days":3});
+    let saved: Value = server
+        .json(
+            Method::PUT,
+            &format!("{path}/config"),
+            admin,
+            json!({"config":config}),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(saved["config"], config);
+    let _: Value = server
+        .json(
+            Method::POST,
+            &format!("{path}/download"),
+            None,
+            json!({"voice":"hao"}),
+            StatusCode::UNAUTHORIZED,
+        )
+        .await;
+    let invalid: Value = server
+        .json(
+            Method::POST,
+            &format!("{path}/download"),
+            admin,
+            json!({"voice":"../bad"}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    assert_eq!(invalid["details"]["provider_code"], "neutts_config");
+    let input =
+        json!({"message":{"body":"测试"},"destination":{"kind":"inbox","username":BOOTSTRAP_USER}});
+    let failed: Value = server
+        .json(
+            Method::POST,
+            "/v1/speech/send",
+            admin,
+            input.clone(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    assert_eq!(failed["details"]["provider_code"], "neutts_runtime");
+    let mut explicit = input;
+    explicit["provider"] = json!("neutts");
+    explicit["config"] = json!({"voice":"mei"});
+    explicit["message"]["body"] = json!("a".repeat(257));
+    let failed: Value = server
+        .json(
+            Method::POST,
+            "/v1/speech/send",
+            admin,
+            explicit,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    assert_eq!(failed["details"]["provider_code"], "neutts_input");
+}
+
+#[cfg(feature = "neutts")]
+#[tokio::test]
+#[ignore = "requires official ANSER_NEUTTS_RUNTIME and an exclusive NEUTTS_CACHE_DIR (downloads missing files)"]
+async fn neutts_download_and_send_an_inbox_prompt() {
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = std::env::var("ANSER_NEUTTS_RUNTIME").unwrap();
+    let cache = std::env::var("NEUTTS_CACHE_DIR").unwrap();
+    let mut server = Server::with_environment(
+        &temp.path().join("speech.sqlite"),
+        "",
+        &[
+            ("ANSER_NEUTTS_RUNTIME", &runtime),
+            ("NEUTTS_CACHE_DIR", &cache),
+        ],
+    );
+    server.client = Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(420))
+        .build()
+        .unwrap();
+    let admin = Some(BOOTSTRAP_KEY);
+    let verified: Value = server
+        .json(
+            Method::POST,
+            "/v1/plugins/content_transform/neutts/download",
+            admin,
+            json!({"voice":"wei"}),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(verified["verified"], true);
+    let _: Value = server
+        .json(
+            Method::PUT,
+            "/v1/plugins/content_transform/neutts/config",
+            admin,
+            json!({"config":{"voice":"wei","default_speech":true}}),
+            StatusCode::OK,
+        )
+        .await;
+    let receipt: Value = server.json(Method::POST,"/v1/speech/send",admin,json!({"message":{"body":"你好，构建已完成。"},"destination":{"kind":"inbox","username":BOOTSTRAP_USER}}),StatusCode::CREATED).await;
+    assert_eq!(receipt["status"], "success");
 }

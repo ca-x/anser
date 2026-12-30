@@ -90,3 +90,57 @@ test("saved TTS settings load provider voices and can be edited without re-enter
   assert.equal(ran.config_revision, "second");
   assert.ok(!Object.hasOwn(ran.config, "api_key"));
 });
+
+test("NeuTTS downloads only on request and uses the selected voice for speech", async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ locale: "en", viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(6000);
+  const site = "https://anser.test";
+  const dist = new URL("../dist/", import.meta.url);
+  const base = "/v1/plugins/content_transform/neutts";
+  const plugin = {
+    id: "neutts", kind: "content_transform", display_name: "NeuTTS Mini 1", available: true, enabled: true,
+    protocol_version: 2, features: ["transform", "persistent_settings", "artifacts"],
+    config_schema: { properties: {
+      voice: { type: "string", default: "mei", enum: ["mei", "kenji"], "x-anser-ui": { label: { en: "Voice" } } },
+    } },
+  };
+  const downloads = [];
+  let sent;
+  await page.route(site + "/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.startsWith("/admin")) return route.fulfill({ path: fileURLToPath(new URL("index.html", dist)) });
+    const asset = "/assets/anser/";
+    if (path.startsWith(asset)) return route.fulfill({ path: fileURLToPath(new URL(path.slice(asset.length), dist)) });
+    if (path === "/v1/auth/me") return route.fulfill({ json: { id: "1", username: "editor", admin: true, enabled: true } });
+    if (path === "/v1/plugins") return route.fulfill({ json: { items: [plugin] } });
+    if (path === base + "/config") return route.fulfill({ json: { config: {}, saved_credentials: [], revision: null } });
+    if (path === base + "/download") {
+      downloads.push(route.request().postDataJSON());
+      return route.fulfill({ json: { verified: true } });
+    }
+    if (path === "/v1/speech/send") {
+      sent = route.request().postDataJSON();
+      return route.fulfill({ json: { message_id: "test", status: "success" } });
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.addInitScript(() => sessionStorage.setItem("anser.auth.session", "test-session"));
+  await page.goto(site + "/admin/channels");
+  await page.getByRole("button", { name: "Configure NeuTTS Mini 1" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Voice", { exact: true }).selectOption("kenji");
+  await dialog.getByText(/107 MB Japanese dictionary/).waitFor();
+  assert.deepEqual(downloads, []);
+  await dialog.getByRole("button", { name: "Download or repair model" }).click();
+  await dialog.getByText(/Model verified/).waitFor();
+  await dialog.locator('select:has(option[value="channels"])').selectOption("channels");
+  await dialog.getByLabel("Content to transform").fill("こんにちは");
+  const response = page.waitForResponse((r) => r.url().endsWith("/speech/send"));
+  await dialog.locator('button[type="submit"]').click();
+  await response;
+  assert.deepEqual(downloads, [{ voice: "kenji" }]);
+  assert.equal(sent.provider, "neutts");
+  assert.equal(sent.config.voice, "kenji");
+});

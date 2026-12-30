@@ -125,7 +125,7 @@ jobs:
           cp assets/logo.png "dist/$package/assets/"
           cp -R docs examples "dist/$package/"
           cp .env.example "dist/$package/"
-          for doc in anser-plugins/*/README.md anser-plugins/*/example.json clients/*/README.md crates/anser-sdk/README.md; do
+          for doc in anser-plugins/*/README.md anser-plugins/*/example.json anser-plugins/neutts/runtime-requirements.txt clients/*/README.md crates/anser-sdk/README.md; do
             if [[ -f "$doc" ]]; then
               mkdir -p "dist/$package/$(dirname "$doc")"
               cp "$doc" "dist/$package/$doc"

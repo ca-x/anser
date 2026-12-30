@@ -95,6 +95,8 @@ actions! {
     Task, open_meteo_weather, "open-meteo-weather", "anser.task.open-meteo-weather", anser_plugin_weather_open_meteo::OpenMeteoWeather;
     #[cfg(test)]
     ContentTransform, text_affix, "text-affix", "anser.content_transform.text-affix", super::tests::TextAffix;
+    #[cfg(feature = "neutts")]
+    ContentTransform, neutts, "neutts", "anser.content_transform.neutts", anser_plugin_neutts::NeuTts;
     #[cfg(feature = "openai-tts")]
     ContentTransform, openai_tts, "openai-tts", "anser.content_transform.openai-tts", anser_plugin_openai_tts::OpenAiTts;
 }
