@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 
-test("name a pairing code and manage the paired session from desktop and mobile", async (t) => {
+async function pairingPage(t) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined });
   t.after(() => browser.close());
   const page = await browser.newPage({ locale: "en-US" });
@@ -16,9 +16,7 @@ test("name a pairing code and manage the paired session from desktop and mobile"
     id: "pair-1", username: "taylor", user_id: "user-1", name: "Office Mac", created_at: Date.now(),
     enabled: true, expires_at: Date.now() + 3600000, last_used_at: null,
   };
-  let revocations = 0;
-  let paired = false;
-  let listRequests = 0;
+  const state = { revocations: 0, paired: false, listRequests: 0 };
   await page.addInitScript(() => sessionStorage.setItem("anser.auth.session", "test-session"));
   await page.route(origin + "/**", async (route) => {
     const request = route.request();
@@ -34,8 +32,8 @@ test("name a pairing code and manage the paired session from desktop and mobile"
       return route.fulfill({ json: { url: link.toString(), expires_at: Date.now() + 60_000 } });
     }
     if (path === "/v1/auth/paired-clients") {
-      listRequests++;
-      return route.fulfill({ json: { items: paired ? [session] : [] } });
+      state.listRequests++;
+      return route.fulfill({ json: { items: state.paired ? [session] : [] } });
     }
     if (path === "/v1/auth/paired-clients/pair-1") {
       if (request.method() === "PATCH") {
@@ -44,7 +42,7 @@ test("name a pairing code and manage the paired session from desktop and mobile"
       } else {
         assert.equal(request.method(), "DELETE");
         session.enabled = false;
-        revocations++;
+        state.revocations++;
       }
       return route.fulfill({ status: 204 });
     }
@@ -53,6 +51,32 @@ test("name a pairing code and manage the paired session from desktop and mobile"
   await page.goto(origin + "/admin/pair");
   await page.locator('a[href="/downloads"][target="_blank"]').waitFor();
   await page.getByText("No paired clients yet").waitFor();
+  return { page, origin, state };
+}
+
+async function generateLink(page) {
+  await page.getByLabel("Device name (optional)").fill("Tablet");
+  await page.getByRole("button", { name: "Generate app sign-in link" }).click();
+  await page.locator("canvas").waitFor();
+  return page.getByRole("button", { name: "Open Anser app" });
+}
+
+// A system protocol prompt can take focus away from Chrome. Keep it out of the device editing flow.
+test("open the native app with the generated one-time sign-in link", async (t) => {
+  const { page, origin } = await pairingPage(t);
+  const openApp = await generateLink(page);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Page.enable");
+  const navigations = [];
+  cdp.on("Page.frameRequestedNavigation", ({ url }) => navigations.push(url));
+  await openApp.click();
+  await cdp.send("Page.getFrameTree");
+  assert.deepEqual(navigations, [`anser://connect?server=${encodeURIComponent(origin)}&code=${"p".repeat(43)}`]);
+  await cdp.detach();
+});
+
+test("name a pairing code and manage the paired session from desktop and mobile", async (t) => {
+  const { page, state } = await pairingPage(t);
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     // Resizing can move both elements by the sidebar width between two boundingBox calls.
@@ -69,28 +93,19 @@ test("name a pairing code and manage the paired session from desktop and mobile"
       assert.ok(Math.abs(offset) < 1, `${name} offset at ${width}px: ${offset}px`);
     }
   }
-  await page.getByLabel("Device name (optional)").fill("Tablet");
-  await page.getByRole("button", { name: "Generate app sign-in link" }).click();
-  await page.locator("canvas").waitFor();
-  const openApp = page.getByRole("button", { name: "Open Anser app" });
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Page.enable");
-  const navigations = [];
-  cdp.on("Page.frameRequestedNavigation", ({ url }) => navigations.push(url));
-  await openApp.click();
-  await cdp.send("Page.getFrameTree");
-  assert.deepEqual(navigations, [`anser://connect?server=${encodeURIComponent(origin)}&code=${"p".repeat(43)}`]);
-  await cdp.detach();
-  paired = true; // A remote device exchanges the code while this page stays open.
+  const openApp = await generateLink(page);
+  state.paired = true; // A remote device exchanges the code while this page stays open.
   await page.clock.fastForward(5100);
   const table = page.getByRole("table", { name: "Paired clients" });
   await table.getByText("taylor").waitFor();
-  await table.getByRole("button", { name: "Rename device" }).click();
+  const rename = table.getByRole("button", { name: "Rename device" });
+  await rename.evaluate((button) => button.scrollIntoView({ block: "center", behavior: "instant" }));
+  await rename.click();
   const editor = page.getByRole("dialog");
   await editor.waitFor();
-  const requestsBeforeEdit = listRequests;
+  const requestsBeforeEdit = state.listRequests;
   await page.clock.fastForward(5100);
-  assert.equal(listRequests, requestsBeforeEdit, "leave the list in place while editing a client");
+  assert.equal(state.listRequests, requestsBeforeEdit, "leave the list in place while editing a client");
   await editor.getByLabel("Device name").fill(" Home Mac ");
   await editor.getByRole("button", { name: "Save", exact: true }).click();
   await table.getByText("Home Mac").waitFor();
@@ -100,18 +115,18 @@ test("name a pairing code and manage the paired session from desktop and mobile"
   const confirm = page.getByRole("alertdialog");
   await confirm.getByText("Revoke pairing for “Home Mac”?").waitFor();
   await confirm.getByRole("button", { name: "Cancel" }).click();
-  assert.equal(revocations, 0);
+  assert.equal(state.revocations, 0);
   await revoke.click();
   await confirm.getByRole("button", { name: "Revoke pairing", exact: true }).click();
   await table.getByText("Revoked", { exact: true }).waitFor();
-  assert.equal(revocations, 1);
+  assert.equal(state.revocations, 1);
   assert.equal(await revoke.count(), 0);
   await page.clock.fastForward(65_000);
   await page.locator("canvas").waitFor({ state: "detached" });
   await page.waitForLoadState("networkidle");
   assert.equal(await openApp.count(), 0);
-  const requestsAtExpiry = listRequests;
+  const requestsAtExpiry = state.listRequests;
   await page.clock.fastForward(11_000);
-  assert.equal(listRequests, requestsAtExpiry, "stop polling after code expiry");
+  assert.equal(state.listRequests, requestsAtExpiry, "stop polling after code expiry");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
