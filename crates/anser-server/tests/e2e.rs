@@ -3285,7 +3285,7 @@ async fn installed_plugins_group_typed_actions_and_require_global_admin_to_run()
         ("task", "open-meteo-weather", "0.2.0"),
         ("content_transform", "openai-tts", "0.4.0"),
         #[cfg(feature = "neutts")]
-        ("content_transform", "neutts", "0.2.0"),
+        ("content_transform", "neutts", "0.3.0"),
     ] {
         assert!(installed.iter().any(|plugin| {
             plugin["id"] == expected
@@ -4616,4 +4616,114 @@ async fn neutts_download_and_send_an_inbox_prompt() {
         .await;
     let receipt: Value = server.json(Method::POST,"/v1/speech/send",admin,json!({"message":{"body":"你好，构建已完成。"},"destination":{"kind":"inbox","username":BOOTSTRAP_USER}}),StatusCode::CREATED).await;
     assert_eq!(receipt["status"], "success");
+}
+#[cfg(feature = "neutts")]
+#[tokio::test]
+async fn custom_voices_require_admin_and_protect_the_saved_voice() {
+    let temp = tempfile::tempdir().unwrap();
+    let id = "clone-0123456789abcdef0123456789abcdef";
+    let dir = temp.path().join("anser-voices").join(id);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("voice.mtv"), b"fixture").unwrap();
+    std::fs::write(
+        dir.join("voice.json"),
+        r#"{"language":"zh","name":"演示","transcript":"private"}"#,
+    )
+    .unwrap();
+    let server = Server::with_environment(
+        &temp.path().join("voices.sqlite"),
+        "",
+        &[("NEUTTS_CACHE_DIR", temp.path().to_str().unwrap())],
+    );
+    let path = "/v1/plugins/content_transform/neutts/voices";
+    let item = format!("{path}/{id}");
+    let config = "/v1/plugins/content_transform/neutts/config";
+    let admin = Some(BOOTSTRAP_KEY);
+    let _: Value = server
+        .json(
+            Method::GET,
+            path,
+            None,
+            Value::Null,
+            StatusCode::UNAUTHORIZED,
+        )
+        .await;
+    let _:Value=server.json(Method::POST,path,admin,json!({"name":"test","consent":false,"language":"zh","transcript":"speech","pcm_base64":""}),StatusCode::UNPROCESSABLE_ENTITY).await;
+    let _: Value = server
+        .json(
+            Method::PATCH,
+            &item,
+            admin,
+            json!({"name":"新名字"}),
+            StatusCode::OK,
+        )
+        .await;
+    let list: Value = server
+        .json(Method::GET, path, admin, Value::Null, StatusCode::OK)
+        .await;
+    assert_eq!(
+        list,
+        json!({"items":[{"name":"新名字","id":id,"language":"zh"}]})
+    );
+    let plugins: Value = server
+        .json(
+            Method::GET,
+            "/v1/plugins",
+            admin,
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+    let plugin = plugins["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "neutts")
+        .unwrap();
+    assert!(
+        plugin["config_schema"]["properties"]["voice"]["enum"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(id))
+    );
+    let saved: Value = server
+        .json(
+            Method::PUT,
+            config,
+            admin,
+            json!({"config":{"voice":id}}),
+            StatusCode::OK,
+        )
+        .await;
+    let _: Value = server
+        .json(
+            Method::DELETE,
+            &item,
+            admin,
+            Value::Null,
+            StatusCode::CONFLICT,
+        )
+        .await;
+    let _: Value = server
+        .json(
+            Method::PUT,
+            config,
+            admin,
+            json!({"config":{"voice":"mei"},"config_revision":saved["revision"]}),
+            StatusCode::OK,
+        )
+        .await;
+    let _: Value = server
+        .json(Method::DELETE, &item, admin, Value::Null, StatusCode::OK)
+        .await;
+    assert!(!dir.exists());
+    let _: Value = server
+        .json(
+            Method::DELETE,
+            &format!("{path}/wei"),
+            admin,
+            Value::Null,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
 }

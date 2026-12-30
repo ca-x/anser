@@ -152,6 +152,27 @@ pub async fn document(
         ),
         #[cfg(feature = "neutts")]
         (
+            "/v1/plugins/content_transform/neutts/voices",
+            &[
+                "GET / List custom voices (global administrator)",
+                "POST / Clone a voice from authorized audio (global administrator)",
+            ],
+        ),
+        #[cfg(feature = "neutts")]
+        (
+            "/v1/plugins/content_transform/neutts/voices/encoder",
+            &["POST / Download local voice encoder and models (global administrator)"],
+        ),
+        #[cfg(feature = "neutts")]
+        (
+            "/v1/plugins/content_transform/neutts/voices/{id}",
+            &[
+                "PATCH / Rename a custom voice (global administrator)",
+                "DELETE / Delete a custom voice (global administrator)",
+            ],
+        ),
+        #[cfg(feature = "neutts")]
+        (
             "/v1/plugins/content_transform/neutts/download",
             &[
                 "POST / Download and verify the NeuTTS model from ModelScope (global administrator only)",
@@ -602,6 +623,9 @@ fn request_schema(path: &str, method: &str) -> Option<&'static str> {
         ("PUT", "/v1/schedules/{id}") => Some("ScheduleState"),
         ("PATCH", "/v1/schedules/{id}") => Some("ScheduleEdit"),
         ("POST", "/v1/plugins/task/{id}/run") => Some("PluginTaskInput"),
+        ("POST", "/v1/plugins/content_transform/neutts/voices") => Some("VoiceRecording"),
+        ("POST", "/v1/plugins/content_transform/neutts/voices/encoder") => Some("VoiceEncoder"),
+        ("PATCH", "/v1/plugins/content_transform/neutts/voices/{id}") => Some("VoiceRename"),
         ("POST", "/v1/plugins/content_transform/neutts/download") => Some("NeuTtsDownload"),
         ("POST", "/v1/plugins/content_transform/{id}/run") => Some("PluginTransformInput"),
         ("PUT", "/v1/plugins/content_transform/{id}/config") => Some("PluginConfigDraft"),
@@ -676,7 +700,12 @@ fn success_schema(path: &str, method: &str) -> Option<(&'static str, Value)> {
         ("GET" | "PUT", "/v1/plugins/content_transform/{id}/config") => {
             ("200", reference("AccountConfig"))
         }
-        ("POST", "/v1/plugins/content_transform/neutts/download") => (
+        ("GET", "/v1/plugins/content_transform/neutts/voices") => ("200", page("CustomVoice")),
+        ("POST", "/v1/plugins/content_transform/neutts/voices") => {
+            ("200", reference("CustomVoice"))
+        }
+        ("POST", "/v1/plugins/content_transform/neutts/voices/encoder")
+        | ("POST", "/v1/plugins/content_transform/neutts/download") => (
             "200",
             json!({"type":"object","properties":{"verified":{"const":true}}}),
         ),
@@ -924,6 +953,13 @@ fn schemas() -> Value {
             "MessageDetail":{"type":"object","properties":{"id":string,"history_deleted":{"type":"boolean","default":false,"description":"Delivery history was deleted. The original receipt is retained."},"topic":string,"status":delivery_status,"message":reference("Message"),"created_at":time,"inbox_deliveries":{"type":"integer","format":"int64","minimum":0,"description":"Native inbox entries committed at send time. Independent of device activity and read status."},"inbox_recipient":{"type":"string","description":"Destination username supplied by the sender of a direct native notification. Omitted for topic messages."},"audio_path":{"type":"string","description":"Relative path to the available speech recording, included in message detail only."},"deliveries":{"type":"array","items":reference("Delivery")}}},
             "Delivery":{"type":"object","properties":{"id":string,"channel":string,"account_id":string,"account_name":{"type":"string","description":"Current account display name when accessible to a global administrator."},"subscription_id":string,"status":delivery_status,"next_retry_at":time,"attempts":{"type":"array","items":reference("Attempt")}}},
             "Attempt":{"type":"object","properties":{"n":integer,"started_at":time,"finished_at":time,"error_code":string,"error_msg":string,"latency":integer}},
+        }),
+        json!({
+            "VoiceRecording":{"type":"object","required":["name","language","transcript","pcm_base64","consent"],"properties":{
+                "name":{"type":"string","maxLength":48},"language":string,"transcript":{"type":"string","writeOnly":true},"consent":{"const":true},"pcm_base64":{"type":"string","writeOnly":true,"description":"3–20 seconds of mono 24 kHz signed PCM16 little endian, base64"}}},
+            "VoiceEncoder":{"type":"object","required":["language"],"properties":{"language":string}},
+            "VoiceRename":{"type":"object","required":["name"],"properties":{"name":{"type":"string","maxLength":48}}},
+            "CustomVoice":{"type":"object","properties":{"id":string,"name":string,"language":string}},
         }),
         json!({
             "UserProfile":{"type":"object","additionalProperties":false,"properties":{

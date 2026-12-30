@@ -47,8 +47,15 @@ export default function Pair({ api, username }: { api: Api; username: string }) 
     }
   }
 
+  function withValidLink(action: (link: string) => void) {
+    if (pair.status !== "ready") return;
+    if (Date.now() < pair.expires) return action(pair.link);
+    setPair({ status: "expired" });
+    generateButton.current?.focus();
+  }
+
   return <>
-    <PageTitle title={t("配对客户端")} description={t("在另一台设备上登录为 {name}。", { name: username })}
+    <PageTitle title={t("配对客户端")} description={t("使用 {name} 登录本机或其他设备上的雁字客户端。", { name: username })}
       action={<EuiButtonEmpty href="/downloads" target="_blank" rel="noopener noreferrer" iconType="download">{t("客户端下载")}</EuiButtonEmpty>} />
     <div className="pair-layout">
       <form className="form-surface stack" onSubmit={(event) => { event.preventDefault(); void generate(); }}>
@@ -69,22 +76,23 @@ export default function Pair({ api, username }: { api: Api; username: string }) 
         {pair.status === "error" && <Failure message={pair.message} />}
         {pair.status === "expired" && <EuiCallOut announceOnMount size="s" color="warning" iconType="clock" title={t("配对码已过期，请生成新码。")} />}
         <div className="form-actions"><EuiButton buttonRef={generateButton} type="submit" fill iconType="link" isLoading={pair.status === "loading"}>
-          {t(pair.status === "expired" || pair.status === "ready" ? "重新生成配对码" : "生成配对码")}
+          {t(pair.status === "expired" || pair.status === "ready" ? "重新生成客户端登录链接" : "生成客户端登录链接")}
         </EuiButton></div>
       </form>
       {pair.status === "ready" && <section ref={codePanel} className="pair-code stack" aria-label={t("配对二维码")}>
-        <h2 role="status">{t("用雁字移动版扫码登录")}</h2>
-        <QRCodeCanvas value={pair.link} size={228} marginSize={4} title={t("雁字客户端配对二维码")} />
         <strong className="pair-origin" dir="ltr">{pair.origin}</strong>
         <EuiText size="s" color="subdued"><p>{t("有效期至 {time}，配对码仅可使用一次。", { time: time.format(pair.expires) })}</p></EuiText>
+        <EuiButton fill iconType="popout" onClick={() => withValidLink((link) => window.location.assign(link))}>
+          {t("打开雁字客户端")}
+        </EuiButton>
+        <EuiText size="s"><p>{t("在客户端核对服务器地址并确认登录。")}</p></EuiText>
+        <h2 role="status">{t("用雁字移动版扫码登录")}</h2>
+        <QRCodeCanvas value={pair.link} size={228} marginSize={4} title={t("雁字客户端配对二维码")} />
         <div className="pair-import">
           <EuiCopy textToCopy={pair.link} afterMessage={t("已复制")}>
-            {(copy: () => void) => <EuiButtonEmpty iconType="copy" onClick={() => {
-              if (Date.now() < pair.expires) copy();
-              else { setPair({ status: "expired" }); generateButton.current?.focus(); }
-            }}>{t("复制配对链接")}</EuiButtonEmpty>}
+            {(copy: () => void) => <EuiButtonEmpty iconType="copy" onClick={() => withValidLink(copy)}>{t("复制配对链接")}</EuiButtonEmpty>}
           </EuiCopy>
-          <EuiText size="xs" color="subdued"><p>{t("也可在客户端连接页选择「导入连接链接」。")}</p></EuiText>
+          <EuiText size="xs" color="subdued"><p>{t("未能打开？复制链接后，在客户端选择「导入连接链接」。")}</p></EuiText>
         </div>
       </section>}
     </div>

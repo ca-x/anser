@@ -89,9 +89,9 @@ jobs:
           nsh package clients/nsh --target linux --out "$RUNNER_TEMP/client-linux"
           nsh package clients/nsh --target web --out "$RUNNER_TEMP/client-web"
           mkdir -p client-dist
-          mapfile -t linux < <(find "$RUNNER_TEMP/client-linux" -type f -name '*.tar.gz')
-          test "${#linux[@]}" -eq 1
-          tar -xzf "${linux[0]}" -C "$RUNNER_TEMP/client-linux" --one-top-level=archive
+          # The updater also emits a versioned tarball. Package only the desktop bundle.
+          bundle="$RUNNER_TEMP/client-linux/$(python3 -c 'import json; print(json.load(open("clients/nsh/nsh.json"))["name"])').tar.gz"
+          tar -xzf "$bundle" -C "$RUNNER_TEMP/client-linux" --one-top-level=archive
           cp vendor/blink1rs/LICENSE "$RUNNER_TEMP/client-linux/archive/LICENSE-blink1rs.txt"
           cp clients/nsh/LICENSE-Kubai.txt "$RUNNER_TEMP/client-linux/archive/"
           tar -C "$RUNNER_TEMP/client-linux/archive" -czf client-dist/anser-client-linux-x86_64.tar.gz .
@@ -123,11 +123,12 @@ jobs:
           out="$RUNNER_TEMP/client-android"
           nsh package clients/nsh --target android --abi arm64-v8a --out "$out" --keystore "$store" --key-alias anser
           unset NSH_KEYSTORE_PASSWORD
-          mapfile -t apks < <(find "$out" -type f -name '*.apk')
-          test "${#apks[@]}" -eq 1
+          # NSH creates a second, versioned APK when the app updater is enabled.
+          apk="$out/$(python3 -c 'import json; print(json.load(open("clients/nsh/nsh.json"))["name"])').apk"
+          test -s "$apk"
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$tools" verify --print-certs "${apks[0]}" | grep -Fi 'certificate SHA-256 digest: b401109c3b0f8928a5b7eb3d7e6c5a2fb53ed0f0323e0dd8c328ff130f017844'
-          cp "${apks[0]}" client-dist/anser-client-android-arm64.apk
+          "$tools" verify --print-certs "$apk" | grep -Fi 'certificate SHA-256 digest: b401109c3b0f8928a5b7eb3d7e6c5a2fb53ed0f0323e0dd8c328ff130f017844'
+          cp "$apk" client-dist/anser-client-android-arm64.apk
       - uses: ./.github/actions/setup-macos
         if: matrix.platform == 'macos'
         with:

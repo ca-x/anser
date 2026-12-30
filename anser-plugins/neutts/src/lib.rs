@@ -1,5 +1,6 @@
 //! Offline speech prompts. Only the explicit administrator download action uses the network.
 use std::path::PathBuf;
+pub mod voices;
 
 use anser_channel_http::{config, plain_body};
 use anser_core::{
@@ -69,7 +70,7 @@ struct Settings {
 
 fn settings(value: &Value) -> Result<Settings, SendError> {
     let s: Settings = config(value)?;
-    if !VOICES.iter().any(|(id, _, _)| *id == s.voice)
+    if (!VOICES.iter().any(|(id, _, _)| *id == s.voice) && !voices::is_custom(&s.voice))
         || s.audio_retention_days
             .is_some_and(|d| audio_retention_ms(d).is_none())
     {
@@ -125,9 +126,9 @@ async fn exclusive<T: Send + 'static>(
     .map_err(|_| SendError::new("neutts_worker", "NeuTTS worker failed", true))?
 }
 
-fn model_files(voice: &str) -> Downloader {
+fn model_files(japanese: bool) -> Downloader {
     let files = Downloader::new(Source::ModelScope);
-    if matches!(voice, "haruka" | "kenji") {
+    if japanese {
         files.with_japanese()
     } else {
         files
@@ -137,8 +138,21 @@ fn model_files(voice: &str) -> Downloader {
 /// Install or repair the pinned base model, never an executable or a voice.
 pub async fn download_model(value: &Value) -> Result<(), SendError> {
     let voice = settings(value)?.voice;
+    install(move || Ok(model_files(japanese(&voice)?))).await
+}
+
+fn japanese(voice: &str) -> Result<bool, SendError> {
+    if voices::is_custom(voice) {
+        return Ok(voices::load(voice)?.language == "ja");
+    }
+    Ok(matches!(voice, "haruka" | "kenji"))
+}
+
+async fn install(
+    files: impl FnOnce() -> Result<Downloader, SendError> + Send + 'static,
+) -> Result<(), SendError> {
     exclusive(move || {
-        let downloader = model_files(&voice);
+        let downloader = files()?;
         let cache = downloader
             .cache_path()
             .map_err(|_| SendError::new("neutts_cache", "Set NEUTTS_CACHE_DIR", false))?;
@@ -171,7 +185,11 @@ pub async fn download_model(value: &Value) -> Result<(), SendError> {
 
 impl ContentTransformService for NeuTts {
     fn validate_settings(&self, value: &Value) -> Result<(), SendError> {
-        settings(value).map(|_| ())
+        let voice = settings(value)?.voice;
+        if voices::is_custom(&voice) {
+            voices::load(&voice)?;
+        }
+        Ok(())
     }
 
     fn transform<'a>(
@@ -208,7 +226,7 @@ impl ContentTransformService for NeuTts {
     }
 }
 
-fn synthesize(voice: &str, text: &str) -> Result<Vec<u8>, SendError> {
+fn open_model(downloader: Downloader) -> Result<(neutts_mini_1::Model, PathBuf), SendError> {
     let runtime_error = || {
         SendError::new(
             "neutts_runtime",
@@ -227,7 +245,7 @@ fn synthesize(voice: &str, text: &str) -> Result<Vec<u8>, SendError> {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .ok_or_else(runtime_error)?;
-    let downloader = model_files(voice);
+
     let cache = downloader.cache_path().map_err(|_| model_error())?;
     if downloader
         .verify(&cache)
@@ -237,24 +255,41 @@ fn synthesize(voice: &str, text: &str) -> Result<Vec<u8>, SendError> {
     {
         return Err(model_error());
     }
-    let voices = path.join("voices");
-    let catalog: Value = std::fs::read(voices.join("voices.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .ok_or_else(runtime_error)?;
-    let transcript = catalog[voice]["transcript"]
-        .as_str()
-        .ok_or_else(runtime_error)?;
-    let language = catalog[voice]["language"]
-        .as_str()
-        .and_then(|tag| tag.parse().ok())
-        .ok_or_else(runtime_error)?;
     // SAFETY: the operator supplies a trusted, immutable 2.0.1 installation via the
     // server environment only. The SDK verified model hashes under the exclusive permit.
-    let runtime = unsafe { Runtime::load(path) }.map_err(|_| runtime_error())?;
-    let mut model = runtime.open(cache).map_err(|_| model_error())?;
+    let runtime = unsafe { Runtime::load(&path) }.map_err(|_| runtime_error())?;
+    let model = runtime.open(cache).map_err(|_| model_error())?;
+    Ok((model, path))
+}
+
+fn synthesize(voice: &str, text: &str) -> Result<Vec<u8>, SendError> {
+    let custom = voices::is_custom(voice)
+        .then(|| voices::load(voice))
+        .transpose()?;
+    let needs_ja = custom
+        .as_ref()
+        .map_or(matches!(voice, "haruka" | "kenji"), |data| {
+            data.language == "ja"
+        });
+    let (mut model, path) = open_model(model_files(needs_ja))?;
+    let runtime_error = || SendError::new("neutts_voice", "Cannot open the selected voice", false);
+    let (file, data) = if let Some(info) = custom {
+        (voices::directory(voice)?.join("voice.mtv"), info)
+    } else {
+        let stock = path.join("voices");
+        let mut catalog: std::collections::HashMap<String, voices::Metadata> =
+            std::fs::read(stock.join("voices.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .ok_or_else(runtime_error)?;
+        (
+            stock.join(format!("{voice}.mtv")),
+            catalog.remove(voice).ok_or_else(runtime_error)?,
+        )
+    };
+    let language = data.language.parse().map_err(|_| runtime_error())?;
     let mut speaker = model
-        .open_voice(voices.join(format!("{voice}.mtv")), transcript, language)
+        .open_voice(file, &data.transcript, language)
         .map_err(|_| runtime_error())?;
     let audio = speaker
         .synthesize_long(text)
@@ -293,7 +328,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_stock_voices_and_no_path_overrides() {
+    fn reject_path_overrides_and_missing_voices() {
         for bad in [
             json!({"voice":"../mei"}),
             json!({"voice":"mei","runtime":"/tmp"}),

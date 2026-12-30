@@ -69,10 +69,23 @@ impl Pagination {
 pub fn router() -> Router<Arc<App>> {
     let router = Router::new();
     #[cfg(feature = "neutts")]
-    let router = router.route(
-        "/v1/plugins/content_transform/neutts/download",
-        post(crate::transform_settings::download_neutts),
-    );
+    let router = router
+        .route(
+            "/v1/plugins/content_transform/neutts/download",
+            post(crate::transform_settings::download_neutts),
+        )
+        .route(
+            "/v1/plugins/content_transform/neutts/voices",
+            get(crate::voice_library::list).post(crate::voice_library::create),
+        )
+        .route(
+            "/v1/plugins/content_transform/neutts/voices/encoder",
+            post(crate::voice_library::encoder),
+        )
+        .route(
+            "/v1/plugins/content_transform/neutts/voices/{id}",
+            delete(crate::voice_library::delete).patch(crate::voice_library::rename),
+        );
     router
         .nest("/v1/receive", crate::receive::router())
         .route("/healthz", get(health))

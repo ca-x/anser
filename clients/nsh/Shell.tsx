@@ -242,6 +242,7 @@ export function AnserApp() {
   const listener = UrlScheme.on("open", ({ url }) => {
     try {
       pairing.set(parsePairing(url));
+      restoreWindow();
       linkError.set("");
     } catch (error) {
       linkError.set(messageFor(error));

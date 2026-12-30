@@ -1,3 +1,4 @@
+import { VoiceLibrary, withVoices, type CustomVoice } from "./VoiceLibrary";
 import { useEffect, useId, useRef, useState } from "react";
 import { EuiButton, EuiCallOut, EuiFieldText, EuiFormRow, EuiLink, EuiSelect, EuiTextArea } from "@elastic/eui";
 import { Api, segment, type InstalledPlugin, type JsonObject, type Message, type Receipt } from "../api";
@@ -103,7 +104,9 @@ export function PluginRunner({ api, plugin, close }: { api: Api; plugin: Install
   const taskInput = !transform && acceptsTaskInput(plugin);
   const local = transform && plugin.id === "neutts";
   const speech = local || (transform && plugin.id === "openai-tts");
-  const japanese = config.voice === "haruka" || config.voice === "kenji";
+  const library = useResource<{ items: CustomVoice[] }>(api, local ? `${path}/voices` : undefined);
+  const voices = library.data?.items ?? [];
+  const japanese = voices.some(v => v.id === config.voice && v.language === "ja") || config.voice === "haruka" || config.voice === "kenji";
   const download = useMutation();
   const [verified, setVerified] = useState<"base" | "japanese">();
   const install = () => download.run(async () => {
@@ -163,7 +166,7 @@ export function PluginRunner({ api, plugin, close }: { api: Api; plugin: Install
       {persistent && <Failure message={settings.error || saving.error} retry={settings.error ? settings.reload : undefined} />}
       {notice && <EuiCallOut title={t("插件配置已保存。")} color="success" iconType="check" size="s" announceOnMount />}
       {ready && <fieldset disabled={saving.busy || download.busy}>
-        <ChannelFields channel={plugin} value={config} savedCredentials={saved?.saved_credentials} dynamicChoices={choices}
+        <ChannelFields channel={withVoices(plugin, library.data?.items)} value={config} savedCredentials={saved?.saved_credentials} dynamicChoices={choices}
           update={(value) => { setDraft(value); setNotice(false); if (local) setResult(undefined); resetSubmission(); }} />
       </fieldset>}
       {local && ready && <EuiFormRow fullWidth helpText={<>
@@ -178,6 +181,13 @@ export function PluginRunner({ api, plugin, close }: { api: Api; plugin: Install
       </EuiFormRow>}
       {local && <Failure message={download.error} />}
       {local && verified && (!japanese || verified === "japanese") && <EuiCallOut size="s" color="success" iconType="check" announceOnMount title={t("模型已校验，可输入短文试听。")}/>}
+      {local && ready && <>
+        <Failure message={library.error} retry={library.reload} />
+        <VoiceLibrary api={api} path={`${path}/voices`} voices={voices} refresh={library.reload}
+          selected={config.voice} saved={saved?.config.voice} select={voice => {
+            setDraft({ ...config, voice }); setNotice(false); setResult(undefined); resetSubmission();
+          }} />
+      </>}
       {speech && <EuiFormRow label={t("语音通知用途")} fullWidth>
         <EuiSelect value={destination} fullWidth onChange={(event) => {
           setDestination(event.target.value); setTarget(""); setResult(undefined); resetSubmission();

@@ -88,14 +88,40 @@ pub(crate) async fn list(
     _identity: Identity,
 ) -> ApiResult<Json<Page<InstalledPlugin>>> {
     let settings = app.store.channel_settings().await?;
+    // Only expose administrator-created names to global administrators. Older
+    // native editors can use the same enum without a new client release.
+    #[cfg(feature = "neutts")]
+    let custom = if _identity.admin_global().is_ok() {
+        anser_plugin_neutts::voices::list()
+            .await
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let items = app
         .host
         .plugins()
         .map(|(manifest, available)| {
             let channel = manifest.channel();
             let id = &manifest.id;
+            let description = PluginDescription::from(manifest);
+            #[cfg(feature = "neutts")]
+            let mut description = description;
+            #[cfg(feature = "neutts")]
+            if id == "neutts" {
+                let field = &mut description.config_schema["properties"]["voice"];
+                for voice in &custom {
+                    if let Some(options) = field["enum"].as_array_mut() {
+                        options.push(json!(voice.id));
+                    }
+                    field["x-anser-ui"]["option_labels"][&voice.id] = json!({
+                        "en":format!("Custom · {} · {}",voice.name,voice.language),
+                        "zh-CN":format!("自定义 · {} · {}",voice.name,voice.language),
+                    });
+                }
+            }
             InstalledPlugin {
-                description: manifest.into(),
+                description,
                 ingress_enabled: channel.map(|_| app.host.ingress_enabled(id)),
                 egress_enabled: channel.map(|_| app.host.egress_enabled(id)),
                 enabled: channel.is_none() || settings.get(id).is_none_or(|state| state.enabled),

@@ -1,0 +1,9 @@
+.voice-library { border-block: 1px solid var(--rule); }
+.voice-library summary { cursor: pointer; padding: 14px 0; font-weight: 600; }
+.voice-library summary::marker { color: var(--accent); }
+.voice-library fieldset { padding-bottom: 16px; min-width: 0; }
+.voice-library audio { width: 100%; }
+.voice-library small { font-size: 14px; line-height: 1.5; color: var(--muted); }
+.voice-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.voice-row strong { flex: 1 1 140px; overflow-wrap: anywhere; }
+.voice-row small { width: 100%; }

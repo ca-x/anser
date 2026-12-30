@@ -70,8 +70,17 @@ test("name a pairing code and manage the paired session from desktop and mobile"
     }
   }
   await page.getByLabel("Device name (optional)").fill("Tablet");
-  await page.getByRole("button", { name: "Generate pairing code" }).click();
+  await page.getByRole("button", { name: "Generate app sign-in link" }).click();
   await page.locator("canvas").waitFor();
+  const openApp = page.getByRole("button", { name: "Open Anser app" });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Page.enable");
+  const navigations = [];
+  cdp.on("Page.frameRequestedNavigation", ({ url }) => navigations.push(url));
+  await openApp.click();
+  await cdp.send("Page.getFrameTree");
+  assert.deepEqual(navigations, [`anser://connect?server=${encodeURIComponent(origin)}&code=${"p".repeat(43)}`]);
+  await cdp.detach();
   paired = true; // A remote device exchanges the code while this page stays open.
   await page.clock.fastForward(5100);
   const table = page.getByRole("table", { name: "Paired clients" });
@@ -100,6 +109,7 @@ test("name a pairing code and manage the paired session from desktop and mobile"
   await page.clock.fastForward(65_000);
   await page.locator("canvas").waitFor({ state: "detached" });
   await page.waitForLoadState("networkidle");
+  assert.equal(await openApp.count(), 0);
   const requestsAtExpiry = listRequests;
   await page.clock.fastForward(11_000);
   assert.equal(listRequests, requestsAtExpiry, "stop polling after code expiry");

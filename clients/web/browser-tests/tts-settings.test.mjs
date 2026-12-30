@@ -92,7 +92,7 @@ test("saved TTS settings load provider voices and can be edited without re-enter
 });
 
 test("NeuTTS downloads only on request and uses the selected voice for speech", async (t) => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined });
+  const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], executablePath: process.env.CHROME_BIN || undefined });
   t.after(() => browser.close());
   const page = await browser.newPage({ locale: "en", viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(6000);
@@ -108,6 +108,9 @@ test("NeuTTS downloads only on request and uses the selected voice for speech", 
   };
   const downloads = [];
   let sent;
+  let voices = [];
+  let recording;
+  const id = "clone-0123456789abcdef0123456789abcdef";
   await page.route(site + "/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.startsWith("/admin")) return route.fulfill({ path: fileURLToPath(new URL("index.html", dist)) });
@@ -116,6 +119,18 @@ test("NeuTTS downloads only on request and uses the selected voice for speech", 
     if (path === "/v1/auth/me") return route.fulfill({ json: { id: "1", username: "editor", admin: true, enabled: true } });
     if (path === "/v1/plugins") return route.fulfill({ json: { items: [plugin] } });
     if (path === base + "/config") return route.fulfill({ json: { config: {}, saved_credentials: [], revision: null } });
+    if (path === base + "/voices") {
+      if (route.request().method() === "GET") return route.fulfill({ json: { items: voices } });
+      recording = route.request().postDataJSON();
+      voices = [{ id, language: recording.language, name: recording.name }];
+      return route.fulfill({ json: voices[0] });
+    }
+    if (path === base + "/voices/encoder") return route.fulfill({ json: { verified: true } });
+    if (path === `${base}/voices/${id}`) {
+      if (route.request().method() === "PATCH") voices[0].name = route.request().postDataJSON().name;
+      if (route.request().method() === "DELETE") voices = [];
+      return route.fulfill({ json: {} });
+    }
     if (path === base + "/download") {
       downloads.push(route.request().postDataJSON());
       return route.fulfill({ json: { verified: true } });
@@ -145,4 +160,33 @@ test("NeuTTS downloads only on request and uses the selected voice for speech", 
   assert.deepEqual(sent.destination, { kind: "route", name: "night" });
   assert.equal(sent.provider, "neutts");
   assert.equal(sent.config.voice, "kenji");
+  const library = dialog.locator(".voice-library");
+  await library.locator("summary").click();
+  await library.getByText("Add voice").click();
+  await library.getByText("Download or repair cloning model").click();
+  await library.getByText("Cloning model verified").waitFor();
+  await library.getByLabel("Voice name").fill("My voice");
+  await library.getByLabel("Exact transcript").fill("你好，语音测试。");
+  await library.getByText("Start recording").click();
+  await library.getByText(/Stop recording/).waitFor();
+  await page.waitForTimeout(3800);
+  await library.getByText(/Stop recording/).click();
+  await library.locator("audio").waitFor();
+  assert.equal(recording, undefined);
+  assert.equal(await library.getByRole("button", { name: "Clone and select" }).isDisabled(), true);
+  await library.getByText(/This is my voice/).click();
+  await library.getByText("Clone and select").click();
+  await library.getByText("My voice · zh").waitFor();
+  assert.ok(Buffer.from(recording.pcm_base64, "base64").length >= 144000);
+  assert.equal(recording.consent, true);
+  assert.equal(await dialog.getByLabel("Voice", { exact: true }).inputValue(), id);
+  await library.getByText("Rename").click();
+  await library.getByLabel("Voice name").fill("New voice");
+  await library.getByRole("button", { name: "Save", exact: true }).click();
+  await library.getByText("New voice · zh").waitFor();
+  await library.getByText("Delete").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  await library.getByText("New voice · zh").waitFor({ state: "hidden" });
+  assert.deepEqual(voices, []);
+  assert.equal(await dialog.getByLabel("Voice", { exact: true }).inputValue(), "mei");
 });

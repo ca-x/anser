@@ -19,6 +19,8 @@ mod speech;
 mod templates;
 mod totp;
 mod transform_settings;
+#[cfg(feature = "neutts")]
+mod voice_library;
 mod web;
 
 use anser_queue::{Cipher, Enqueuer, Limits, Workers};

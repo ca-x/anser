@@ -27,7 +27,7 @@ pub(crate) struct SettingsDraft {
     config_revision: Option<String>,
 }
 
-fn manifest<'a>(app: &'a App, id: &str) -> ApiResult<&'a PluginManifest> {
+pub(crate) fn manifest<'a>(app: &'a App, id: &str) -> ApiResult<&'a PluginManifest> {
     app.host
         .actions()
         .map(|(plugin, _)| plugin)
@@ -42,7 +42,7 @@ fn editor<'a>(app: &'a App, id: &str) -> ApiResult<&'a ConfigEditor> {
         .ok_or_else(|| DataError::Missing.into())
 }
 
-fn context(id: &str) -> String {
+pub(crate) fn context(id: &str) -> String {
     format!("anser:transform-settings:{id}")
 }
 
@@ -87,6 +87,12 @@ pub(crate) async fn save(
 ) -> ApiResult<impl IntoResponse> {
     identity.admin_global()?;
     let editor = editor(&app, &id)?;
+    #[cfg(feature = "neutts")]
+    let _library = if id == "neutts" {
+        Some(crate::voice_library::SETTINGS.lock().await)
+    } else {
+        None
+    };
     let config = draft
         .config
         .ok_or_else(|| ApiError::bad("A plugin configuration is required"))?;
