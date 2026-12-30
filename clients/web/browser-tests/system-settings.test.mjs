@@ -82,10 +82,19 @@ test("collapsible navigation, persisted retention and responsive account actions
   await page.getByRole("button", { name: "Save account" }).click();
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   const saved = page.getByRole("row", { name: /Office alerts/ }).getByRole("button", { name: "Edit account" });
-  await page.setViewportSize({ width: 390, height: 800 });
-  await saved.waitFor();
-  assert.equal((await saved.innerText()).trim(), "Edit account");
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await saved.waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `overflow at ${width}px`);
+    // EUI replaces table cells on resize. Check the final mobile action too.
+    await saved.click({ trial: true });
+    assert.equal((await saved.innerText()).trim(), "Edit account");
+    assert.ok(await saved.evaluate((button) => {
+      const bounds = button.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= innerWidth && bounds.height >= 44 &&
+        document.documentElement.scrollWidth <= innerWidth;
+    }), `edit action outside viewport at ${width}px`);
+  }
   await page.locator(".nav-trigger").click();
   const mobile = page.locator(".console-navigation-flyout nav");
   await mobile.getByRole("link", { name: "Accounts" }).waitFor();

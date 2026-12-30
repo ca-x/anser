@@ -466,7 +466,10 @@ code { overflow-wrap: anywhere; }
 
 @media (max-width: 740px) {
   .row-action-desktop { display: none; }
-  .row-action-mobile { display: inline-flex; }
+  /* EUI switches table layouts after the viewport media query fires. Let
+     labels shrink inside the old action column until the row reflows. */
+  .euiTableCellContent .row-actions { min-inline-size: 0; max-inline-size: 100%; }
+  .row-action-mobile { display: inline-flex; min-inline-size: 0; max-inline-size: 100%; }
   .row-action-mobile .euiButtonEmpty { min-height: 44px; }
 }
 .paired-clients { margin-top: 32px; }
