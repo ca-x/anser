@@ -10,6 +10,8 @@ pub fn router() -> Router {
     Router::new()
         .route("/", get(|| async { Redirect::temporary("/login") }))
         .route("/login", get(entry))
+        .route("/downloads", get(entry))
+        .route("/downloads/", get(entry))
         .route("/admin", get(entry))
         .route("/admin/", get(entry))
         .route(

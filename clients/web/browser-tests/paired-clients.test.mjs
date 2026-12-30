@@ -51,6 +51,7 @@ test("name a pairing code and manage the paired session from desktop and mobile"
     return route.fulfill({ json: { items: [] } });
   });
   await page.goto(origin + "/admin/pair");
+  await page.locator('a[href="/downloads"][target="_blank"]').waitFor();
   await page.getByText("No paired clients yet").waitFor();
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 800 });

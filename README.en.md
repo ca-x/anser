@@ -23,6 +23,8 @@ unset ANSER_BOOTSTRAP_PASSWORD
 
 Sign in at `http://127.0.0.1:8080/login` to open the console at `/admin`. Starting the server again with the same SQLite database preserves the administrator. For a deployment behind an HTTPS reverse proxy, set `ANSER_PUBLIC_URL=https://anser.example.com` so pairing codes use that address. The Docker volume holds the database and its master key file.
 
+Share `/downloads` for client downloads without a console account. After installation, generate a sign-in code under **Pair a client** in the console.
+
 To use a prebuilt image, download the archive for your architecture and import it with `docker load -i anser-docker-linux-amd64.tar.gz`. The imported image is tagged `anser:<version>`.
 
 You can also download a standalone server binary or build it with Node.js 24 and Rust 1.94. Building the default blink(1) channel on Linux requires the libudev development package (`libudev-dev` on Debian and Ubuntu).

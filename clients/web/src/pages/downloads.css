@@ -1,0 +1,18 @@
+.workspace.downloads-public { max-width: 880px; }
+.downloads { max-width: 760px; color: var(--ink); }
+.downloads-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 28px; }
+.downloads-bar img { margin-inline-end: auto; }
+.download-list { border: 1px solid var(--rule); border-radius: var(--surface-radius); background: var(--surface); }
+.download-list > details { padding-inline: clamp(12px, 3vw, 24px); }
+.download-list > details + details { border-top: 1px solid var(--rule); }
+.downloads summary { cursor: pointer; line-height: 24px; padding-block: 10px; font-weight: 550; }
+.downloads summary::marker { color: var(--accent); }
+.download-list > details > summary { padding-block: 16px; font-weight: 650; }
+.downloads summary:hover { color: var(--accent); }
+.download-body { padding-bottom: 12px; }
+.download-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.download-actions a { min-height: 44px; }
+.download-body canvas { display: block; max-width: 100%; }
+.download-check, .download-body details { font-size: 14px; color: var(--muted); }
+.download-check { margin: 14px 0 8px; }
+.download-body p, .download-check p { line-height: 1.6; margin-bottom: 8px; }

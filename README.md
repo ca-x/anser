@@ -23,6 +23,8 @@ unset ANSER_BOOTSTRAP_PASSWORD
 
 访问 `http://127.0.0.1:8080/login` 登录，管理界面位于 `/admin`。同一 SQLite 数据库上的后续启动不会重置管理员。生产环境可用 HTTPS 反向代理，设置 `ANSER_PUBLIC_URL=https://anser.example.com` 生成移动端配对二维码。Docker 镜像使用持久卷保存数据库与主密钥文件。
 
+将 `/downloads` 分享给用户即可下载客户端，无需管理台账号。安装后可在管理台的「配对客户端」页面生成登录码。
+
 使用预构建镜像时，下载对应架构的归档，用 `docker load -i anser-docker-linux-amd64.tar.gz` 导入。导入的镜像标签为 `anser:<版本号>`。
 
 也可下载独立服务端二进制，或使用 Node.js 24 和 Rust 1.94 从源码构建。Linux 构建默认的 blink(1) 渠道需要 libudev 开发包，Debian 和 Ubuntu 的包名为 `libudev-dev`。

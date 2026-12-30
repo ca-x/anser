@@ -21,6 +21,7 @@ import proxyIcon from "./assets/icons/router.svg?no-inline";
 import usersIcon from "./assets/icons/user-group.svg?no-inline";
 import keysIcon from "./assets/icons/key.svg?no-inline";
 import pairIcon from "./assets/icons/scan-qr.svg?no-inline";
+import downloadIcon from "./assets/icons/download.svg?no-inline";
 import securityIcon from "./assets/icons/shield.svg?no-inline";
 import settingsIcon from "./assets/icons/settings.svg?no-inline";
 import aboutIcon from "./assets/icons/info.svg?no-inline";
@@ -38,6 +39,7 @@ const Dashboard = lazy(() => import("./pages/Admin").then(({ Dashboard }) => ({ 
 const Routes = lazy(() => import("./pages/Admin").then(({ Routes }) => ({ default: Routes })));
 const Keys = lazy(() => import("./pages/Admin").then(({ Keys }) => ({ default: Keys })));
 const Pair = lazy(() => import("./pages/Pair"));
+const Downloads = lazy(() => import("./pages/Downloads"));
 const Users = lazy(() => import("./pages/Admin").then(({ Users }) => ({ default: Users })));
 const Templates = lazy(() => import("./pages/Templates"));
 const Messages = lazy(() => import("./pages/Delivery").then(({ Messages }) => ({ default: Messages })));
@@ -71,6 +73,7 @@ const navigation = [
     { path: "/admin/users", label: "用户", icon: usersIcon },
     { path: "/admin/api-keys", label: "API 密钥", icon: keysIcon },
     { path: "/admin/mcp", label: "MCP", icon: channelsIcon },
+    { path: "/admin/downloads", label: "客户端下载", icon: downloadIcon },
     { path: "/admin/pair", label: "配对客户端", icon: pairIcon },
     { path: "/admin/security", label: "账号安全", icon: securityIcon },
     { path: "/admin/about", label: "关于", icon: aboutIcon },
@@ -313,6 +316,7 @@ function Login({ onLogin }: { onLogin: (result: SignIn) => void }) {
         <EuiButton fill fullWidth type="submit" isLoading={busy}>{t(challenge ? "验证并登录" : "登录")}</EuiButton>
         {challenge && <EuiButtonEmpty disabled={busy} onClick={() => { resetChallenge(); setFailure(undefined); }}>{t("返回登录")}</EuiButtonEmpty>}
       </form>
+      {!challenge && <EuiButtonEmpty style={{ width: "100%" }} href="/downloads" iconType="download">{t("客户端下载")}</EuiButtonEmpty>}
     </div>
   </main>;
 }
@@ -345,6 +349,7 @@ function Workspace({ path, api, username, sendSession, navigate }: { path: strin
     case "/admin/users": return <Users api={api} />;
     case "/admin/api-keys": return <Keys api={api} />;
     case "/admin/mcp": return <Keys api={api} mcp />;
+    case "/admin/downloads": return <Downloads />;
     case "/admin/pair": return <Pair api={api} username={username} />;
     case "/admin/settings": return <SystemSettings api={api} />;
     case "/admin/security": return <Security api={api} />;
@@ -355,4 +360,6 @@ function Workspace({ path, api, username, sendSession, navigate }: { path: strin
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing Anser administrator application root");
-createRoot(root).render(<Preferences><App /></Preferences>);
+createRoot(root).render(<Preferences>{pathName() === "/downloads"
+  ? <Suspense fallback={<Progress />}><Downloads standalone /></Suspense>
+  : <App />}</Preferences>);

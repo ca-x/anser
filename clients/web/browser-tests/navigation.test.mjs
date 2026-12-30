@@ -50,4 +50,7 @@ test("keeps keyboard navigation reachable on a narrow screen and names each page
   await page.waitForFunction(() => document.title === "About Anser | Anser Console" && document.activeElement?.id === "main");
   assert.equal(await navigation.count(), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await menu.click();
+  await navigation.getByRole("link", { name: "Client downloads" }).click();
+  await page.locator('main a[href="/admin/pair"]').waitFor();
 });
