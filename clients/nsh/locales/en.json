@@ -1,4 +1,8 @@
 {
+  "connection.scan_login": "Scan to sign in",
+  "connection.scan_hint": "Photograph the pairing code in the console, then confirm the server.",
+  "connection.camera_failed": "Cannot open the camera. Check camera access or import the pairing link.",
+  "connection.scan_again": "Keep a single Anser pairing QR code fully in view and try again.",
   "preferences.general": "General",
   "preferences.notifications": "Notifications",
   "preferences.proxy": "Proxy",

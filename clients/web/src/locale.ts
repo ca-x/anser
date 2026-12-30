@@ -543,7 +543,7 @@ const english: Record<string, string> = {
   "在另一台设备上登录为 {name}。": "Sign in as {name} on another device.",
   "重新生成配对码": "Generate a new code",
   "配对码已过期，请生成新码。": "This code has expired. Generate a new one to connect.",
-  "用系统相机扫码": "Scan with your device’s camera",
+  "用雁字移动版扫码登录": "Scan with the Anser mobile app",
   "也可在客户端连接页选择「导入连接链接」。": "Or choose “Import connection link” on the app’s connection screen.",
   "客户端配对需要 HTTPS。请填写手机可访问的 HTTPS 地址，并检查服务器的公开地址设置。": "Pairing requires HTTPS. Enter an HTTPS address your device can reach and check the server’s public URL setting.",
   "服务器返回的配对链接无效，请重新生成。": "The server returned an invalid pairing link. Generate a new code.",

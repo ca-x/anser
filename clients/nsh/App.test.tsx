@@ -2373,3 +2373,14 @@ test("pages through routes and saves a shared voice inbox target", async () => {
   await app.waitFor("新增路由");
   expect(saved).toEqual([{ channel: "inbox", inbox_users: ["u1", "u2"], inbox_speech: true }]);
 });
+
+test("mobile pairing falls back to link import without a camera or network requests", async () => {
+  const app = await open("./App.tsx", {
+    platform: "android", width: 360, height: 780, storage: chinesePreferences,
+  });
+  await app.press("扫码登录");
+  await app.waitFor("无法打开相机，请检查相机权限，或导入配对链接。");
+  await app.press("导入连接链接");
+  await app.waitFor("预览服务器");
+  expect(app.requests()).toEqual([]);
+});

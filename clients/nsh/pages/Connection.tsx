@@ -1,6 +1,8 @@
 import { t } from "nsh/i18n";
 import { AboutContent } from "./About";
-import { cleanup, effect, Scroll, signal, Text, View } from "nsh";
+import { Camera } from "nsh-extra";
+import { PairingQr } from "anser-native";
+import { cleanup, effect, platform, Scroll, signal, Text, View } from "nsh";
 import { Tabs, TabsList, TabsTrigger } from "nsh-ui";
 import { AnserApi, ApiError, validateOrigin } from "../api";
 import type { Channel, User } from "../contracts";
@@ -38,7 +40,7 @@ export function Connection(props: {
   initialOrigin?: string;
   embedded?: boolean;
   pairing?: Pairing;
-  replacing?: boolean;
+  isConnected?: (origin: string) => boolean;
   linkError?: string;
   onPairingHandled?: (invitation: Pairing) => void;
   onConnect: (api: AnserApi, channels: Channel[], user?: User, catalogUnavailable?: boolean, authMethod?: AuthMethod) => void;
@@ -118,9 +120,23 @@ export function Connection(props: {
     connect.problem.set("");
   }
 
-  function submit(withCode = false) {
+  async function scanPairing() {
+    const photo = await Camera.takePhoto({ maxDimension: 1600 }).catch(() => {
+      throw new ApiError("camera_failed", t("connection.camera_failed"));
+    });
+    if (!photo || !connect.live()) return;
+    const raw = await PairingQr.decode(new Uint8Array(await photo.file.arrayBuffer()));
+    if (!raw) throw new ApiError("unreadable_qr", t("connection.scan_again"));
+    const invitation = parsePairing(raw);
+    if (!invitation.code) throw new ApiError("missing_code", t("connection.scan_again"));
+    return invitation;
+  }
+
+  function submit(source: "credentials" | "link" | "camera" = "credentials") {
     void connect.run(async () => {
-      const invitation = withCode ? pair() : undefined;
+      const withCode = source !== "credentials";
+      const invitation = source === "camera" ? await scanPairing() : withCode ? pair() : undefined;
+      if (!connect.live()) return;
       if (withCode ? !invitation?.code : !canSubmit()) return;
       const loginMethod = invitation ? "pairing" : method();
       const origin = validateOrigin(invitation?.origin ?? address());
@@ -129,7 +145,7 @@ export function Connection(props: {
       const loginKey = key().trim();
       const loginCode = challenge() ? verificationCode().trim() : undefined;
       const pairingCode = invitation?.code;
-      const replacing = props.replacing;
+      const replacing = Boolean(invitation && props.isConnected?.(origin));
 
       if (pairingCode || replacing) {
         const accepted = await confirm(
@@ -269,6 +285,10 @@ export function Connection(props: {
             {t("connection.connect_to_an_anser_server")}
           </Text>
           <Problem message={connect.problem() || props.linkError || ""} />
+          <If when={(platform.os === "android" || platform.os === "ios") && !pair()?.code}>
+            <Action label={t("connection.scan_login")} disabled={connect.busy()} onPress={() => submit("camera")} />
+            <Hint>{t("connection.scan_hint")}</Hint>
+          </If>
           <If when={showSavedServers()}>
             <Choice
               label={t("servers.title")}
@@ -396,7 +416,7 @@ export function Connection(props: {
               <Action
                 label={t("connection.connect_using_pairing_code")}
                 kind="primary"
-                onPress={() => submit(true)}
+                onPress={() => submit("link")}
                 disabled={connect.busy()}
               />
               <Action

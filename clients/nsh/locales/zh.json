@@ -1,4 +1,8 @@
 {
+  "connection.scan_login": "扫码登录",
+  "connection.scan_hint": "拍下管理台生成的配对二维码，确认服务器后登录。",
+  "connection.camera_failed": "无法打开相机，请检查相机权限，或导入配对链接。",
+  "connection.scan_again": "请让一个完整的雁字配对二维码出现在画面中，再试一次。",
   "preferences.general": "通用",
   "preferences.notifications": "通知",
   "preferences.proxy": "代理",

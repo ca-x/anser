@@ -861,7 +861,7 @@ function Workspace(props: {
                       servers={props.servers}
                       initialOrigin={route.origin}
                       pairing={route.invitation}
-                      replacing={Boolean(route.invitation && isConnected(route.origin))}
+                      isConnected={isConnected}
                       onPairingHandled={props.onDismissPairing}
                       embedded
                       onConnect={(next, nextChannels, nextUser, missingCatalog, method) => {

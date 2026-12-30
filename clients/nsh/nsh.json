@@ -1,13 +1,14 @@
 {
   "name": "雁字",
   "id": "io.github.cax.anser",
-  "version": "0.16.0",
-  "build": 28,
+  "version": "0.16.1",
+  "build": 29,
   "updater": { "github": "ca-x/anser" },
   "icon": "assets/logo.png",
   "theme": "theme.json",
   "dependencies": {
     "anser-client-native": { "path": "./native" },
+    "nsh-extra": { "version": "0.11.1", "features": ["camera"] },
     "nsh-ui": "0.2.0",
     "nsh-icon": "^0.2.6",
     "nsh-icon-kubai": "^0.2.6"

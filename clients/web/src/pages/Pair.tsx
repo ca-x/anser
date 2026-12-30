@@ -72,7 +72,7 @@ export default function Pair({ api, username }: { api: Api; username: string }) 
         </EuiButton></div>
       </form>
       {pair.status === "ready" && <section ref={codePanel} className="pair-code stack" aria-label={t("配对二维码")}>
-        <h2 role="status">{t("用系统相机扫码")}</h2>
+        <h2 role="status">{t("用雁字移动版扫码登录")}</h2>
         <QRCodeCanvas value={pair.link} size={228} marginSize={4} title={t("雁字客户端配对二维码")} />
         <strong className="pair-origin" dir="ltr">{pair.origin}</strong>
         <EuiText size="s" color="subdued"><p>{t("有效期至 {time}，配对码仅可使用一次。", { time: time.format(pair.expires) })}</p></EuiText>
