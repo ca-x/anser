@@ -1,3 +1,4 @@
+import { PublishExample } from "../components/PublishExample";
 import { useLanguage, useT } from "../preferences";
 import { useId, useState } from "react";
 import {
@@ -179,29 +180,19 @@ function UserEditor({ api, user, close, done }: { api: Api; user?: User; close: 
   </Drawer>;
 }
 
-const publishExample = [
-  'curl --fail-with-body "$ANSER_URL/v1/topics/alerts/publish" \\',
-  '  -H "Authorization: Bearer $ANSER_API_KEY" \\',
-  "  -H 'Content-Type: application/json' \\",
-  "  --data '{\"title\":\"Build complete\",\"body\":\"The release is ready.\"}'",
-].join("\n");
-
-function ApiKeyGuide() {
+function ApiKeyGuide({ api }: { api: Api }) {
+  const [opened, setOpened] = useState(false);
   const t = useT();
   const language = useLanguage();
   const id = useId();
   return <EuiPanel paddingSize="m" hasShadow={false} hasBorder>
-    <EuiAccordion id={id} buttonContent={t("API 密钥使用指南")}>
+    <EuiAccordion id={id} onToggle={(open) => { if (open) setOpened(true); }} buttonContent={t("API 密钥使用指南")}>
       <div className="stack">
         <EuiText size="s">
-          <p>{t("创建具有 send 作用域的密钥，保存到密钥管理器。设置 ANSER_API_KEY 和 ANSER_URL，服务器地址无需添加 /v1。创建并配置 alerts 主题后，运行下面的命令。")}</p>
+          <p>{t("将具有 send 权限的密钥保存到环境变量 ANSER_API_KEY。渠道直发和路由发送需要不限制主题前缀的密钥。")}</p>
           <p>{t("subscribe 作用域用于管理订阅。带主题前缀的密钥只能操作匹配的主题。向受保护主题发布时，在请求体中提供 topic_password。")}</p>
         </EuiText>
-        <div className="api-example"><pre><code>{publishExample}</code></pre>
-          <EuiCopy textToCopy={publishExample} afterMessage={t("已复制")}>
-            {(copy) => <EuiButtonEmpty size="xs" iconType="copy" onClick={copy}>{t("复制命令")}</EuiButtonEmpty>}
-          </EuiCopy>
-        </div>
+        {opened && <PublishExample api={api} />}
         <EuiText size="s">
           <p>{t("收到 HTTP 202 表示消息已入队。使用同一密钥请求 GET /v1/messages/{id}，查询送达状态和各次投递尝试。")}</p>
           <ul>
@@ -227,7 +218,7 @@ export function Keys({ api, mcp = false }: { api: Api; mcp?: boolean }) {
   return <>
     <PageTitle title={t(mcp ? "MCP" : "API 密钥")} description={t(mcp ? "连接 MCP 客户端，向雁字用户发起问询并获取回复。" : "为发送、订阅和自动化任务分配凭据。")}
       action={<EuiButton fill iconType="plusCircle" onClick={() => setCreating(true)}>{t(mcp ? "创建 MCP 令牌" : "创建密钥")}</EuiButton>} />
-    {mcp ? <McpConnection api={api} /> : <ApiKeyGuide />}
+    {mcp ? <McpConnection api={api} /> : <ApiKeyGuide api={api} />}
     <Failure message={list.error} retry={list.reload} />
     {list.loading ? <Progress /> : list.items.length ? <div className="data-surface">
       <EuiBasicTable<ApiKey> rowHeader="name" tableCaption={t("API 凭据")} items={list.items} itemId="id" columns={[
