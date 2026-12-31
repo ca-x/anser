@@ -617,6 +617,30 @@ test("unread filter follows read receipts and survives returning from detail", a
   await app.waitFor("id:inbox-item-1");
 });
 
+test("revision-aware inbox can star a message and filter on the result", async () => {
+  const changes = { revision: 8, more: false, reset: false, items: [] };
+  const app = await open("./App.tsx", {
+    platform: "linux", locale: "zh-CN", width: 1120, height: 760,
+    network: {
+      ...baseNetwork(),
+      [`${endpoints}/inbox`]: { body: { ...page([{ ...inboxItem, format: "markdown", body: "**Hello Alice**" }], "1"), changes } },
+      [`${endpoints}/inbox?*`]: { body: { ...page([], "1"), changes } },
+      [`POST ${endpoints}/inbox/1/read`]: { status: 204 },
+      [`POST ${endpoints}/inbox/state`]: { status: 204 },
+    },
+  });
+  await login(app);
+  await app.press("收件箱 (1)");
+  await app.press("id:inbox-item-1");
+  await app.waitFor("Hello Alice");
+  await app.press("id:toggle-star");
+  await app.waitFor("取消收藏");
+  await app.press("返回");
+  await app.press("id:filter-starred");
+  await app.waitFor("id:inbox-item-1");
+  await app.waitUntil(() => app.requests().some(r => r.url.includes("revision=8")));
+});
+
 test("search stays local and composes with unread, clear and empty-state actions", async () => {
   const app = await open("./App.tsx", {
     platform: "linux", locale: "zh-CN", width: 1120, height: 760,

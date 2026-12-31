@@ -41,6 +41,7 @@ const Keys = lazy(() => import("./pages/Admin").then(({ Keys }) => ({ default: K
 const Pair = lazy(() => import("./pages/Pair"));
 const Users = lazy(() => import("./pages/Admin").then(({ Users }) => ({ default: Users })));
 const Templates = lazy(() => import("./pages/Templates"));
+const Inbox = lazy(() => import("./pages/Inbox"));
 const Messages = lazy(() => import("./pages/Delivery").then(({ Messages }) => ({ default: Messages })));
 const MessageView = lazy(() => import("./pages/Delivery").then(({ MessageView }) => ({ default: MessageView })));
 const Send = lazy(() => import("./pages/Delivery").then(({ Send }) => ({ default: Send })));
@@ -56,6 +57,7 @@ const navigation = [
   { id: "notifications", label: "通知", items: [
     { path: "/admin", label: "投递总览", icon: overviewIcon },
     { path: "/admin/send", label: "发送通知", icon: sendIcon },
+    { path: "/admin/inbox", label: "个人收件箱", icon: "email" },
     { path: "/admin/messages", label: "投递记录", icon: historyIcon },
     { path: "/admin/templates", label: "通知模板", icon: templateIcon },
     { path: "/admin/schedules", label: "定时任务", icon: historyIcon },
@@ -339,6 +341,7 @@ function Workspace({ path, api, username, sendSession, navigate }: { path: strin
     case "/admin/send": return <Send api={api} session={sendSession} navigate={navigate} />;
     case "/admin/schedules": return <Schedules api={api} />;
     case "/admin/templates": return <Templates api={api} session={sendSession} navigate={navigate} />;
+    case "/admin/inbox": return <Inbox api={api} />;
     case "/admin/accounts": return <Accounts api={api} />;
     case "/admin/channels": return <Channels api={api} navigate={navigate} />;
     case "/admin/topics": return <Topics api={api} />;

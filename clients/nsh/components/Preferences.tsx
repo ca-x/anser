@@ -94,6 +94,7 @@ export function NotificationControls(props: {
       </View>
       <Hint>{t("inbox.messages_arrive_while_the_app_is")}</Hint>
       <If when={system.enabled()}>
+        <Toggle label={t("inbox.show_preview")} checked={system.preview()} onChange={system.changePreview} />
         <Action
           label={t("inbox.test_system_notification")}
           class="self-start"

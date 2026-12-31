@@ -227,11 +227,20 @@ export function AnserApp() {
     servers.remember(origin, true);
     session.set(next);
   }
-  const notifications = systemNotifications(preferences, (notice) => {
+  const notifications = systemNotifications(preferences, (notice, action) => {
     const target = decodeInboxNoticeId(notice);
     if (!target) return;
     const connection = sessions().find((item) => item.id === target.sessionId && !item.expired());
-    if (!connection || (target.id !== undefined && !connection.inbox()?.items().some((item) => item.id === target.id))) return;
+    if (!connection) return;
+    const inbox = connection.inbox();
+    const item = inbox?.items().find(entry => entry.id === target.id);
+    if (target.id !== undefined && !item) return;
+    if (inbox && item && action === "read") {
+      void inbox.markRead(item.id).catch(error => inbox.problem.set(messageFor(error)));
+      return;
+    }
+    if (item && action === "play") speech.replay(connection.api.origin, item);
+    // Opening a question never submits an answer without confirmation.
     switchServer(connection.api.origin);
     inboxRoute.set({ server: connection.id, id: target.id });
     restoreWindow();

@@ -1,5 +1,18 @@
 // Simplified Chinese is the source catalog. Keep user-supplied data out of it.
 const english: Record<string, string> = {
+  "未读": "Unread",
+  "收藏": "Star",
+  "归档": "Archive",
+  "置顶": "Pin",
+  "标为已读": "Mark as read",
+  "标为未读": "Mark as unread",
+  "消息筛选": "Filter messages",
+  "搜索消息": "Search messages",
+  "每次最多选择 100 条消息": "Select up to 100 messages at a time",
+  "取消收藏": "Unstar",
+  "取消置顶": "Unpin",
+  "移回收件箱": "Move to inbox",
+  "收到时间": "Received",
   "请使用支持录音的浏览器，通过 HTTPS 或 localhost 访问。": "Use a browser with recording support over HTTPS or localhost.",
   "无法使用麦克风，请检查设备和浏览器权限。": "Check your microphone and browser permissions.",
   "录音失败，请重试。": "Recording failed. Please try again.",

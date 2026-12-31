@@ -1,3 +1,4 @@
+import { DraftTools } from "../components/MessageBody";
 import { t } from "nsh/i18n";
 import { announce, cleanup, effect, resource, signal, Text, View } from "nsh";
 import { ApiError, messageFor, type AnserApi } from "../api";
@@ -527,6 +528,7 @@ export function Compose(props: {
           multiline
           disabled={busy()}
         />
+        <DraftTools body={body()} format={format()} disabled={busy()} onChange={body.set} />
         <Choice
           label={t("common.body_format")}
           items={formats()}

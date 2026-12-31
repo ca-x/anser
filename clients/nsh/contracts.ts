@@ -264,7 +264,26 @@ export interface InboxInteraction extends Interaction {
   };
 }
 
+export interface InboxPatch {
+  read?: boolean;
+  starred?: boolean;
+  pinned?: boolean;
+  archived?: boolean;
+}
+
+export interface InboxPage extends Page<InboxItem> {
+  changes?: {
+    revision: number;
+    reset: boolean;
+    more: boolean;
+    items: (Pick<InboxItem, "id" | "read_at" | "pinned" | "starred" | "archived"> & { deleted: boolean })[];
+  };
+}
+
 export interface InboxItem {
+  starred?: boolean;
+  archived?: boolean;
+  pinned?: boolean;
   audio_path?: string;
   interaction_id?: string;
   id: number;

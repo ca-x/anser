@@ -8,7 +8,8 @@ import type {
   Channel,
   ChannelRuntime,
   HistoryEntry,
-  InboxItem,
+  InboxPage,
+  InboxPatch,
   InboxInteraction,
   Interaction,
   InteractionReply,
@@ -311,14 +312,14 @@ export class AnserApi {
     );
   }
 
-  inbox(cursor?: string | null, wait = false, signal?: AbortSignal) {
-    const path = pagePath("/inbox", cursor);
-    return this.request<Page<InboxItem>>(
-      wait ? `${path}${cursor ? "&" : "?"}wait=true` : path,
-      "GET",
-      undefined,
-      signal,
-    );
+  inbox(cursor?: string | null, wait = false, signal?: AbortSignal, revision?: number) {
+    let path = pagePath("/inbox", cursor);
+    if (revision !== undefined) path += `${path.includes("?") ? "&" : "?"}revision=${revision}`;
+    if (wait) path += `${path.includes("?") ? "&" : "?"}wait=true`;
+    return this.request<InboxPage>(path, "GET", undefined, signal);
+  }
+  patchInbox(ids: number[], patch: InboxPatch) {
+    return this.request<void>("/inbox/state", "POST", { ids, ...patch });
   }
   inboxInteraction(id: number, signal?: AbortSignal) {
     return this.request<InboxInteraction>(`/inbox/${id}/interaction`, "GET", undefined, signal);

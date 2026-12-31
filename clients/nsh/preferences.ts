@@ -21,6 +21,7 @@ type Settings = {
   sidebarCollapsed?: boolean;
   closeBehavior?: "tray";
   systemNotifications?: boolean;
+  notificationPreview?: boolean;
   speechAutoplay?: false;
   blink1?: { enabled: boolean; config: JsonObject };
 };
@@ -36,12 +37,13 @@ function parseSettings(raw: string | null, omarchyAvailable: boolean): Settings 
   try {
     const value: unknown = JSON.parse(raw);
     if (typeof value !== "object" || value === null) return undefined;
-    const { language, appearance, sidebarCollapsed, closeBehavior, systemNotifications, speechAutoplay, blink1 } = value as Partial<Settings>;
+    const { language, appearance, sidebarCollapsed, closeBehavior, systemNotifications, notificationPreview, speechAutoplay, blink1 } = value as Partial<Settings>;
     return {
       language: language === "en" || language === "zh-CN" ? language : "system",
       appearance: resolveAppearance(appearance, omarchyAvailable),
       ...(sidebarCollapsed === true ? { sidebarCollapsed: true } : {}),
       ...(closeBehavior === "tray" ? { closeBehavior } : {}),
+      ...(notificationPreview === true ? { notificationPreview } : {}),
       ...(systemNotifications === true ? { systemNotifications } : {}),
       ...(blink1 && typeof blink1.enabled === "boolean" && blink1.config &&
         typeof blink1.config === "object" && !Array.isArray(blink1.config)
@@ -135,6 +137,9 @@ export function createPreferences() {
     },
     changeCloseBehavior(value: string | null) {
       update({ ...settings(), closeBehavior: value === "tray" ? "tray" : undefined });
+    },
+    changeNotificationPreview(enabled: boolean) {
+      update({ ...settings(), notificationPreview: enabled || undefined });
     },
     changeSystemNotifications(enabled: boolean) {
       update({ ...settings(), systemNotifications: enabled || undefined });

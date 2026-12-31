@@ -1,9 +1,10 @@
 import { t } from "nsh/i18n";
 import { announce, cleanup, computed, effect, lifecycle, Notifications, platform, signal, wakeCount } from "nsh";
+import { canPlaySpeech } from "./components/Speech";
 import { blink1Notifications } from "./blink1";
 import type { Preferences } from "./preferences";
 import { ApiError, messageFor, type AnserApi } from "./api";
-import type { InboxItem } from "./contracts";
+import type { InboxItem, InboxPatch } from "./contracts";
 
 // Some desktops retain notifications after app exit. Do not route them to a
 // new session that happens to reuse the same local session and message IDs.
@@ -26,7 +27,7 @@ export function decodeInboxNoticeId(notice: string) {
 
 export function systemNotifications(
   preferences: Preferences,
-  onPress: (noticeId: string) => void,
+  onPress: (noticeId: string, action: string | null) => void,
   unread: () => number,
 ) {
   const light = blink1Notifications(preferences);
@@ -40,7 +41,7 @@ export function systemNotifications(
   let live = true;
   let permissionRevision = 0;
   try {
-    cleanup(Notifications.on("press", ({ id }) => onPress(id)));
+    cleanup(Notifications.on("press", ({ id, action }) => onPress(id, action)));
   } catch {
     // Embedding hosts can deny notifications while leaving the inbox available.
   }
@@ -52,9 +53,19 @@ export function systemNotifications(
     }
   });
 
-  async function show(id: string, body: string, silent = false) {
+  const preview = () => preferences.settings().notificationPreview === true;
+  async function show(id: string, body: string, silent = false, item?: InboxItem) {
+    const actions = [];
+    if (item) {
+      actions.push({ id: "read", label: t("inbox.mark_as_read") });
+      const audio = canPlaySpeech(item.audio_path);
+      if (audio) actions.push({ id: "play", label: t("speech.play") });
+      if (item.interaction_id) actions.push({ id: "view", label: t("inbox.view_question") });
+      // Never promote the audio bearer URL to lock-screen text.
+      if (preview()) body = (item.title.trim() || (!audio && item.body.trim()) || body).replace(/\s+/g, " ").slice(0, 140);
+    }
     try {
-      if (await Notifications.show({ id, title: t("inbox.new_anser_notification"), body, silent }))
+      if (await Notifications.show({ id, title: t("inbox.new_anser_notification"), body, silent, actions }))
         return true;
     } catch {
       // Report a failed submission even when the platform rejects it.
@@ -106,6 +117,11 @@ export function systemNotifications(
   return {
     light,
     enabled,
+    preview,
+    changePreview(value: boolean) {
+      preferences.changeNotificationPreview(value);
+      if (!value && native()) void Notifications.closeAll().catch(() => undefined);
+    },
     native,
     nativeMessage,
     checkingPermission,
@@ -128,7 +144,7 @@ export function systemNotifications(
       // A silent Android channel also suppresses the banner.
       const silent = platform.os !== "android" && items.every((item) => queuedAudioIds.has(item.id));
       if (items.length === 1) {
-        void show(inboxNoticeId(sessionId, items[0].id), t("inbox.open_anser_to_view_it"), silent);
+        void show(inboxNoticeId(sessionId, items[0].id), t("inbox.open_anser_to_view_it"), silent, items[0]);
         return;
       }
       const group = groups.get(sessionId) ?? new Set<number>();
@@ -178,21 +194,26 @@ export function inboxState(
   const items = signal<InboxItem[]>([]);
   const loading = signal(true);
   const problem = signal("");
-  const unreadOnly = signal(false);
-  const unreadItems = computed(() => items().filter((item) => item.read_at == null));
+  const supportsState = signal(false);
+  const folder = signal("all");
+  const unreadOnly = () => folder() === "unread";
+  const unreadItems = computed(() => items().filter((item) => !item.archived && item.read_at == null));
   const unread = () => unreadItems().length;
   const search = signal("");
   const matches = computed(() => {
     const query = search().trim().toLowerCase();
-    if (!query) return items();
-    return items().filter((item) =>
+    const rows = items().filter(item => folder() === "archived" ? item.archived
+      : folder() === "starred" ? item.starred : !item.archived)
+      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+    if (!query) return rows;
+    return rows.filter((item) =>
       [item.title, item.body, item.from_username, item.topic].some((text) => text?.toLowerCase().includes(query)),
     );
   });
   // Keep the session badge independent of the search field.
-  const matchedUnread = computed(() => matches() === items()
-    ? unreadItems() : matches().filter((item) => item.read_at == null));
+  const matchedUnread = computed(() => matches().filter((item) => item.read_at == null));
   const visible = computed(() => unreadOnly() ? matchedUnread() : matches());
+  let revision: number | undefined;
   let cursor: string | null = null;
   let controller: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -219,25 +240,30 @@ export function inboxState(
       const metadata = !wait && cursor !== null
         ? api.inbox(null, false, abort.signal).catch(() => undefined)
         : undefined;
-      const page = await api.inbox(cursor, wait, abort.signal);
+      let page = await api.inbox(cursor, wait, abort.signal, revision);
+      const reset = page.changes?.reset;
+      if (reset) page = await api.inbox(null, false, abort.signal);
       const latest = metadata && await metadata;
       if (abort.signal.aborted) return;
       problem.set("");
       failures = 0;
       cursor = page.next_cursor ?? cursor;
+      revision = page.changes?.revision;
+      supportsState.set(revision !== undefined);
       // An idle poll can still advance the cursor. Keep the list and its cells intact.
-      if (!page.items.length && !latest?.items.length) {
+      if (!reset && !page.changes?.items.length && !page.items.length && !latest?.items.length) {
         initialized = true;
         return;
       }
-      const previous = items();
+      if (reset) notifications.forget(sessionId, unreadItems());
+      const previous = reset ? [] : items();
       const known = new Map(previous.map((item) => [item.id, item]));
       const fresh = page.items.filter((item) => !known.has(item.id));
       for (const item of page.items) {
         const cached = known.get(item.id);
         known.set(item.id, {
           ...item,
-          read_at: item.read_at ?? cached?.read_at,
+          read_at: page.changes ? item.read_at : item.read_at ?? cached?.read_at,
         });
       }
       // Refresh already loaded rows without advancing the live cursor from
@@ -245,11 +271,19 @@ export function inboxState(
       for (const item of latest?.items ?? []) {
         const cached = known.get(item.id);
         if (!cached) continue;
-        known.set(item.id, { ...item, read_at: item.read_at ?? cached.read_at });
+        known.set(item.id, page.changes ? item : { ...item, read_at: item.read_at ?? cached.read_at });
         if (cached.read_at == null && item.read_at != null) notifications.read(sessionId, item.id);
       }
+      for (const change of page.changes?.items ?? []) {
+        const cached = known.get(change.id);
+        if (!cached) continue;
+        if (change.deleted || change.read_at != null || change.archived) notifications.read(sessionId, change.id);
+        if (change.deleted) known.delete(change.id);
+        else known.set(change.id, { ...cached, read_at: change.read_at, starred: change.starred,
+          pinned: change.pinned, archived: change.archived });
+      }
       items.set([...known.values()].sort((left, right) => right.id - left.id));
-      const incoming = fresh.filter((item) => known.get(item.id)?.read_at == null);
+      const incoming = reset ? [] : fresh.filter(item => known.has(item.id) && !known.get(item.id)?.archived && known.get(item.id)?.read_at == null);
       if (initialized && incoming.length) {
         onReceive(incoming);
         announce(t("inbox.new_count", { count: incoming.length }));
@@ -283,13 +317,22 @@ export function inboxState(
     notifications.read(sessionId, id);
   }
 
+  async function patch(ids: number[], changes: InboxPatch) {
+    await api.patchInbox(ids, changes);
+    if (!subscribed) return;
+    const { read, ...flags } = changes;
+    items.update(rows => rows.map(item => ids.includes(item.id) ? { ...item, ...flags,
+      read_at: read === undefined ? item.read_at : read ? item.read_at ?? Date.now() : null } : item));
+    if (changes.read || changes.archived) for (const id of ids) notifications.read(sessionId, id);
+  }
+
   void poll(false);
   return {
     items,
     loading,
     problem,
     unread,
-    unreadOnly,
+    unreadOnly, folder, supportsState, patch,
     search,
     matches,
     matchedUnread,

@@ -8,7 +8,7 @@
   "theme": "theme.json",
   "dependencies": {
     "anser-client-native": { "path": "./native" },
-    "nsh-extra": { "version": "0.12.0", "features": ["camera"] },
+    "nsh-extra": { "version": "0.12.0", "features": ["camera", "share", "speech"] },
     "nsh-ui": { "github": "native-shell/nsh-ui", "rev": "56c326dcb66de77c049fb2a1935a2d46cfc6c845" },
     "nsh-icon": "^0.2.6",
     "nsh-icon-kubai": "^0.2.6"
@@ -25,6 +25,8 @@
   "capabilities": {
     "application": true,
     "audio": true,
+    "share": true,
+    "speech": true,
     "openUrl": { "schemes": ["https"] },
     "clipboard": true,
     "notifications": true,

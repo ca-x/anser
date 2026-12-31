@@ -1,6 +1,8 @@
+import { MessageBody, DraftTools } from "../components/MessageBody";
 import { Play, Reply } from "nsh-icon-kubai";
 import { t } from "nsh/i18n";
-import { announce, cleanup, List, signal, Text, View } from "nsh";
+import { Share } from "nsh-extra";
+import { announce, cleanup, computed, List, signal, Text, View } from "nsh";
 import { Input, InputGroup, InputGroupAddon, InputGroupButton, TabsTrigger } from "nsh-ui";
 import { messageFor, type AnserApi } from "../api";
 import type { Format, InboxInteraction, InboxItem, InteractionReply } from "../contracts";
@@ -45,6 +47,8 @@ export function Inbox(props: {
   onSend: () => void;
 }) {
   const state = props.state;
+  const batch = operation();
+  const batchIds = computed(() => state.visible().filter(item => item.read_at == null).slice(0, 100).map(item => item.id));
   const notifications = props.notifications;
   const notificationLabel = () => {
     const serviceUnavailable = notifications.enabled() &&
@@ -60,10 +64,14 @@ export function Inbox(props: {
     }>
       <View class="gap-3">
         <View class="flex-row flex-wrap items-center justify-between gap-1">
-          <FilterGroup label={t("common.inbox")} value={state.unreadOnly() ? "unread" : "all"}
-            onChange={(value) => state.unreadOnly.set(value === "unread")}>
+          <FilterGroup label={t("common.inbox")} value={state.folder()}
+            onChange={(value) => state.folder.set(value)}>
             <TabsTrigger value="all" testID="filter-all">{t("common.all")}</TabsTrigger>
             <TabsTrigger value="unread" testID="filter-only" count={String(state.matchedUnread().length)}>{t("inbox.unread")}</TabsTrigger>
+            <If when={state.supportsState()}>
+              <TabsTrigger value="starred" testID="filter-starred">{t("inbox.starred")}</TabsTrigger>
+              <TabsTrigger value="archived" testID="filter-archived">{t("inbox.archive_folder")}</TabsTrigger>
+            </If>
           </FilterGroup>
           <View class="flex-row items-center">
             <Action label={notificationLabel()} kind="quiet" onPress={props.onNotificationSettings} />
@@ -82,13 +90,18 @@ export function Inbox(props: {
           </If>
         </InputGroup>
       </View>
+      <Problem message={batch.problem()} />
+      <If when={state.supportsState() && state.unreadOnly() && batchIds().length > 0}>
+        <Action kind="quiet" class="self-start" label={t("inbox.read_batch", { count: batchIds().length })}
+          disabled={batch.busy()} onPress={() => void batch.run(() => state.patch(batchIds(), { read: true }))} />
+      </If>
       <ReadState
         loading={state.loading()}
         problem={state.problem()}
         empty={!state.visible().length}
-        emptyLabel={t(state.search().trim() ? "inbox.no_match" : state.unreadOnly() ? "inbox.no_unread" : "inbox.no_incoming_notifications")}
+        emptyLabel={t(state.search().trim() ? "inbox.no_match" : state.unreadOnly() ? "inbox.no_unread" : state.folder() === "all" ? "inbox.no_incoming_notifications" : "inbox.empty_folder")}
         action={<If when={state.unreadOnly() && state.matches().length > 0}>
-          <Action kind="quiet" label={t("inbox.show_all")} onPress={() => state.unreadOnly.set(false)} />
+          <Action kind="quiet" label={t("inbox.show_all")} onPress={() => state.folder.set("all")} />
         </If>}
       />
       <If when={state.visible().length > 0}>
@@ -102,7 +115,7 @@ export function Inbox(props: {
               return (
                 <MessageRow
                   title={title()}
-                  subtitle={sender(item())}
+                  subtitle={[item().pinned ? t("inbox.pin") : "", item().starred ? t("inbox.starred") : "", sender(item())].filter(Boolean).join(" · ")}
                   time={listTime(item().created_at)}
                   unread={unread()}
                   divider={index() < state.visible().length - 1}
@@ -137,6 +150,8 @@ export function InboxDetail(props: {
 }) {
   const item = () => props.state.items().find((entry) => entry.id === props.id);
   const action = operation();
+  const canShare = signal(false);
+  void Share.available().then(value => { if (action.live()) canShare.set(value); }).catch(() => {});
   if (item()?.read_at == null && item())
     void action.run(() => props.state.markRead(props.id));
 
@@ -161,11 +176,7 @@ export function InboxDetail(props: {
             </View>
             <If when={speechBody(message().body, message().audio_path)}>
               {(body) => (
-                <View selectable>
-                  <Text class="text-base leading-7 text-foreground">
-                    {body()}
-                  </Text>
-                </View>
+                <MessageBody body={body()} format={message().format} />
               )}
             </If>
             <View class="flex-row flex-wrap items-center gap-2">
@@ -182,6 +193,23 @@ export function InboxDetail(props: {
               )}
             </If>
             </View>
+            <If when={canShare()}>
+              <Action kind="quiet" class="self-start" label={t("inbox.share")} onPress={() => void action.run(async () => {
+                await Share.show({ text: [message().title, speechBody(message().body, message().audio_path)].filter(Boolean).join("\n\n") });
+              })} />
+            </If>
+            <If when={props.state.supportsState()}>
+              <View class="flex-row flex-wrap gap-1 border-t border-border pt-2">
+                <Action kind="quiet" testID="toggle-star" disabled={action.busy()} label={t(message().starred ? "inbox.unstar" : "inbox.star")}
+                  onPress={() => void action.run(() => props.state.patch([props.id], { starred: !message().starred }))} />
+                <Action kind="quiet" disabled={action.busy()} label={t(message().pinned ? "inbox.unpin" : "inbox.pin")}
+                  onPress={() => void action.run(() => props.state.patch([props.id], { pinned: !message().pinned }))} />
+                <Action kind="quiet" disabled={action.busy()} label={t(message().archived ? "inbox.restore" : "inbox.archive")}
+                  onPress={() => void action.run(() => props.state.patch([props.id], { archived: !message().archived }))} />
+                <Action kind="quiet" disabled={action.busy()} label={t(message().read_at == null ? "inbox.mark_as_read" : "inbox.mark_unread")}
+                  onPress={() => void action.run(() => props.state.patch([props.id], { read: message().read_at == null }))} />
+              </View>
+            </If>
             <If when={message().interaction_id}>
               <InteractionControls api={props.api} id={props.id} />
             </If>
@@ -427,6 +455,7 @@ export function InboxSend(props: {
           multiline
           disabled={busy()}
         />
+        <DraftTools body={body()} format={format()} disabled={busy()} onChange={body.set} />
         <Choice
           label={t("common.body_format")}
           value={format()}
