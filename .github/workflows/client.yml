@@ -80,6 +80,9 @@ jobs:
       - name: Install TypeScript and browser tests
         if: matrix.platform == 'linux'
         run: npm install --ignore-scripts --prefix "$RUNNER_TEMP/nsh-ts" typescript@5.9.3 playwright-core@1.65.1
+      - name: Install matching wasm-bindgen CLI for the NSH web runtime
+        if: matrix.platform == 'linux'
+        run: cargo install wasm-bindgen-cli --version '=0.2.132' --locked --bin wasm-bindgen --debug
       - name: Verify and package Linux and Web
         if: matrix.platform == 'linux'
         run: |

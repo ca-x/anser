@@ -353,7 +353,7 @@ export function Send({ api, session, navigate }: { api: Api; session: SendSessio
             options={withSelection(account, selectedAccount?.name ?? account, [{ value: "", text: t("跟随策略") }, ...choices.map(({ id, name }) => ({ value: id, text: name }))])} /></EuiFormRow>
         </div>
         {accounts.next && <EuiButtonEmpty size="xs" onClick={() => void accounts.loadMore()}>{t("加载更多账号")}</EuiButtonEmpty>}
-        {!topic && noExternalTarget && <EuiCallOut size="s" iconType="iInCircle" title={t(knownAccounts.length ? "渠道账号当前不可用" : "添加第一个接收账号")}>
+        {!topic && noExternalTarget && <EuiCallOut size="s" iconType="info" title={t(knownAccounts.length ? "渠道账号当前不可用" : "添加第一个接收账号")}>
           <p>{t("添加账号即可通过渠道发送，也可以直接发到个人收件箱。")}</p>
           <div className="row-actions">
             <EuiButtonEmpty flush="left" size="s" onClick={() => { session.edit({ inbox: true, topic: "" }); setPassword(""); task.clear(); }}>{t("发到个人收件箱")}</EuiButtonEmpty>

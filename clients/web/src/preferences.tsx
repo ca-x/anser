@@ -30,6 +30,10 @@ const PreferencesContext = createContext<{
 
 const chineseEui = {
   mapping: {
+    "euiBasicTable.selectAllRows": "全选",
+    "euiBasicTable.deselectRows": "取消全选",
+    "euiBasicTable.selectThisRow": "选择第 {index} 行",
+    "euiBasicTable.noItemsMessage": "暂无记录",
     "euiFlyoutCloseButton.ariaLabel": "关闭",
     "euiFieldPassword.showPassword": "显示明文密码",
     "euiFieldPassword.maskPassword": "隐藏密码",

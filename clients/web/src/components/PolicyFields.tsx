@@ -67,7 +67,7 @@ export function PolicyFields({ value, update, channels, accounts, users, clients
       return <div className="route-target" key={index}>
         <button type="button" aria-expanded={open === index} className="route-summary" title={summary}
           onClick={() => setOpen(open === index ? undefined : index)}>
-          <EuiIcon type={open === index ? "arrowDown" : "arrowRight"} /><span>{summary}</span>
+          <EuiIcon type={open === index ? "chevronSingleDown" : "chevronSingleRight"} /><span>{summary}</span>
         </button>
         {open === index && <div className="stack route-fields">
       <div className="form-grid">

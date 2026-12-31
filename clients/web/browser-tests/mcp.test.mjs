@@ -35,12 +35,12 @@ test("copies the MCP address and creates, rotates and disables scoped tokens", a
     }
     if (url.pathname === "/v1/settings/mcp") return route.fulfill({ json: { endpoint: site + "/mcp" } });
     if (url.pathname === "/v1/api-keys" && request.method() === "GET") {
-      if (url.searchParams.get("scope") === "agent") return route.fulfill({ json: { items: ["Coder", "Reviewer"].map(name => ({ name, id: name, enabled: true, scopes: ["agent"] })) } });
-      assert.equal(url.searchParams.get("scope"), "interact");
+      if (url.searchParams.get("kind") === "agent") return route.fulfill({ json: { items: ["Coder", "Reviewer"].map(name => ({ name, id: name, enabled: true, scopes: ["agent"] })) } });
+      assert.equal(url.searchParams.get("kind"), "mcp");
       return route.fulfill({ json: { items: issued ? [key] : [] } });
     }
     if (url.pathname === "/v1/api-keys" && request.method() === "POST") {
-      assert.deepEqual(request.postDataJSON(), { name: key.name, scopes: ["interact"] });
+      assert.deepEqual(request.postDataJSON(), { kind: "mcp", name: key.name, scopes: ["interact"] });
       issued = true;
       return route.fulfill({ status: 201, json: { token: "test-first-token", key } });
     }
@@ -70,7 +70,12 @@ test("copies the MCP address and creates, rotates and disables scoped tokens", a
   await page.getByRole("alertdialog").getByRole("button", { name: "Disable key" }).click();
   await row.getByText("Disabled", { exact: true }).waitFor();
   assert.equal(await row.getByRole("button", { name: "Rotate", exact: true }).count(), 0);
-  await page.getByRole("button", { name: "AI task inbox" }).click();
+  await page.getByRole("tab", { name: "AI task inbox" }).click();
+  assert.equal(await page.getByLabel("Task title").count(), 0);
+  await page.getByRole("button", { name: "Assign tasks" }).click();
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({state: "hidden"});
+  await page.getByRole("button", { name: "Assign tasks" }).click();
   for (const name of ["Coder", "Reviewer"]) {
     await page.locator(".euiComboBox input").first().fill(name);
     await page.getByRole("option", { name: new RegExp(name) }).click();
@@ -79,7 +84,7 @@ test("copies the MCP address and creates, rotates and disables scoped tokens", a
   await page.getByLabel("Priority", { exact: true }).selectOption("2");
   await page.getByLabel(/Due date/).fill("2031-12-31T12:00");
   await page.getByLabel("Task title").fill("Check build");
-  await page.getByRole("button", { name: "Assign tasks" }).click();
+  await drawer.getByRole("button", { name: "Assign tasks" }).click();
   await page.getByText("Check build").nth(1).waitFor();
   await page.setViewportSize({ width: 360, height: 800 });
   await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);

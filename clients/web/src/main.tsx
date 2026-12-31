@@ -11,6 +11,7 @@ import { ProfileMenu } from "./components/ProfileMenu";
 import { PreferenceMenu, Preferences, useT } from "./preferences";
 import logo from "./assets/logo.png";
 import overviewIcon from "./assets/icons/chart-bar.svg?no-inline";
+import inboxIcon from "./assets/icons/inbox.svg?no-inline";
 import sendIcon from "./assets/icons/send.svg?no-inline";
 import historyIcon from "./assets/icons/history.svg?no-inline";
 import accountsIcon from "./assets/icons/id-badge.svg?no-inline";
@@ -57,7 +58,7 @@ const navigation = [
   { id: "notifications", label: "通知", items: [
     { path: "/admin", label: "投递总览", icon: overviewIcon },
     { path: "/admin/send", label: "发送通知", icon: sendIcon },
-    { path: "/admin/inbox", label: "个人收件箱", icon: "email" },
+    { path: "/admin/inbox", label: "个人收件箱", icon: inboxIcon },
     { path: "/admin/messages", label: "投递记录", icon: historyIcon },
     { path: "/admin/templates", label: "通知模板", icon: templateIcon },
     { path: "/admin/schedules", label: "定时任务", icon: historyIcon },
@@ -348,8 +349,8 @@ function Workspace({ path, api, username, sendSession, navigate }: { path: strin
     case "/admin/routing": return <Routes api={api} />;
     case "/admin/proxies": return <Proxies api={api} />;
     case "/admin/users": return <Users api={api} />;
-    case "/admin/api-keys": return <Keys api={api} />;
-    case "/admin/mcp": return <Keys api={api} mcp />;
+    case "/admin/api-keys": return <Keys key={path} api={api} />;
+    case "/admin/mcp": return <Keys key={path} api={api} mcp />;
     case "/admin/pair": return <Pair api={api} username={username} />;
     case "/admin/settings": return <SystemSettings api={api} />;
     case "/admin/security": return <Security api={api} />;

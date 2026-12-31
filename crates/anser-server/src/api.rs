@@ -58,6 +58,7 @@ pub struct Pagination {
     limit: Option<u32>,
     channel: Option<String>,
     pub(crate) scope: Option<String>,
+    pub(crate) kind: Option<String>,
 }
 
 impl Pagination {

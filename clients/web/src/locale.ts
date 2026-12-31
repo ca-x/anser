@@ -594,6 +594,8 @@ const english: Record<string, string> = {
   "为发送、订阅和自动化任务分配凭据。": "Issue credentials for sending, subscriptions, and automation.",
   "API 密钥": "API Keys",
   "创建密钥": "Create key",
+  "AI 令牌": "AI tokens",
+  "MCP 专用令牌": "Dedicated MCP tokens",
   "API 凭据": "API credentials",
   "名称": "Name",
   "作用域": "Scopes",

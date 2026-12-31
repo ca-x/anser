@@ -1348,6 +1348,7 @@ mod tests {
         store
             .insert_key(
                 NewKey {
+                    kind: "api",
                     id: "sender",
                     hash: &[7; 32],
                     name: "test",

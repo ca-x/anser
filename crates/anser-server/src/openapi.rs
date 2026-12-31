@@ -439,6 +439,7 @@ pub async fn document(
                 method_params.push(json!({"name":"wait","in":"query","schema":{"type":"boolean"}}));
             }
             if method == "GET" && path == "/v1/api-keys" {
+                method_params.push(json!({"name":"kind","in":"query","schema":{"type":"string","enum":["api","mcp","agent"]}}));
                 method_params.push(json!({"name":"scope","in":"query","description":"Filter by an explicit API key scope.","schema":{"type":"string"}}));
             }
             if method == "GET" && path == "/v1/accounts" {
@@ -879,7 +880,7 @@ fn schemas() -> Value {
         json!({"type":"string","enum":["pending","sending","success","failed","dead","cancelled"]});
     let strings = json!({"type":"array","items":string});
     let recipients = json!({"oneOf":[{"type":"object","required":["clients"],"properties":{"clients":{"type":"array","items":string,"uniqueItems":true,"minItems":1,"maxItems":100}}},string,{"type":"array","items":string,"uniqueItems":true,"minItems":1,"maxItems":100}]});
-    let key_fields = json!({"name":string,"scopes":{"type":"array","items":{"type":"string","enum":["send","subscribe","admin","interact","agent"]}},"topic_prefix":string,"expires_at":time});
+    let mut key_fields = json!({"name":string,"scopes":{"type":"array","items":{"type":"string","enum":["send","subscribe","admin","interact","agent"]}},"topic_prefix":string,"expires_at":time});
     let account_fields = json!({"name":string,"channel":string,"enabled":boolean,"tags":strings,"weight":integer,"priority":integer,"rate_limit":{"type":"integer","nullable":true,"minimum":1},"proxy_id":{"type":"string","nullable":true,"description":"Proxy profile used at delivery. Omit when updating to preserve the assignment. Null clears it."}});
     let mut account_in = account_fields.clone();
     account_in["config"] =
@@ -899,6 +900,7 @@ fn schemas() -> Value {
     let mut topic_in = topic_fields.clone();
     topic_in["password"] = json!({"type":"string","nullable":true,"writeOnly":true});
     let mut key_out = key_fields.clone();
+    key_fields["kind"] = json!({"type":"string","enum":["api","mcp","agent"]});
     key_out["id"] = string.clone();
     key_out["enabled"] = boolean.clone();
     key_out["created_at"] = time.clone();

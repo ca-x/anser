@@ -57,7 +57,7 @@ export function PluginsWorkspace({ tab, navigate, children }: {
       {tabs.map(([id, path, title]) => <EuiTab key={id} id={`plugin-tab-${id}`} aria-controls={panel}
         isSelected={tab === id} onClick={() => navigate(path)}>{t(title)}</EuiTab>)}
     </EuiTabs>
-    <div className="stack plugin-tab-content" id={panel} role="tabpanel" aria-labelledby={`plugin-tab-${tab}`}>{children}</div>
+    <div className="stack tab-content" id={panel} role="tabpanel" aria-labelledby={`plugin-tab-${tab}`}>{children}</div>
   </>;
 }
 

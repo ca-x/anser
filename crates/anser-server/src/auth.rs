@@ -199,6 +199,7 @@ pub async fn bootstrap(store: &Store) -> anyhow::Result<()> {
         store
             .insert_key(
                 NewKey {
+                    kind: "api",
                     id,
                     hash: &hash(&token),
                     name: "bootstrap",
@@ -543,6 +544,7 @@ pub async fn update_user(
 
 #[derive(Deserialize)]
 pub struct KeyInput {
+    kind: Option<String>,
     name: String,
     scopes: Vec<String>,
     topic_prefix: Option<String>,
@@ -555,15 +557,15 @@ pub async fn keys(
     ApiQuery(page): ApiQuery<Pagination>,
 ) -> ApiResult<impl axum::response::IntoResponse> {
     identity.admin_global()?;
-    let mut keys = match page.scope.as_deref() {
-        Some(scope) => {
-            app.store
-                .keys_with_scope(page.after(), page.limit(), Some(scope))
-                .await?
-        }
-        None => app.store.keys(page.after(), page.limit()).await?,
-    };
-    if page.scope.as_deref() == Some("agent") {
+    let kind = page.kind.as_deref();
+    if kind.is_some_and(|k| !matches!(k, "api" | "mcp" | "agent")) {
+        return Err(ApiError::bad("Invalid key kind"));
+    }
+    let mut keys = app
+        .store
+        .filtered_keys(page.after(), page.limit(), page.scope.as_deref(), kind)
+        .await?;
+    if kind == Some("agent") || page.scope.as_deref() == Some("agent") {
         for key in &mut keys.items {
             let active = key["id"]
                 .as_str()
@@ -587,12 +589,23 @@ pub async fn add_key(
     ApiJson(input): ApiJson<KeyInput>,
 ) -> ApiResult<(StatusCode, Json<IssuedKey>)> {
     identity.admin_global()?;
-    if input.name.trim().is_empty()
+    let agent = input.scopes.iter().any(|s| s == "agent");
+    let kind = input
+        .kind
+        .as_deref()
+        .unwrap_or(if agent { "agent" } else { "api" });
+    let valid_kind = match kind {
+        "api" => !agent,
+        "mcp" => input.scopes == ["interact"] && input.topic_prefix.is_none(),
+        "agent" => agent,
+        _ => false,
+    };
+    if !valid_kind
+        || input.name.trim().is_empty()
         || input.name.len() > 128
         || input.scopes.is_empty()
         || input.scopes.len() > 4
-        || (input.scopes.iter().any(|s| s == "agent")
-            && (input.scopes.len() != 1 || input.topic_prefix.is_some()))
+        || (agent && (input.scopes.len() != 1 || input.topic_prefix.is_some()))
         || input.scopes.iter().any(|scope| {
             !matches!(
                 scope.as_str(),
@@ -611,6 +624,7 @@ pub async fn add_key(
     app.store
         .insert_key(
             NewKey {
+                kind,
                 id: &id,
                 hash: &hash(&token),
                 name: &input.name,

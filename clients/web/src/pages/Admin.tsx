@@ -4,7 +4,7 @@ import { useLanguage, useT } from "../preferences";
 import { useId, useState } from "react";
 import {
   EuiAccordion, EuiBadge, EuiBasicTable, EuiButton, EuiButtonEmpty, EuiCallOut, EuiCheckboxGroup, EuiCopy, EuiFieldPassword,
-  EuiFieldText, EuiFormRow, EuiIcon, EuiLink, EuiPanel, EuiSwitch, EuiText, useIsWithinBreakpoints,
+  EuiFieldText, EuiFormRow, EuiIcon, EuiLink, EuiPanel, EuiSwitch, EuiTab, EuiTabs, EuiText, useIsWithinBreakpoints,
 } from "@elastic/eui";
 import { useDeviceTargets } from "../components/InboxUsers";
 import { Api, segment, type Account, type ApiKey, type Channel, type IssuedKey, type MessageDetail, type Page, type Policy, type User } from "../api";
@@ -216,36 +216,40 @@ export function Keys({ api, mcp = false }: { api: Api; mcp?: boolean }) {
   const date = useDate();
   const [mode, setAgent] = useState(false);
   const agent = mcp && mode;
-  const list = usePage<ApiKey>(api, agent ? "/api-keys?scope=agent" : mcp ? "/api-keys?scope=interact" : "/api-keys");
+  const kind = agent ? "agent" : mcp ? "mcp" : "api";
+  const list = usePage<ApiKey>(api, `/api-keys?kind=${kind}`);
   const [creating, setCreating] = useState(false);
   const [issued, setIssued] = useState<IssuedKey>();
   const [confirming, setConfirming] = useState<{ key: ApiKey; operation: "rotate" | "disable" }>();
   const task = useMutation();
   return <>
     <PageTitle title={t(mcp ? "MCP" : "API 密钥")} description={t(agent ? "AI 任务收件箱" : mcp ? "连接 MCP 客户端，向雁字用户发起问询并获取回复。" : "为发送、订阅和自动化任务分配凭据。")}
-      action={<EuiButton fill iconType="plusCircle" onClick={() => setCreating(true)}>{t(agent ? "创建 AI 令牌" : mcp ? "创建 MCP 令牌" : "创建密钥")}</EuiButton>} />
-    {mcp && <div className="row-actions">
-      <EuiButton size="s" aria-pressed={!agent} fill={!agent} onClick={() => setAgent(false)}>{t("问询交互")}</EuiButton>
-      <EuiButton size="s" aria-pressed={agent} fill={agent} onClick={() => setAgent(true)}>{t("AI 任务收件箱")}</EuiButton>
-    </div>}
-    {mcp ? <McpConnection api={api} /> : <ApiKeyGuide api={api} />}
-    <Failure message={list.error} retry={list.reload} />
-    {agent && <AgentTasks api={api} agents={list} />}
-    {list.loading ? <Progress /> : list.items.length ? <div className="data-surface">
-      <EuiBasicTable<ApiKey> rowHeader="name" tableCaption={t("API 凭据")} items={list.items} itemId="id" columns={[
-        { field: "name", name: t("名称") },
-        agent ? { field: "subscribed", name: "MCP", render: (active: boolean) => active ? t("订阅中") : "—" } : { field: "scopes", name: t("作用域"), render: (values: string[]) => <Tags values={values} /> },
-        { field: "topic_prefix", name: t("主题前缀"), render: (value: string | null) => value || t("全部") },
-        { field: "expires_at", name: t("到期时间"), render: (value: number | null) => value ? date(value) : t("无期限") },
-        { field: "last_used_at", name: t("最近使用"), render: date },
-        { field: "enabled", name: t("状态"), render: (value: boolean) => <EuiBadge color={value ? "success" : "default"}>{value ? t("启用") : t("停用")}</EuiBadge> },
-        { name: t("操作"), render: (key: ApiKey) => key.enabled && <div className="row-actions">
-          <RowAction icon="refresh" onClick={() => { task.clear(); setConfirming({ key, operation: "rotate" }); }}>{t("轮换")}</RowAction>
-          <RowAction icon="stop" danger onClick={() => { task.clear(); setConfirming({ key, operation: "disable" }); }}>{t("停用密钥")}</RowAction>
-        </div> },
-      ]} />
-      <More next={list.next} busy={list.busy} load={() => void list.loadMore()} />
-    </div> : !list.error && <Empty title={t(agent ? "暂无 AI 令牌" : mcp ? "暂无 MCP 令牌" : "暂无 API 密钥")} description={mcp ? undefined : t("创建一个具有所需作用域的密钥。")} />}
+      action={!agent && <EuiButton fill iconType="plusCircle" onClick={() => setCreating(true)}>{t(mcp ? "创建 MCP 令牌" : "创建密钥")}</EuiButton>} />
+    {mcp && <EuiTabs aria-label="MCP">
+      <EuiTab id="mcp-tab" aria-controls="mcp-content" isSelected={!agent} onClick={() => setAgent(false)}>{t("问询交互")}</EuiTab>
+      <EuiTab id="agent-tab" aria-controls="mcp-content" isSelected={agent} onClick={() => setAgent(true)}>{t("AI 任务收件箱")}</EuiTab>
+    </EuiTabs>}
+    <div className={mcp ? "stack tab-content" : "stack"} {...(mcp ? { id: "mcp-content", role: "tabpanel", "aria-labelledby": `${kind}-tab` } : {})}>
+      {mcp ? <McpConnection api={api} agent={agent} /> : <ApiKeyGuide api={api} />}
+      <Failure message={list.error} retry={list.reload} />
+      {agent && <AgentTasks api={api} agents={list} />}
+      {mcp && <div className="section-header"><h2>{t(agent ? "AI 令牌" : "MCP 专用令牌")}</h2>{agent && <EuiButton size="s" iconType="plusCircle" onClick={() => setCreating(true)}>{t("创建 AI 令牌")}</EuiButton>}</div>}
+      {list.loading ? <Progress /> : list.items.length ? <div className="data-surface">
+        <EuiBasicTable<ApiKey> rowHeader="name" tableCaption={t(agent ? "AI 令牌" : mcp ? "MCP 专用令牌" : "API 凭据")} items={list.items} itemId="id" columns={[
+          { field: "name", name: t("名称") },
+          ...(agent ? [{ field: "subscribed", name: "MCP", render: (active: boolean) => active ? t("订阅中") : "—" }] : mcp ? [] : [{ field: "scopes", name: t("作用域"), render: (values: string[]) => <Tags values={values} /> },
+          { field: "topic_prefix", name: t("主题前缀"), render: (value: string | null) => value || t("全部") }]),
+          { field: "expires_at", name: t("到期时间"), render: (value: number | null) => value ? date(value) : t("无期限") },
+          { field: "last_used_at", name: t("最近使用"), render: date },
+          { field: "enabled", name: t("状态"), render: (value: boolean) => <EuiBadge color={value ? "success" : "default"}>{value ? t("启用") : t("停用")}</EuiBadge> },
+          { name: t("操作"), render: (key: ApiKey) => key.enabled && <div className="row-actions">
+            <RowAction icon="refresh" onClick={() => { task.clear(); setConfirming({ key, operation: "rotate" }); }}>{t("轮换")}</RowAction>
+            <RowAction icon="stop" danger onClick={() => { task.clear(); setConfirming({ key, operation: "disable" }); }}>{t("停用密钥")}</RowAction>
+          </div> },
+        ]} />
+        <More next={list.next} busy={list.busy} load={() => void list.loadMore()} />
+      </div> : !list.error && <Empty title={t(agent ? "暂无 AI 令牌" : mcp ? "暂无 MCP 令牌" : "暂无 API 密钥")} description={mcp ? undefined : t("创建一个具有所需作用域的密钥。")} />}
+    </div>
     {creating && <KeyEditor agent={agent} api={api} mcp={mcp} close={() => setCreating(false)} done={(key) => { setCreating(false); setIssued(key); list.reload(); }} />}
     {confirming && <Confirm title={confirming.operation === "rotate" ? t("轮换 API 密钥？") : t("停用 API 密钥？")}
       label={confirming.operation === "rotate" ? t("确认轮换") : t("确认停用")} busy={task.busy}
@@ -270,24 +274,27 @@ export function Keys({ api, mcp = false }: { api: Api; mcp?: boolean }) {
   </>;
 }
 
-function McpConnection({ api }: { api: Api }) {
+function McpConnection({ api, agent }: { api: Api; agent: boolean }) {
   const t = useT();
   const settings = useResource<{ endpoint: string | null }>(api, "/settings/mcp");
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   const address = settings.data?.endpoint ?? (local ? `${location.origin}/mcp` : undefined);
-  return <section className="channel-settings stack" aria-label={t("MCP 服务器地址")}>
-    <h2>{t("MCP 服务器地址")}</h2>
-    {settings.loading && <Progress />}
-    <Failure message={settings.error} retry={settings.reload} />
-    {address && <div className="row-actions">
-      <code className="new-token">{address}</code>
-      <EuiCopy textToCopy={address} afterMessage={t("已复制")}>
-        {(copy: () => void) => <EuiButtonEmpty iconType="copy" onClick={copy}>{t("复制 MCP 地址")}</EuiButtonEmpty>}
-      </EuiCopy>
-    </div>}
-    {settings.data && !address && <p className="muted">{t("远程连接 MCP 需要将 ANSER_PUBLIC_URL 设为雁字的外部地址。")}</p>}
-    <p className="muted">{t("传输方式为 Streamable HTTP。使用 MCP 令牌作为 Bearer 凭据。")}</p>
-  </section>;
+  return <EuiPanel paddingSize="m" hasShadow={false} hasBorder>
+    <EuiAccordion key={String(agent)} id="mcp-connection" initialIsOpen={!agent} buttonContent={t("MCP 服务器地址")}>
+      <div className="stack tab-content">
+      {settings.loading && <Progress />}
+      <Failure message={settings.error} retry={settings.reload} />
+      {address && <div className="row-actions">
+        <code className="new-token">{address}</code>
+        <EuiCopy textToCopy={address} afterMessage={t("已复制")}>
+          {(copy: () => void) => <EuiButtonEmpty iconType="copy" onClick={copy}>{t("复制 MCP 地址")}</EuiButtonEmpty>}
+        </EuiCopy>
+      </div>}
+      {settings.data && !address && <p className="muted">{t("远程连接 MCP 需要将 ANSER_PUBLIC_URL 设为雁字的外部地址。")}</p>}
+      <p className="muted">{t("传输方式为 Streamable HTTP。使用 MCP 令牌作为 Bearer 凭据。")}</p>
+      {agent && <code className="new-token">anser://inbox/tasks · GET /v1/agent-tasks?wait_seconds=20</code>}
+      </div></EuiAccordion>
+  </EuiPanel>;
 }
 
 function KeyEditor({ api, mcp, agent, close, done }: { agent: boolean; api: Api; mcp: boolean; close: () => void; done: (key: IssuedKey) => void }) {
@@ -308,7 +315,7 @@ function KeyEditor({ api, mcp, agent, close, done }: { agent: boolean; api: Api;
         const expires = expiry ? new Date(expiry).getTime() : undefined;
         if (expires !== undefined && (!Number.isFinite(expires) || expires <= Date.now())) throw new Error("到期时间必须晚于现在。");
         done(await api.write<IssuedKey>("/api-keys", "POST", {
-          name: name.trim(), scopes: selected, topic_prefix: prefix.trim() || undefined, expires_at: expires,
+          kind: agent ? "agent" : mcp ? "mcp" : "api", name: name.trim(), scopes: selected, topic_prefix: prefix.trim() || undefined, expires_at: expires,
         }));
       });
     }}>

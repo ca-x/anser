@@ -15,6 +15,7 @@ export function useResource<T>(api: Api, path: string | undefined) {
     );
     return () => controller.abort();
   }, [api, path, version]);
+  if (result.path !== path) return { path, data: undefined, error: undefined, fetching: true, loading: true, reload };
   return { ...result, loading: result.data === undefined && result.error === undefined, reload };
 }
 

@@ -130,6 +130,7 @@ impl ApiKey {
 }
 
 pub struct NewKey<'a> {
+    pub kind: &'a str,
     pub id: &'a str,
     pub hash: &'a [u8],
     pub name: &'a str,
@@ -539,21 +540,22 @@ impl Store {
     }
 
     pub async fn keys(&self, after: &str, limit: u32) -> Result<Page<serde_json::Value>> {
-        self.keys_with_scope(after, limit, None).await
+        self.filtered_keys(after, limit, None, None).await
     }
 
-    pub async fn keys_with_scope(
+    pub async fn filtered_keys(
         &self,
         after: &str,
         limit: u32,
         scope: Option<&str>,
+        kind: Option<&str>,
     ) -> Result<Page<serde_json::Value>> {
         let mut keys = sqlx::query_as::<_, ApiKey>(
             "SELECT id,secret_hash,name,scopes AS scopes_json,topic_prefix,expires_at,enabled,created_at,last_used_at,user_id,session
              FROM api_keys WHERE session=0 AND id<>? AND id>? AND
-             (? IS NULL OR EXISTS(SELECT 1 FROM json_each(scopes) WHERE value=?)) ORDER BY id LIMIT ?",
+             (? IS NULL OR kind=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM json_each(scopes) WHERE value=?)) ORDER BY id LIMIT ?",
         ).bind(crate::scheduled_tasks::RESERVED_SCHEDULE_KEY).bind(after)
-        .bind(scope).bind(scope).bind(limit + 1).fetch_all(&self.0).await?;
+        .bind(kind).bind(kind).bind(scope).bind(scope).bind(limit + 1).fetch_all(&self.0).await?;
         let keys = page(&mut keys, limit, |key| &key.id);
         Ok(Page {
             items: keys
@@ -572,9 +574,9 @@ impl Store {
     }
 
     pub async fn insert_key(&self, key: NewKey<'_>, bootstrap: bool) -> Result<bool> {
-        let result = sqlx::query("INSERT INTO api_keys(id,secret_hash,name,scopes,topic_prefix,expires_at,created_at) SELECT ?,?,?,?,?,?,? WHERE NOT ? OR NOT EXISTS(SELECT 1 FROM api_keys)")
+        let result = sqlx::query("INSERT INTO api_keys(id,secret_hash,name,scopes,topic_prefix,expires_at,created_at,kind) SELECT ?,?,?,?,?,?,?,? WHERE NOT ? OR NOT EXISTS(SELECT 1 FROM api_keys)")
             .bind(key.id).bind(key.hash).bind(key.name).bind(serde_json::to_string(key.scopes)?)
-            .bind(key.topic_prefix).bind(key.expires_at).bind(now_ms()).bind(bootstrap).execute(&self.0).await.map_err(conflict)?;
+            .bind(key.topic_prefix).bind(key.expires_at).bind(now_ms()).bind(key.kind).bind(bootstrap).execute(&self.0).await.map_err(conflict)?;
         Ok(result.rows_affected() > 0)
     }
 

@@ -84,7 +84,7 @@ export default function Pair({ api, username }: { api: Api; username: string }) 
       {pair.status === "ready" && <section ref={codePanel} className="pair-code stack" aria-label={t("配对二维码")}>
         <strong className="pair-origin" dir="ltr">{pair.origin}</strong>
         <EuiText size="s" color="subdued"><p>{t("有效期至 {time}，配对码仅可使用一次。", { time: time.format(pair.expires) })}</p></EuiText>
-        <EuiButton fill iconType="popout" onClick={() => withValidLink((link) => window.location.assign(link))}>
+        <EuiButton fill iconType="external" onClick={() => withValidLink((link) => window.location.assign(link))}>
           {t("打开雁字客户端")}
         </EuiButton>
         <EuiText size="s"><p>{t("在客户端核对服务器地址并确认登录。")}</p></EuiText>
@@ -158,7 +158,7 @@ function PairedClients({ api, awaitingPair }: { api: Api; awaitingPair: boolean 
       <More next={clients.next} busy={clients.busy} load={() => void clients.loadMore()} />
     </div> : !clients.error && <Empty title={t("暂无已配对客户端")} description={t("客户端扫码登录后，可在这里查看设备和管理访问权限。")} />}
     <div className="section-header"><h2>{t("设备组")}</h2>
-      <EuiButtonEmpty size="s" iconType="plusInCircle" onClick={() => setGroup({ id: "", name: "", clients: [], revision: 0, active: 0 })}>{t("创建设备组")}</EuiButtonEmpty>
+      <EuiButtonEmpty size="s" iconType="plusCircle" onClick={() => setGroup({ id: "", name: "", clients: [], revision: 0, active: 0 })}>{t("创建设备组")}</EuiButtonEmpty>
     </div>
     <Failure message={groups.error} retry={groups.reload} />
     {groups.items.length > 0 && <EuiBasicTable<DeviceGroup> items={groups.items} itemId="id" rowHeader="name" tableCaption={t("设备组")} columns={[

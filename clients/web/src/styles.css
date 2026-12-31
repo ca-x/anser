@@ -443,7 +443,7 @@ code { overflow-wrap: anywhere; }
 .api-example { min-width: 0; }
 .api-example pre { margin: 0; overflow-x: auto; padding: 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface-tint); }
 
-.plugin-tab-content { min-width: 0; padding-block-start: 14px; }
+.tab-content { min-width: 0; padding-block-start: 14px; }
 .plugin-filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .plugin-filters button {
   padding: 7px 12px; min-height: 36px; border-radius: 999px; border: 1px solid var(--rule);
@@ -489,3 +489,7 @@ code { overflow-wrap: anywhere; }
 .route-fields { padding: 12px; border-top: 1px solid var(--rule); }
 .route-fields summary { cursor: pointer; color: var(--accent); font-size: 14px; padding-block: 8px; }
 .route-fields details .form-grid { margin-top: 10px; }
+
+.task-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; justify-content: space-between; }
+.task-toolbar .euiFormRow { flex: 1 1 220px; max-inline-size: 320px; }
+.task-toolbar .row-actions { margin-inline-start: auto; }

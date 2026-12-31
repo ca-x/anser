@@ -35,6 +35,9 @@ test("keeps keyboard navigation reachable on a narrow screen and names each page
   const navigation = page.getByRole("navigation", { name: "Console", exact: true });
   const group = navigation.getByRole("button", { name: "Administration" });
   const about = navigation.getByRole("link", { name: "About", exact: true });
+  const icons = navigation.locator("img.nav-icon");
+  assert.ok(await icons.count() > 0);
+  await icons.evaluateAll(images => Promise.all(images.map(image => image.decode())));
   await group.focus();
   await page.keyboard.press("Space");
   assert.equal(await group.getAttribute("aria-expanded"), "false");

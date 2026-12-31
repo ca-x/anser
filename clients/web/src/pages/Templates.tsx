@@ -43,7 +43,7 @@ export default function Templates({ api, session, navigate }: {
         </EuiBadge> },
         { field: "variables", name: t("变量"), render: (variables: string[]) => <Tags values={variables} /> },
         { name: t("操作"), render: (template: NotificationTemplate) => <div className="row-actions">
-          <RowAction icon="plusInCircle" onClick={() => useTemplate(template)}>{t("使用模板")}</RowAction>
+          <RowAction icon="plusCircle" onClick={() => useTemplate(template)}>{t("使用模板")}</RowAction>
           <RowAction icon={template.can_edit ? "pencil" : "inspect"} onClick={() => setEditor({ mode: template.can_edit ? "edit" : "view", template })}>
             {template.can_edit ? t("编辑模板") : t("查看")}
           </RowAction>

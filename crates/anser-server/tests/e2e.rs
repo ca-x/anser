@@ -3601,6 +3601,41 @@ async fn mcp_sends_a_durable_interaction_and_wakes_when_only_the_recipient_repli
             .iter()
             .all(|item| item["scopes"] == json!(["interact"]))
     );
+    let _ = issue("cherrystore", vec!["send", "subscribe", "interact"]).await;
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/api-keys",
+            Some(&admin),
+            json!({"name":"dedicated","kind":"mcp","scopes":["interact"]}),
+            StatusCode::CREATED,
+        )
+        .await;
+    let dedicated: Value = server
+        .get("/v1/api-keys?kind=mcp&limit=1", Some(&admin))
+        .await;
+    assert_eq!(dedicated["items"][0]["name"], "dedicated");
+    assert!(dedicated["next_cursor"].is_null());
+    let general: Value = server
+        .get("/v1/api-keys?kind=api&scope=interact", Some(&admin))
+        .await;
+    assert_eq!(general["items"].as_array().unwrap().len(), 3);
+    assert!(
+        general["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|k| k["name"] == "cherrystore")
+    );
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/api-keys",
+            Some(&admin),
+            json!({"name":"bad","kind":"mcp","scopes":["admin"]}),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
     let settings: Value = server.get("/v1/settings/mcp", Some(&admin)).await;
     assert!(settings["endpoint"].is_null());
 
