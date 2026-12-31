@@ -1,0 +1,13 @@
+{
+  "id": "io.github.cax.anser.palette",
+  "version": "1.0.0",
+  "platforms": {},
+  "package": {
+    "version": "1.0.0",
+    "build": 1,
+    "url": "https://raw.githubusercontent.com/ca-x/anser-plugins/nsh-updates/host-44/palette/io.github.cax.anser.palette-1.nshpkg",
+    "sha256": "de7531921c81b12100d1e20afdad9ffb6b4a90f066eed7869325bfbf5029463c",
+    "size": 3315,
+    "minRuntime": "0.12.0"
+  }
+}

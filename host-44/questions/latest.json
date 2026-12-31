@@ -1,0 +1,13 @@
+{
+  "id": "io.github.cax.anser.questions",
+  "version": "1.0.0",
+  "platforms": {},
+  "package": {
+    "version": "1.0.0",
+    "build": 1,
+    "url": "https://raw.githubusercontent.com/ca-x/anser-plugins/nsh-updates/host-44/questions/io.github.cax.anser.questions-1.nshpkg",
+    "sha256": "6d47a63cb69a9ff105ff22cf0be7be85269dfe708df33f77dfdfb02ca09d7fa9",
+    "size": 5121,
+    "minRuntime": "0.12.0"
+  }
+}

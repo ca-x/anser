@@ -1,0 +1,13 @@
+{
+  "id": "io.github.cax.anser.blink1",
+  "version": "1.0.0",
+  "platforms": {},
+  "package": {
+    "version": "1.0.0",
+    "build": 1,
+    "url": "https://raw.githubusercontent.com/ca-x/anser-plugins/nsh-updates/host-44/blink1/io.github.cax.anser.blink1-1.nshpkg",
+    "sha256": "b7405edc94bec3734001193791acf0a2616d053251683e5d3c8f06e23d57ed70",
+    "size": 2672,
+    "minRuntime": "0.12.0"
+  }
+}

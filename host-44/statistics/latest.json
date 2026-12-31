@@ -1,0 +1,13 @@
+{
+  "id": "io.github.cax.anser.statistics",
+  "version": "1.0.0",
+  "platforms": {},
+  "package": {
+    "version": "1.0.0",
+    "build": 1,
+    "url": "https://raw.githubusercontent.com/ca-x/anser-plugins/nsh-updates/host-44/statistics/io.github.cax.anser.statistics-1.nshpkg",
+    "sha256": "7727596f2b402c319ea0f246f200f286a6f547ca21f3334ed70572c15b334463",
+    "size": 1763,
+    "minRuntime": "0.12.0"
+  }
+}

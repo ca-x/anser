@@ -1,0 +1,13 @@
+{
+  "id": "io.github.cax.anser.reader",
+  "version": "1.0.0",
+  "platforms": {},
+  "package": {
+    "version": "1.0.0",
+    "build": 1,
+    "url": "https://raw.githubusercontent.com/ca-x/anser-plugins/nsh-updates/host-44/reader/io.github.cax.anser.reader-1.nshpkg",
+    "sha256": "7eed78d529fb8a168ad9a4cc413f32b5cf83a585b28dd9a778d9d3de8b05a4db",
+    "size": 3211,
+    "minRuntime": "0.12.0"
+  }
+}

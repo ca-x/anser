@@ -1,0 +1,13 @@
+{
+  "id": "io.github.cax.anser.lazycat",
+  "version": "1.0.0",
+  "platforms": {},
+  "package": {
+    "version": "1.0.0",
+    "build": 1,
+    "url": "https://raw.githubusercontent.com/ca-x/anser-plugins/nsh-updates/host-44/lazycat/io.github.cax.anser.lazycat-1.nshpkg",
+    "sha256": "98d21f3ecc51c5be27b1b34348641e85a92c32fd2ae6feb4f82ac1a40c723c15",
+    "size": 5450,
+    "minRuntime": "0.12.0"
+  }
+}

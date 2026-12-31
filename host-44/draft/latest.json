@@ -1,0 +1,13 @@
+{
+  "id": "io.github.cax.anser.draft",
+  "version": "1.0.0",
+  "platforms": {},
+  "package": {
+    "version": "1.0.0",
+    "build": 1,
+    "url": "https://raw.githubusercontent.com/ca-x/anser-plugins/nsh-updates/host-44/draft/io.github.cax.anser.draft-1.nshpkg",
+    "sha256": "f52ecaa7b840c49aa65f425a5d575eeba4697235c137adb215453d0d84f2b3ee",
+    "size": 3937,
+    "minRuntime": "0.12.0"
+  }
+}

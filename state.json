@@ -1,0 +1,57 @@
+{
+  "host": "7d769fd29924d2521158a9699daff3a50b28fd40",
+  "hostBuild": 44,
+  "trust": "838aa0c533d4fdcc3552baedb7f7bf3890263b201f558d4e3aee63bd528fac9f",
+  "highestBuild": 44,
+  "commit": "7d769fd29924d2521158a9699daff3a50b28fd40",
+  "addons": {
+    "statistics": {
+      "build": 1,
+      "commit": "7d769fd29924d2521158a9699daff3a50b28fd40",
+      "source": "5102b13ca99deaa870336981a5913d1cea8921d2",
+      "digest": "57985687f29b3d979c8fa26e2e321f410ee3c4d58dc620e6d00a966e4d95f4d1"
+    },
+    "blink1": {
+      "build": 1,
+      "commit": "7d769fd29924d2521158a9699daff3a50b28fd40",
+      "source": "5102b13ca99deaa870336981a5913d1cea8921d2",
+      "digest": "8b092577799612a05abad69d72c63293260b029ce14f5db8ff7ec5d224d0861a"
+    },
+    "lazycat": {
+      "build": 1,
+      "commit": "7d769fd29924d2521158a9699daff3a50b28fd40",
+      "source": "5102b13ca99deaa870336981a5913d1cea8921d2",
+      "digest": "5b8ad8aba9b282a4a2645b899eea7c643cde2b070bed057aff1d92417b76488f"
+    },
+    "palette": {
+      "build": 1,
+      "commit": "7d769fd29924d2521158a9699daff3a50b28fd40",
+      "source": "5102b13ca99deaa870336981a5913d1cea8921d2",
+      "digest": "de5c0381d8baf3013fb08ca5a764d0acbc0802da7bcf4946283fc44633f39026"
+    },
+    "reader": {
+      "build": 1,
+      "commit": "7d769fd29924d2521158a9699daff3a50b28fd40",
+      "source": "5102b13ca99deaa870336981a5913d1cea8921d2",
+      "digest": "176ea429ef80db926bb0578f1dbbe8eec74602e60d3b53b37819ad75c91dc690"
+    },
+    "draft": {
+      "build": 1,
+      "commit": "7d769fd29924d2521158a9699daff3a50b28fd40",
+      "source": "5102b13ca99deaa870336981a5913d1cea8921d2",
+      "digest": "a4086343965f219aaf3d84861ba9edc9083cee80fb78da39cfb8fbffadd6c9ce"
+    },
+    "questions": {
+      "build": 1,
+      "commit": "7d769fd29924d2521158a9699daff3a50b28fd40",
+      "source": "5102b13ca99deaa870336981a5913d1cea8921d2",
+      "digest": "505fec0ac9271b7dfc55947a01ad574af4af8697c325564988a66b6ab1dc4e1c"
+    },
+    "player": {
+      "build": 1,
+      "commit": "7d769fd29924d2521158a9699daff3a50b28fd40",
+      "source": "5102b13ca99deaa870336981a5913d1cea8921d2",
+      "digest": "d724e4f727c73c2f4accfe0a144a5c13add03cabe36d7be4b17f4c8e392f8e75"
+    }
+  }
+}

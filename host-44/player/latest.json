@@ -1,0 +1,13 @@
+{
+  "id": "io.github.cax.anser.player",
+  "version": "1.0.0",
+  "platforms": {},
+  "package": {
+    "version": "1.0.0",
+    "build": 1,
+    "url": "https://raw.githubusercontent.com/ca-x/anser-plugins/nsh-updates/host-44/player/io.github.cax.anser.player-1.nshpkg",
+    "sha256": "23e4e9e86fd4672af9e17da4fec2b0fdfae918f33aecd05bb9d62bd0974a7710",
+    "size": 3564,
+    "minRuntime": "0.12.0"
+  }
+}
