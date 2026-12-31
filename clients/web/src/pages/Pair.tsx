@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { DownloadButton } from "./Downloads";
 import { EuiBadge, EuiBasicTable, EuiButton, EuiButtonEmpty, EuiCallOut, EuiCopy, EuiFieldText, EuiFormRow, EuiText } from "@elastic/eui";
 import { QRCodeCanvas } from "qrcode.react";
 import { Api, errorMessage, segment, type PairCode, type PairedClient } from "../api";
@@ -56,7 +57,7 @@ export default function Pair({ api, username }: { api: Api; username: string }) 
 
   return <>
     <PageTitle title={t("配对客户端")} description={t("使用 {name} 登录本机或其他设备上的雁字客户端。", { name: username })}
-      action={<EuiButtonEmpty href="/downloads" target="_blank" rel="noopener noreferrer" iconType="download">{t("客户端下载")}</EuiButtonEmpty>} />
+      action={<DownloadButton />} />
     <div className="pair-layout">
       <form className="form-surface stack" onSubmit={(event) => { event.preventDefault(); void generate(); }}>
         <EuiFormRow label={t("客户端可访问的服务器地址")} helpText={t("服务器配置了 ANSER_PUBLIC_URL 时，以服务端配置为准。")} fullWidth>

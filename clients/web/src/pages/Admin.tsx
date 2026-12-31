@@ -1,3 +1,4 @@
+import { AgentTasks } from "./AgentTasks";
 import { PublishExample } from "../components/PublishExample";
 import { useLanguage, useT } from "../preferences";
 import { useId, useState } from "react";
@@ -5,7 +6,7 @@ import {
   EuiAccordion, EuiBadge, EuiBasicTable, EuiButton, EuiButtonEmpty, EuiCallOut, EuiCheckboxGroup, EuiCopy, EuiFieldPassword,
   EuiFieldText, EuiFormRow, EuiIcon, EuiLink, EuiPanel, EuiSwitch, EuiText, useIsWithinBreakpoints,
 } from "@elastic/eui";
-import { Api, segment, type Account, type ApiKey, type Channel, type IssuedKey, type MessageDetail, type Page, type Policy, type User } from "../api";
+import { Api, segment, type Account, type ApiKey, type Channel, type IssuedKey, type MessageDetail, type Page, type PairedClient, type Policy, type User } from "../api";
 import { RowAction, Confirm, useDate, Drawer, Empty, Failure, More, PageTitle, Progress, Tags } from "../components/Common";
 import { baselinePolicy, modes, PolicyFields } from "../components/PolicyFields";
 import { useMutation, usePage, useResource } from "../resources";
@@ -100,12 +101,13 @@ function RouteEditor({ api, route, close, done }: { api: Api; route: Route | "ne
   const form = useId();
   const channels = useResource<Page<Channel>>(api, "/channels");
   const accounts = usePage<Account>(api, "/accounts");
+  const clients = usePage<PairedClient>(api, "/auth/paired-clients");
   const users = usePage<User>(api, "/users");
   const [name, setName] = useState(route === "new" ? "" : route.name);
   const [value, setValue] = useState(route === "new" ? baselinePolicy : route.policy);
   const task = useMutation();
   return <Drawer title={route === "new" ? t("新增路由") : name || t("默认路由")} close={close} size="l"
-    footer={<EuiButton fill form={form} type="submit" disabled={value.targets.some(item => item.channel === "inbox" && !item.inbox_users?.length)} isLoading={task.busy}>{route !== "new" && !name ? t("保存默认路由") : t("保存路由")}</EuiButton>}>
+    footer={<EuiButton fill form={form} type="submit" disabled={value.targets.some(item => item.channel === "inbox" && !item.inbox_users?.length && !item.inbox_clients?.length)} isLoading={task.busy}>{route !== "new" && !name ? t("保存默认路由") : t("保存路由")}</EuiButton>}>
     <form id={form} className="stack" onSubmit={(event) => {
       event.preventDefault();
       void task.run(async () => {
@@ -114,11 +116,11 @@ function RouteEditor({ api, route, close, done }: { api: Api; route: Route | "ne
         done(name);
       });
     }}>
-      <Failure message={task.error ?? channels.error ?? accounts.error ?? users.error} />
+      <Failure message={task.error ?? channels.error ?? accounts.error ?? users.error ?? clients.error} />
       {route === "new" && <EuiFormRow label={t("路由名称")} fullWidth helpText={t("最多 64 个字符，可用中文、字母、数字、点、下划线和连字符。") }>
         <EuiFieldText required fullWidth maxLength={64} value={name} onChange={(event) => setName(event.target.value)} />
       </EuiFormRow>}
-      <PolicyFields users={users} value={value} update={setValue} channels={channels.data?.items ?? []} accounts={accounts.items} />
+      <PolicyFields clients={clients} users={users} value={value} update={setValue} channels={channels.data?.items ?? []} accounts={accounts.items} />
       {accounts.next && <EuiButtonEmpty size="xs" onClick={() => void accounts.loadMore()}>{t("加载更多可选账号")}</EuiButtonEmpty>}
     </form>
   </Drawer>;
@@ -211,20 +213,27 @@ function ApiKeyGuide({ api }: { api: Api }) {
 export function Keys({ api, mcp = false }: { api: Api; mcp?: boolean }) {
   const t = useT();
   const date = useDate();
-  const list = usePage<ApiKey>(api, mcp ? "/api-keys?scope=interact" : "/api-keys");
+  const [mode, setAgent] = useState(false);
+  const agent = mcp && mode;
+  const list = usePage<ApiKey>(api, agent ? "/api-keys?scope=agent" : mcp ? "/api-keys?scope=interact" : "/api-keys");
   const [creating, setCreating] = useState(false);
   const [issued, setIssued] = useState<IssuedKey>();
   const [confirming, setConfirming] = useState<{ key: ApiKey; operation: "rotate" | "disable" }>();
   const task = useMutation();
   return <>
-    <PageTitle title={t(mcp ? "MCP" : "API 密钥")} description={t(mcp ? "连接 MCP 客户端，向雁字用户发起问询并获取回复。" : "为发送、订阅和自动化任务分配凭据。")}
-      action={<EuiButton fill iconType="plusCircle" onClick={() => setCreating(true)}>{t(mcp ? "创建 MCP 令牌" : "创建密钥")}</EuiButton>} />
+    <PageTitle title={t(mcp ? "MCP" : "API 密钥")} description={t(agent ? "AI 任务收件箱" : mcp ? "连接 MCP 客户端，向雁字用户发起问询并获取回复。" : "为发送、订阅和自动化任务分配凭据。")}
+      action={<EuiButton fill iconType="plusCircle" onClick={() => setCreating(true)}>{t(agent ? "创建 AI 令牌" : mcp ? "创建 MCP 令牌" : "创建密钥")}</EuiButton>} />
+    {mcp && <div className="row-actions">
+      <EuiButton size="s" aria-pressed={!agent} fill={!agent} onClick={() => setAgent(false)}>{t("问询交互")}</EuiButton>
+      <EuiButton size="s" aria-pressed={agent} fill={agent} onClick={() => setAgent(true)}>{t("AI 任务收件箱")}</EuiButton>
+    </div>}
     {mcp ? <McpConnection api={api} /> : <ApiKeyGuide api={api} />}
     <Failure message={list.error} retry={list.reload} />
+    {agent && <AgentTasks api={api} agents={list} />}
     {list.loading ? <Progress /> : list.items.length ? <div className="data-surface">
       <EuiBasicTable<ApiKey> rowHeader="name" tableCaption={t("API 凭据")} items={list.items} itemId="id" columns={[
         { field: "name", name: t("名称") },
-        { field: "scopes", name: t("作用域"), render: (values: string[]) => <Tags values={values} /> },
+        agent ? { field: "subscribed", name: "MCP", render: (active: boolean) => active ? t("订阅中") : "—" } : { field: "scopes", name: t("作用域"), render: (values: string[]) => <Tags values={values} /> },
         { field: "topic_prefix", name: t("主题前缀"), render: (value: string | null) => value || t("全部") },
         { field: "expires_at", name: t("到期时间"), render: (value: number | null) => value ? date(value) : t("无期限") },
         { field: "last_used_at", name: t("最近使用"), render: date },
@@ -235,8 +244,8 @@ export function Keys({ api, mcp = false }: { api: Api; mcp?: boolean }) {
         </div> },
       ]} />
       <More next={list.next} busy={list.busy} load={() => void list.loadMore()} />
-    </div> : !list.error && <Empty title={t(mcp ? "暂无 MCP 令牌" : "暂无 API 密钥")} description={mcp ? undefined : t("创建一个具有所需作用域的密钥。")} />}
-    {creating && <KeyEditor api={api} mcp={mcp} close={() => setCreating(false)} done={(key) => { setCreating(false); setIssued(key); list.reload(); }} />}
+    </div> : !list.error && <Empty title={t(agent ? "暂无 AI 令牌" : mcp ? "暂无 MCP 令牌" : "暂无 API 密钥")} description={mcp ? undefined : t("创建一个具有所需作用域的密钥。")} />}
+    {creating && <KeyEditor agent={agent} api={api} mcp={mcp} close={() => setCreating(false)} done={(key) => { setCreating(false); setIssued(key); list.reload(); }} />}
     {confirming && <Confirm title={confirming.operation === "rotate" ? t("轮换 API 密钥？") : t("停用 API 密钥？")}
       label={confirming.operation === "rotate" ? t("确认轮换") : t("确认停用")} busy={task.busy}
       close={() => setConfirming(undefined)} confirm={() => void task.run(async () => {
@@ -280,15 +289,15 @@ function McpConnection({ api }: { api: Api }) {
   </section>;
 }
 
-function KeyEditor({ api, mcp, close, done }: { api: Api; mcp: boolean; close: () => void; done: (key: IssuedKey) => void }) {
+function KeyEditor({ api, mcp, agent, close, done }: { agent: boolean; api: Api; mcp: boolean; close: () => void; done: (key: IssuedKey) => void }) {
   const t = useT();
   const [name, setName] = useState("");
-  const [scopes, setScopes] = useState<Record<string, boolean>>(mcp ? { interact: true } : { send: true });
+  const [scopes, setScopes] = useState<Record<string, boolean>>(agent ? { agent: true } : mcp ? { interact: true } : { send: true });
   const [prefix, setPrefix] = useState("");
   const [expiry, setExpiry] = useState("");
   const id = useId();
   const task = useMutation();
-  return <Drawer title={t(mcp ? "创建 MCP 令牌" : "创建 API 密钥")} close={close} size="s"
+  return <Drawer title={t(agent ? "创建 AI 令牌" : mcp ? "创建 MCP 令牌" : "创建 API 密钥")} close={close} size="s"
     footer={<EuiButton type="submit" form={id} fill isLoading={task.busy}>{t("生成密钥")}</EuiButton>}>
     <form className="stack" id={id} onSubmit={(event) => {
       event.preventDefault();

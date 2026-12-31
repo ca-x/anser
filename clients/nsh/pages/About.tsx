@@ -1,3 +1,4 @@
+import { Downloads } from "../components/Downloads";
 import {
   appInfo,
   createMotion,
@@ -72,6 +73,7 @@ export function AboutContent(props: { api?: AnserApi }) {
         <If when={platform.os !== "web"}>
           <Action label={t(checking() ? "about.checking" : "about.check")} disabled={checking()} onPress={check} />
         </If>
+        <Downloads />
       </Panel>
     </View>
   );

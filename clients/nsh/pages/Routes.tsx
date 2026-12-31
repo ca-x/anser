@@ -55,6 +55,7 @@ export function RouteEditor(props: {
   const strategy = strategyDraft(original?.policy ?? { mode: "broadcast" });
   const targets = signal(original?.policy.targets ?? []);
   const accounts = paged(props.api.accounts.bind(props.api));
+  const clients = paged(props.api.clients.bind(props.api));
   const users = paged(props.api.recipients.bind(props.api));
   const action = operation();
   const editing = signal(false);
@@ -80,10 +81,10 @@ export function RouteEditor(props: {
       <Action kind="primary" label={t(action.busy() ? "common.saving" : fallback ? "default_route.save_default_routing" : "routes.save")}
         disabled={action.busy() || editing() || (!fallback && !name().trim())} onPress={save} />
     </View>}>
-    <Problem message={action.problem() || accounts.problem() || users.problem()} />
+    <Problem message={action.problem() || accounts.problem() || users.problem() || clients.problem()} />
     <If when={!original}><Field label={t("routes.name")} value={name()} onChange={name.set} hint={t("routes.name_hint")} /></If>
     <Targets targets={targets()} onChange={targets.set} channels={props.channels} accounts={accounts.items()}
-      users={users} onEditing={editing.set} emptyLabel={t("default_route.no_targets_no_delivery")} allowOverrides />
+      users={users} clients={clients} onEditing={editing.set} emptyLabel={t("default_route.no_targets_no_delivery")} allowOverrides />
     <If when={accounts.next()}><Action label={t("common.load_more_accounts")} disabled={accounts.loading()} onPress={accounts.more} /></If>
     <Section title={t("common.routing_policy")}><Panel><StrategyEditor draft={strategy} /></Panel></Section>
   </WorkspacePage>;

@@ -1,3 +1,4 @@
+mod agent_tasks;
 mod api;
 mod auth;
 mod channel_runtime;
@@ -197,6 +198,9 @@ async fn serve(config: ServerConfig, host: Arc<ChannelHost>) -> anyhow::Result<(
         ttl_limit_ms: i64::from(config.ttl_seconds) * 1000,
         retention_ms: i64::from(config.retention_days) * 86_400_000,
         interaction_wakeup: tokio::sync::Notify::new(),
+        agent_streams: Default::default(),
+        agent_events: tokio::sync::broadcast::channel(256).0,
+        agent_waiters: tokio::sync::Semaphore::new(256),
         inbox_wakeup: tokio::sync::Notify::new(),
         inbox_waiters: tokio::sync::Semaphore::new(1_024),
         send_waiters: tokio::sync::Semaphore::new(128),

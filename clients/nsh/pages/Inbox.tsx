@@ -263,6 +263,7 @@ function InteractionControls(props: { api: AnserApi; id: number }) {
 
 export function inboxDraft(fixedRecipient = "") {
   const recipient = signal(fixedRecipient);
+  const devices = signal(false);
   const multiple = signal(false);
   const selected = signal<string[]>([]);
   const title = signal("");
@@ -289,10 +290,10 @@ export function inboxDraft(fixedRecipient = "") {
     sent.set(undefined);
     try {
       const message = { title: title().trim(), body: body(), format: format() };
-      const content = JSON.stringify([target, message, speech()]);
+      const content = JSON.stringify([devices(), target, message, speech()]);
       if (!pending || pending.content !== content)
         pending = { content, key: crypto.randomUUID() };
-      const receipt = await api.sendInbox(target, message, pending.key, speech());
+      const receipt = await api.sendInbox(devices() ? { clients: selected() } : target, message, pending.key, speech());
       pending = undefined;
       title.set("");
       body.set("");
@@ -304,7 +305,7 @@ export function inboxDraft(fixedRecipient = "") {
     }
   }
   return {
-    recipient, multiple, selected,
+    recipient, devices, multiple, selected,
     fixedRecipient,
     title,
     body,
@@ -326,7 +327,7 @@ export function InboxSend(props: {
   onDelivery: (id: string) => void;
 }) {
   const {
-    recipient, multiple, selected,
+    recipient, devices, multiple, selected,
     fixedRecipient,
     title,
     body,
@@ -386,7 +387,8 @@ export function InboxSend(props: {
           when={fixedRecipient}
           else={
             <View class="gap-3">
-              <If when={props.canSendSpeech}><Toggle label={t("inbox.pick")} checked={multiple()} disabled={busy()} onChange={multiple.set} /></If>
+              <If when={props.canSendSpeech}><Toggle label={t("inbox.pick")} checked={multiple()} disabled={busy()} onChange={value => { multiple.set(value); selected.set([]); devices.set(false); }} /></If>
+              <If when={multiple()}><Toggle label={t("routes.devices")} checked={devices()} disabled={busy()} onChange={value => { devices.set(value); selected.set([]); }} /></If>
               <If when={multiple()} else={<Field
               label={t("inbox.recipient_username")}
               value={recipient()}
@@ -394,10 +396,12 @@ export function InboxSend(props: {
               disabled={busy()}
             />}>
                 {() => {
-                  const users = paged(props.api.recipients.bind(props.api));
+                  const people = paged(props.api.recipients.bind(props.api));
+                  const clients = paged(props.api.clients.bind(props.api));
+                  const users = () => devices() ? clients : people;
                   return <View class="gap-2">
-                    <Problem message={users.problem()} />
-                    <InboxRecipients users={users} selected={selected()} byName onChange={selected.set} disabled={busy()} />
+                    <Problem message={users().problem()} />
+                    <InboxRecipients users={users()} devices={devices()} selected={selected()} byName={!devices()} onChange={selected.set} disabled={busy()} />
                   </View>;
                 }}
               </If>

@@ -1,4 +1,4 @@
-import { InboxUsers, type UserPage } from "./InboxUsers";
+import { InboxUsers, deviceLabel, type ClientPage, type UserPage } from "./InboxUsers";
 import { useChannelName, useT } from "../preferences";
 import { useId, useState } from "react";
 import {
@@ -23,8 +23,8 @@ function options(current: string | undefined, empty: string, choices: { value: s
   return [{ value: "", text: empty }, ...choices];
 }
 
-export function PolicyFields({ value, update, channels, accounts, users }: {
-  users?: UserPage;
+export function PolicyFields({ value, update, channels, accounts, users, clients }: {
+  users?: UserPage; clients?: ClientPage;
   value: Policy; update: (value: Policy) => void; channels: Channel[]; accounts: Account[];
 }) {
   const channelName = useChannelName();
@@ -33,6 +33,7 @@ export function PolicyFields({ value, update, channels, accounts, users }: {
   const [open, setOpen] = useState<number>();
   const choices = channels.filter(channel => channel.direction !== "ingress" && channel.egress_enabled !== false)
     .map(({ id, display_name }) => ({ value: id, text: channelName(id, display_name) }));
+  if (clients) choices.unshift({ value: "devices", text: t("已配对客户端") });
   if (users) choices.unshift({ value: "inbox", text: t("个人收件箱") });
   function updateTarget(index: number, target?: Target) {
     if (!target) setOpen(undefined);
@@ -53,8 +54,12 @@ export function PolicyFields({ value, update, channels, accounts, users }: {
     {value.targets.length === 0 && <EuiText size="s" color="subdued"><p>{t("未配置目标时，不会自动匹配全部账号。")}</p></EuiText>}
     {value.targets.map((target, index) => {
       const inbox = target.channel === "inbox" && users;
-      const names = target.inbox_users?.map(id => users?.items.find(user => user.id === id)?.username ?? id) ?? [];
-      const summary = [target.channel ? choices.find(c => c.value === target.channel)?.text ?? target.channel : t("不限渠道"),
+      const devices = inbox && clients && target.inbox_clients;
+      const names = devices ? devices.map(id => {
+        const item = clients.items.find(client => client.id === id);
+        return item ? deviceLabel(item) : id;
+      }) : target.inbox_users?.map(id => users?.items.find(user => user.id === id)?.username ?? id) ?? [];
+      const summary = [devices ? t("已配对客户端") : target.channel ? choices.find(c => c.value === target.channel)?.text ?? target.channel : t("不限渠道"),
         inbox ? names.join("、") || t("请选择") : accounts.find(a => a.id === target.account_id)?.name ?? target.account_id ?? t("不限账号"),
         target.inbox_speech && t("发送语音消息"), target.tag_selector?.join(", "),
         target.weight != null && `${t("权重")} ${target.weight}`, target.priority != null && `${t("优先级")} ${target.priority}`,
@@ -67,12 +72,13 @@ export function PolicyFields({ value, update, channels, accounts, users }: {
         {open === index && <div className="stack route-fields">
       <div className="form-grid">
         <EuiFormRow label={t("渠道")} fullWidth><EuiSelect fullWidth
-          value={target.channel ?? ""}
+          value={devices ? "devices" : target.channel ?? ""}
           options={options(target.channel, t("不限渠道"), [...choices])}
-          onChange={(event) => updateTarget(index, { weight: target.weight, priority: target.priority, channel: event.target.value || undefined,
-            tag_selector: inbox || event.target.value === "inbox" ? undefined : target.tag_selector })} />
+          onChange={(event) => updateTarget(index, { weight: target.weight, priority: target.priority, channel: event.target.value === "devices" ? "inbox" : event.target.value || undefined,
+            inbox_clients: event.target.value === "devices" ? [] : undefined,
+            tag_selector: inbox || event.target.value === "devices" || event.target.value === "inbox" ? undefined : target.tag_selector })} />
         </EuiFormRow>
-        {inbox ? <InboxUsers users={inbox} value={target.inbox_users ?? []} update={inbox_users => updateTarget(index, { ...target, inbox_users })} /> :
+        {devices ? <InboxUsers devices users={clients} value={devices} update={inbox_clients => updateTarget(index, { ...target, inbox_clients })} /> : inbox ? <InboxUsers users={inbox} value={target.inbox_users ?? []} update={inbox_users => updateTarget(index, { ...target, inbox_users })} /> :
         <EuiFormRow label={t("账号")} fullWidth><EuiSelect fullWidth value={target.account_id ?? ""}
           options={options(target.account_id, t("不限账号"), accounts.filter(({ channel }) => !target.channel || channel === target.channel).map(({ id, name }) => ({ value: id, text: name })))}
           onChange={(event) => updateTarget(index, { ...target, account_id: event.target.value || undefined })} />

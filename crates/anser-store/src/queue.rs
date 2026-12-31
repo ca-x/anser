@@ -60,6 +60,8 @@ struct CandidateRow {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct InboxTarget {
+    #[serde(default)]
+    clients: Vec<String>,
     users: Vec<String>,
     sender: Option<String>,
     speech: bool,
@@ -347,14 +349,21 @@ impl Store {
         }
         let snapshot:String=sqlx::query_scalar("SELECT inbox_target FROM deliveries WHERE route_id=? AND id=? AND state='sending' AND channel='inbox'").bind(lease.id).bind(&delivery.id).fetch_one(&mut *tx).await?;
         let target: InboxTarget = serde_json::from_str(&snapshot)?;
-        let ids = serde_json::to_string(&target.users)?;
-        let count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM users WHERE enabled=1 AND id IN (SELECT value FROM json_each(?))",
-        )
-        .bind(&ids)
-        .fetch_one(&mut *tx)
-        .await?;
-        let valid = count > 0 && count == target.users.len() as i64;
+        let devices = !target.clients.is_empty();
+        let recipients = if devices {
+            &target.clients
+        } else {
+            &target.users
+        };
+        let ids = serde_json::to_string(recipients)?;
+        let count: i64 = if devices {
+            sqlx::query_scalar("SELECT COUNT(*) FROM paired_inbox_targets WHERE id IN (SELECT value FROM json_each(?)) AND expires_at>?")
+                .bind(&ids).bind(now).fetch_one(&mut *tx).await?
+        } else {
+            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE enabled=1 AND id IN (SELECT value FROM json_each(?))")
+                .bind(&ids).fetch_one(&mut *tx).await?
+        };
+        let valid = count > 0 && count == recipients.len() as i64;
         if valid {
             if let Some(audio) = audio {
                 sqlx::query("DELETE FROM notification_audio WHERE message_id=? AND expires_at<=?")
@@ -368,12 +377,14 @@ impl Store {
                 }
             }
             let format = serde_json::to_value(message.format)?;
-            let inserted = sqlx::query("INSERT INTO inbox(user_id,message_id,from_username,title,body,format,created_at,include_audio)
+            let inserted = sqlx::query(if devices {"INSERT INTO inbox(user_id,client_id,client_message_id,from_username,title,body,format,created_at,include_audio)
+                SELECT user_id,id,?,?,?,?,?,?,? FROM paired_inbox_targets WHERE id IN (SELECT value FROM json_each(?))
+                ON CONFLICT DO NOTHING"}else{"INSERT INTO inbox(user_id,message_id,from_username,title,body,format,created_at,include_audio)
                 SELECT id,?,?,?,?,?,?,? FROM users WHERE enabled=1 AND id IN (SELECT value FROM json_each(?))
-                ON CONFLICT(user_id,message_id) DO NOTHING")
+                ON CONFLICT(user_id,message_id) DO NOTHING"})
                 .bind(&lease.message_id).bind(target.sender).bind(&message.title).bind(&message.body).bind(format.as_str().unwrap_or("text")).bind(now).bind(target.speech).bind(&ids).execute(&mut *tx).await?.rows_affected();
             if target.speech {
-                sqlx::query("UPDATE inbox SET include_audio=1 WHERE message_id=? AND include_audio=0 AND user_id IN (SELECT value FROM json_each(?))")
+                sqlx::query(if devices {"UPDATE inbox SET include_audio=1 WHERE client_message_id=? AND include_audio=0 AND client_id IN (SELECT value FROM json_each(?))"}else{"UPDATE inbox SET include_audio=1 WHERE message_id=? AND include_audio=0 AND user_id IN (SELECT value FROM json_each(?))"})
                     .bind(&lease.message_id).bind(&ids).execute(&mut *tx).await?;
             }
             sqlx::query("UPDATE messages SET inbox_deliveries=inbox_deliveries+? WHERE id=?")
@@ -738,6 +749,7 @@ impl Store {
     pub async fn maintain(&self, now: i64, inbox_retention_ms: i64) -> Result<()> {
         let _writer = self.2.lock().await;
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query("DELETE FROM agent_tasks WHERE batch_id IN (SELECT batch_id FROM agent_tasks GROUP BY batch_id HAVING max(updated_at)<? AND sum(status IN ('pending','running'))=0)").bind(now.saturating_sub(inbox_retention_ms)).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM pair_codes WHERE expires_at<=?")
             .bind(now)
             .execute(&mut *tx)
@@ -1012,6 +1024,7 @@ pub(crate) async fn enqueue_one(tx: &mut SqliteConnection, input: Submission) ->
                     let id = format!("inbox:{index}");
                     let snapshot = InboxTarget {
                         users: target.inbox_users.clone(),
+                        clients: target.inbox_clients.clone(),
                         sender: input.sender.clone(),
                         speech: target.inbox_speech || input.speech.is_some(),
                     };
@@ -2003,7 +2016,7 @@ mod tests {
         store.maintain(now, 0).await.unwrap();
         assert!(
             store
-                .inbox(&recipient.id, None, 10)
+                .inbox("", &recipient.id, None, 10)
                 .await
                 .unwrap()
                 .items
@@ -2020,7 +2033,7 @@ mod tests {
         assert_eq!(history.inbox_recipient.as_deref(), Some("recipient"));
         assert!(
             store
-                .inbox(&recipient.id, None, 10)
+                .inbox("", &recipient.id, None, 10)
                 .await
                 .unwrap()
                 .items

@@ -12,6 +12,7 @@ test("copies the MCP address and creates, rotates and disables scoped tokens", a
   const site = "https://anser.test";
   const dist = new URL("../dist/", import.meta.url);
   const key = { id: "key", name: "Editor agent", scopes: ["interact"], enabled: true };
+  const tasks = [];
   let issued = false;
   await page.route(site + "/**", (route) => {
     const request = route.request();
@@ -20,8 +21,19 @@ test("copies the MCP address and creates, rotates and disables scoped tokens", a
     if (url.pathname.startsWith("/admin")) return route.fulfill({ path: fileURLToPath(new URL("index.html", dist)) });
     if (url.pathname.startsWith(asset)) return route.fulfill({ path: fileURLToPath(new URL(url.pathname.slice(asset.length), dist)) });
     if (url.pathname === "/v1/auth/me") return route.fulfill({ json: { id: "admin", username: "admin", admin: true, enabled: true } });
+    if (url.pathname === "/v1/agent-tasks") {
+      if (request.method() === "POST") {
+        assert.ok(request.headers()["idempotency-key"]);
+        const data = request.postDataJSON();
+        assert.deepEqual(data.agent_ids, ["Coder", "Reviewer"]);
+        for (const id of data.agent_ids) tasks.push({ id, agent_id: id, title: data.title, status: "pending", updated_at: Date.now() });
+        return route.fulfill({ status: 201, json: tasks });
+      }
+      return route.fulfill({ json: { items: tasks } });
+    }
     if (url.pathname === "/v1/settings/mcp") return route.fulfill({ json: { endpoint: site + "/mcp" } });
     if (url.pathname === "/v1/api-keys" && request.method() === "GET") {
+      if (url.searchParams.get("scope") === "agent") return route.fulfill({ json: { items: ["Coder", "Reviewer"].map(name => ({ name, id: name, enabled: true, scopes: ["agent"] })) } });
       assert.equal(url.searchParams.get("scope"), "interact");
       return route.fulfill({ json: { items: issued ? [key] : [] } });
     }
@@ -56,4 +68,16 @@ test("copies the MCP address and creates, rotates and disables scoped tokens", a
   await page.getByRole("alertdialog").getByRole("button", { name: "Disable key" }).click();
   await row.getByText("Disabled", { exact: true }).waitFor();
   assert.equal(await row.getByRole("button", { name: "Rotate", exact: true }).count(), 0);
+  await page.getByRole("button", { name: "AI task inbox" }).click();
+  for (const name of ["Coder", "Reviewer"]) {
+    await page.locator(".euiComboBox input").first().fill(name);
+    await page.getByRole("option", { name: new RegExp(name) }).click();
+  }
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Task title").fill("Check build");
+  await page.getByRole("button", { name: "Assign tasks" }).click();
+  await page.getByText("Check build").nth(1).waitFor();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });

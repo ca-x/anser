@@ -44,6 +44,9 @@ pub struct App {
     pub ttl_limit_ms: i64,
     pub retention_ms: i64,
     pub interaction_wakeup: tokio::sync::Notify,
+    pub agent_streams: crate::agent_tasks::Streams,
+    pub agent_events: tokio::sync::broadcast::Sender<String>,
+    pub agent_waiters: tokio::sync::Semaphore,
     pub inbox_wakeup: tokio::sync::Notify,
     pub inbox_waiters: tokio::sync::Semaphore,
     pub send_waiters: tokio::sync::Semaphore,
@@ -223,6 +226,17 @@ pub fn router() -> Router<Arc<App>> {
         .route("/v1/messages/{id}", get(message))
         .route("/v1/messages/{id}/history", delete(delete_history))
         .route("/v1/messages/{id}/replay", post(replay))
+        .route(
+            "/v1/agent-tasks",
+            get(crate::agent_tasks::list).post(crate::agent_tasks::assign),
+        )
+        .route("/v1/agent-tasks/{id}", get(crate::agent_tasks::get))
+        .route("/v1/agent-tasks/claim", post(crate::agent_tasks::claim))
+        .route("/v1/agent-tasks/report", post(crate::agent_tasks::report))
+        .route(
+            "/v1/agent-tasks/{id}/cancel",
+            post(crate::agent_tasks::cancel),
+        )
         .route("/mcp", axum::routing::any(crate::mcp::handle))
         .route("/v1/settings/mcp", get(crate::mcp::settings))
         .route("/v1/interactions", post(crate::interactions::create))
@@ -1459,7 +1473,10 @@ async fn inbox(
     let notify = app.inbox_wakeup.notified();
     tokio::pin!(notify);
     notify.as_mut().enable();
-    let initial = app.store.inbox(&user.id, query.cursor, limit).await?;
+    let initial = app
+        .store
+        .inbox(&identity.key_id, &user.id, query.cursor, limit)
+        .await?;
     if !query.wait || !initial.items.is_empty() || query.cursor.is_none() {
         return Ok(Json(initial));
     }
@@ -1476,7 +1493,11 @@ async fn inbox(
     {
         return Err(ApiError::auth());
     }
-    Ok(Json(app.store.inbox(&user.id, query.cursor, limit).await?))
+    Ok(Json(
+        app.store
+            .inbox(&identity.key_id, &user.id, query.cursor, limit)
+            .await?,
+    ))
 }
 
 async fn read_inbox(
@@ -1484,13 +1505,16 @@ async fn read_inbox(
     identity: Identity,
     ApiPath(id): ApiPath<i64>,
 ) -> ApiResult<StatusCode> {
-    app.store.read_inbox(&identity.user()?.id, id).await?;
+    app.store
+        .read_inbox(&identity.key_id, &identity.user()?.id, id)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub(crate) enum Recipients {
+    Devices { clients: Vec<String> },
     One(String),
     Many(Vec<String>),
 }
@@ -1498,7 +1522,7 @@ impl Recipients {
     pub(crate) fn names(&self) -> ApiResult<Vec<&str>> {
         let names = match self {
             Self::One(name) => std::slice::from_ref(name),
-            Self::Many(names) => names.as_slice(),
+            Self::Many(names) | Self::Devices { clients: names } => names.as_slice(),
         };
         if !(1..=100).contains(&names.len())
             || names.iter().any(|n| n.trim().is_empty() || n.len() > 64)
@@ -1527,7 +1551,8 @@ async fn send_inbox(
         identity.admin_global()?;
     }
     let names = input.recipient.names()?;
-    if names.len() > 1 {
+    let devices = matches!(input.recipient, Recipients::Devices { .. });
+    if devices || names.len() > 1 {
         identity.admin_global()?;
     }
     validate_message(&input.message)?;
@@ -1538,6 +1563,7 @@ async fn send_inbox(
             identity.user.as_ref().map(|user| user.username.as_str()),
             &names,
             anser_store::users::InboxSpeech {
+                devices,
                 message: &input.message,
                 speech: None,
             },
@@ -1624,6 +1650,14 @@ fn valid_tags(values: &[String]) -> bool {
 async fn validate_route_policy(app: &App, policy: &Policy) -> ApiResult<()> {
     check_policy(policy, true)?;
     for target in &policy.targets {
+        if !target.inbox_clients.is_empty()
+            && !app
+                .store
+                .enabled_inbox_clients(&target.inbox_clients)
+                .await?
+        {
+            return Err(ApiError::bad("Invalid paired clients"));
+        }
         if !target.inbox_users.is_empty()
             && !app.store.enabled_inbox_users(&target.inbox_users).await?
         {
@@ -1642,7 +1676,8 @@ fn check_policy(policy: &Policy, allow_inbox: bool) -> ApiResult<()> {
             if allow_inbox && t.channel.as_deref() == Some("inbox") {
                 t.account_id.is_some()
                     || !t.tag_selector.is_empty()
-                    || !(1..=100).contains(&t.inbox_users.len())
+                    || t.inbox_clients.is_empty() == t.inbox_users.is_empty()
+                    || t.inbox_clients.len() + t.inbox_users.len() > 100
             } else {
                 invalid_target(t)
             }
@@ -1656,6 +1691,7 @@ fn check_policy(policy: &Policy, allow_inbox: bool) -> ApiResult<()> {
 fn invalid_target(target: &Target) -> bool {
     target.channel.as_deref() == Some("inbox")
         || target.inbox_speech
+        || !target.inbox_clients.is_empty()
         || !target.inbox_users.is_empty()
         || (target.channel.is_none()
             && target.account_id.is_none()

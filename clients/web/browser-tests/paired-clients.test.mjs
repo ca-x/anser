@@ -49,7 +49,11 @@ async function pairingPage(t) {
     return route.fulfill({ json: { items: [] } });
   });
   await page.goto(origin + "/admin/pair");
-  await page.locator('a[href="/downloads"][target="_blank"]').waitFor();
+  await page.getByRole("button", { name: "Client downloads" }).click();
+  await page.locator(".downloads").waitFor();
+  assert.equal(new URL(page.url()).pathname, "/admin/pair");
+  await page.keyboard.press("Escape");
+  await page.locator(".downloads").waitFor({ state: "hidden" });
   await page.getByText("No paired clients yet").waitFor();
   return { page, origin, state };
 }

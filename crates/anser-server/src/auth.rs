@@ -32,6 +32,7 @@ const PAIR_TTL: i64 = 120_000;
 const BOOTSTRAP_ID: &str = "00000000000000000000000000000000";
 
 pub struct Identity {
+    pub(crate) credential_hash: Vec<u8>,
     pub key_id: String,
     scopes: Vec<String>,
     pub topic_prefix: Option<String>,
@@ -40,6 +41,9 @@ pub struct Identity {
 }
 
 impl Identity {
+    pub fn agent(&self) -> bool {
+        !self.session && self.topic_prefix.is_none() && self.scopes == ["agent"]
+    }
     pub fn allows(&self, scope: &str) -> bool {
         self.scopes
             .iter()
@@ -146,6 +150,7 @@ impl FromRequestParts<Arc<App>> for Identity {
         }
         Ok(Self {
             key_id: key.id,
+            credential_hash: key.secret_hash,
             scopes,
             topic_prefix: key.topic_prefix,
             user,
@@ -422,6 +427,7 @@ pub async fn revoke_client(
 
 #[derive(Deserialize)]
 pub struct PairCode {
+    name: Option<String>,
     code: String,
 }
 
@@ -437,6 +443,10 @@ pub async fn exchange(
             .map(|peer| peer.0.ip()),
     )?;
     let ApiJson(input) = ApiJson::<PairCode>::from_request(request, &app).await?;
+    let device_name = input.name.as_deref().unwrap_or_default().trim();
+    if !device_name.is_empty() {
+        validate_client_name(device_name)?;
+    }
     if input.code.len() != 43 {
         return Err(ApiError::auth());
     }
@@ -445,6 +455,7 @@ pub async fn exchange(
         .store
         .exchange_pair(
             &hash(&input.code),
+            device_name,
             &id,
             &hash(&token),
             now_ms() + SESSION_TTL,
@@ -544,14 +555,23 @@ pub async fn keys(
     ApiQuery(page): ApiQuery<Pagination>,
 ) -> ApiResult<impl axum::response::IntoResponse> {
     identity.admin_global()?;
-    Ok(Json(match page.scope.as_deref() {
+    let mut keys = match page.scope.as_deref() {
         Some(scope) => {
             app.store
                 .keys_with_scope(page.after(), page.limit(), Some(scope))
                 .await?
         }
         None => app.store.keys(page.after(), page.limit()).await?,
-    }))
+    };
+    if page.scope.as_deref() == Some("agent") {
+        for key in &mut keys.items {
+            let active = key["id"]
+                .as_str()
+                .is_some_and(|id| app.agent_streams.active(id));
+            key["subscribed"] = Value::Bool(active);
+        }
+    }
+    Ok(Json(keys))
 }
 
 #[derive(Serialize)]
@@ -571,10 +591,14 @@ pub async fn add_key(
         || input.name.len() > 128
         || input.scopes.is_empty()
         || input.scopes.len() > 4
-        || input
-            .scopes
-            .iter()
-            .any(|scope| !matches!(scope.as_str(), "send" | "subscribe" | "interact" | "admin"))
+        || (input.scopes.iter().any(|s| s == "agent")
+            && (input.scopes.len() != 1 || input.topic_prefix.is_some()))
+        || input.scopes.iter().any(|scope| {
+            !matches!(
+                scope.as_str(),
+                "send" | "subscribe" | "interact" | "admin" | "agent"
+            )
+        })
         || input.expires_at.is_some_and(|value| value <= now_ms())
         || input
             .topic_prefix
@@ -614,6 +638,7 @@ pub async fn delete_key(
         return Err(ApiError::forbidden());
     }
     app.store.disable_key(&id).await?;
+    let _ = app.agent_events.send(id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -628,6 +653,7 @@ pub async fn rotate_key(
     }
     let (_, token) = new_token(Some(&id));
     app.store.rotate_key(&id, &hash(&token)).await?;
+    let _ = app.agent_events.send(id.clone());
     let key = app.store.key(&id).await?.view()?;
     Ok(Json(IssuedKey { token, key }))
 }

@@ -1,4 +1,10 @@
 {
+  "downloads.title": "客户端下载",
+  "downloads.close": "关闭",
+  "connection.device_name": "设备备注（可选）",
+  "routes.devices": "已配对客户端",
+  "routes.no_devices": "暂无可用客户端",
+  "routes.more_devices": "加载更多客户端",
   "connection.scan_login": "扫码登录",
   "connection.scan_hint": "拍下管理台生成的配对二维码，确认服务器后登录。",
   "connection.camera_failed": "无法打开相机，请检查相机权限，或导入配对链接。",

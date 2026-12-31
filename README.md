@@ -23,7 +23,7 @@ unset ANSER_BOOTSTRAP_PASSWORD
 
 访问 `http://127.0.0.1:8080/login` 登录，管理界面位于 `/admin`。同一 SQLite 数据库上的后续启动不会重置管理员。生产环境可用 HTTPS 反向代理，设置 `ANSER_PUBLIC_URL=https://anser.example.com` 生成移动端配对二维码。Docker 镜像使用持久卷保存数据库与主密钥文件。
 
-将 `/downloads` 分享给用户即可下载客户端，无需管理台账号。安装后可在管理台的「配对客户端」页面生成登录码。
+在登录页或「配对客户端」点击「客户端下载」即可展开下载面板，无需管理台账号。安装后可在管理台的「配对客户端」页面生成登录码。
 
 使用预构建镜像时，下载对应架构的归档，用 `docker load -i anser-docker-linux-amd64.tar.gz` 导入。导入的镜像标签为 `anser:<版本号>`。
 
@@ -60,6 +60,7 @@ ANSER_REQUIRE_WEB=1 cargo build --locked --release -p anser-server
 - [插件开发 Skill](.agents/skills/anser-plugin-authoring/SKILL.md)
 - [定时推送与市场发现](docs/scheduled-notifications.md)
 - [问询交互与 MCP](docs/interactions.md)
+- [AI 任务收件箱、MCP 订阅与设备定向投递](docs/agent-inbox.md)
 
 ## 界面截图
 

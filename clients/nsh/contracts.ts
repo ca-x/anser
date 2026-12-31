@@ -102,6 +102,7 @@ export interface ProxyProfileInput {
 }
 
 export interface Target {
+  inbox_clients?: string[];
   inbox_users?: string[];
   inbox_speech?: boolean;
   channel?: string;

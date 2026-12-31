@@ -1,3 +1,4 @@
+import { Downloads } from "../components/Downloads";
 import { t } from "nsh/i18n";
 import { AboutContent } from "./About";
 import { Camera } from "nsh-extra";
@@ -58,6 +59,7 @@ export function Connection(props: {
   const verificationCode = signal("");
   const challenge = signal(false);
   const link = signal("");
+  const deviceName = signal("");
   const pair = signal<Pairing | undefined>(undefined);
   const showAbout = signal(false);
   const connect = operation();
@@ -137,6 +139,7 @@ export function Connection(props: {
       const withCode = source !== "credentials";
       const invitation = source === "camera" ? await scanPairing() : withCode ? pair() : undefined;
       if (!connect.live()) return;
+      if (source === "camera" && invitation) { usePairing(invitation); return; }
       if (withCode ? !invitation?.code : !canSubmit()) return;
       const loginMethod = invitation ? "pairing" : method();
       const origin = validateOrigin(invitation?.origin ?? address());
@@ -164,7 +167,7 @@ export function Connection(props: {
         pending = publicApi;
         const signed = await (
           pairingCode
-            ? publicApi.exchange(pairingCode)
+            ? publicApi.exchange(pairingCode, deviceName())
             : publicApi.login(loginName, loginPassword, loginCode)
         )
           .catch((error: unknown) => {
@@ -412,6 +415,7 @@ export function Connection(props: {
                   <Hint>{props.servers.label(pair()!.origin)}</Hint>
                 </If>
               </View>
+              <Field label={t("connection.device_name")} value={deviceName()} onChange={deviceName.set} disabled={connect.busy()} />
               <Hint>{t("connection.confirm_that_you_trust_this_server")}</Hint>
               <Action
                 label={t("connection.connect_using_pairing_code")}
@@ -432,6 +436,7 @@ export function Connection(props: {
           <View class="flex-row flex-wrap items-center justify-center gap-x-2">
             <Action label={t("connection.import_connection_link")} kind="quiet" disabled={connect.busy()}
               onPress={() => { connect.problem.set(""); screen.set("import"); }} />
+            <Downloads />
             <Action label={t("servers.manage")} accessibilityLabel={t("servers.title")} kind="quiet" disabled={connect.busy()}
               onPress={() => screen.set("servers")} />
           </View>

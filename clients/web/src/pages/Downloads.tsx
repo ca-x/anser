@@ -1,8 +1,8 @@
 import { EuiBadge, EuiButton, EuiButtonEmpty, EuiLink } from "@elastic/eui";
 import { QRCodeCanvas } from "qrcode.react";
-import { PageTitle } from "../components/Common";
-import { PreferenceMenu, useT } from "../preferences";
-import logo from "../assets/logo.png";
+import { Drawer } from "../components/Common";
+import { useT } from "../preferences";
+import { useState } from "react";
 import "./downloads.css";
 
 const release = "https://github.com/ca-x/anser/releases/latest";
@@ -33,12 +33,15 @@ function currentSystem() {
   if (/Linux/.test(ua)) return "Linux";
 }
 
-export default function Downloads({ standalone = false }: { standalone?: boolean }) {
+export function DownloadButton() {
   const t = useT();
+  const [open, setOpen] = useState(false);
   const system = currentSystem();
-  const content = <div className="downloads">
-    <PageTitle title={t("客户端下载")} description={t("安装包来自 GitHub 最新正式版，请按设备架构选择。")}
-      action={!standalone && <EuiButtonEmpty href="/admin/pair">{t("配对客户端")}</EuiButtonEmpty>} />
+  return <>
+    <EuiButtonEmpty iconType="download" onClick={() => setOpen(true)}>{t("客户端下载")}</EuiButtonEmpty>
+    {open && <Drawer title={t("客户端下载")} size="s" close={() => setOpen(false)}>
+    <div className="downloads stack">
+    <p>{t("安装包来自 GitHub 最新正式版，请按设备架构选择。")}</p>
     <div className="download-list">
       {platforms.map(({ name, files, hint }) => <details key={name} open={system === name}>
         <summary>{name} {system === name && <EuiBadge color="hollow">{t("当前系统")}</EuiBadge>}</summary>
@@ -61,14 +64,7 @@ export default function Downloads({ standalone = false }: { standalone?: boolean
       <EuiLink href={`${release}/download/SHA256SUMS`}>SHA256SUMS</EuiLink>
     </details>
     <EuiLink href={release} target="_blank" rel="noopener noreferrer">{t("查看版本说明")}</EuiLink>
-  </div>;
-  if (!standalone) return content;
-  return <main className="workspace downloads-public">
-    <div className="downloads-bar">
-      <img src={logo} alt="Anser" width="44" height="44" />
-      <EuiButtonEmpty href="/login">{t("返回登录")}</EuiButtonEmpty>
-      <PreferenceMenu />
     </div>
-    {content}
-  </main>;
+    </Drawer>}
+  </>;
 }

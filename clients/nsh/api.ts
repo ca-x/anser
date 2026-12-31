@@ -249,8 +249,8 @@ export class AnserApi {
     });
   }
 
-  exchange(code: string) {
-    return this.request<SignIn>("/auth/pair/exchange", "POST", { code });
+  exchange(code: string, name?: string) {
+    return this.request<SignIn>("/auth/pair/exchange", "POST", { code, name: name?.trim() || undefined });
   }
 
   me(signal?: AbortSignal) {
@@ -329,7 +329,7 @@ export class AnserApi {
   readInbox(id: number) {
     return this.request<void>(`/inbox/${id}/read`, "POST");
   }
-  sendInbox(recipient: string | string[], message: Message, idempotencyKey: string, speech = false) {
+  sendInbox(recipient: string | string[] | { clients: string[] }, message: Message, idempotencyKey: string, speech = false) {
     if (speech) {
       return this.request<{ message_id: string }>("/speech/send", "POST", {
         destination: { kind: "inbox", username: recipient },
@@ -510,6 +510,12 @@ export class AnserApi {
   }
   routes(cursor?: string | null, signal?: AbortSignal) {
     return this.request<Page<NamedRoute>>(pagePath("/routes", cursor), "GET", undefined, signal);
+  }
+  async clients(cursor?: string | null, signal?: AbortSignal): Promise<Page<User & { enabled: boolean }>> {
+    const page = await this.request<Page<{ id: string; username: string; name: string; enabled: boolean; expires_at: number }>>(
+      pagePath("/auth/paired-clients", cursor), "GET", undefined, signal);
+    return { ...page, items: page.items.map(item => ({ id: item.id, admin: false,
+      username: `${item.username} · ${item.name} · ${item.id.slice(-6)}`, enabled: item.enabled && item.expires_at > Date.now() })) };
   }
   recipients(cursor?: string | null, signal?: AbortSignal) {
     return this.request<Page<User & { enabled: boolean }>>(pagePath("/users", cursor), "GET", undefined, signal);

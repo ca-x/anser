@@ -1,6 +1,7 @@
 import type { Message, Receipt } from "./api";
 
 export interface SendDraft {
+  devices?: boolean;
   inbox: boolean;
   speech: boolean;
   recipient: string[];

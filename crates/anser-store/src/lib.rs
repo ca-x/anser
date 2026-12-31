@@ -195,6 +195,7 @@ mod tests {
     }
 }
 
+pub mod agent_tasks;
 pub mod history;
 pub mod interactions;
 pub mod manage;

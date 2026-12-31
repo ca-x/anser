@@ -1,7 +1,4 @@
-.workspace.downloads-public { max-width: 880px; }
 .downloads { max-width: 760px; color: var(--ink); }
-.downloads-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 28px; }
-.downloads-bar img { margin-inline-end: auto; }
 .download-list { border: 1px solid var(--rule); border-radius: var(--surface-radius); background: var(--surface); }
 .download-list > details { padding-inline: clamp(12px, 3vw, 24px); }
 .download-list > details + details { border-top: 1px solid var(--rule); }

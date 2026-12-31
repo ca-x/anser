@@ -9,6 +9,7 @@ export function InboxRecipients(props: {
   users: ReturnType<typeof paged<User & { enabled: boolean }>>;
   selected: string[];
   onChange: (ids: string[]) => void;
+  devices?: boolean;
   byName?: boolean;
   disabled?: boolean;
 }) {
@@ -24,10 +25,10 @@ export function InboxRecipients(props: {
     return Array.from(result, ([id, label]) => ({ id, label }));
   }
   return <View class="gap-2">
-    <Field label={t("routes.users")} value={search()} onChange={search.set} disabled={props.disabled} />
+    <Field label={t(props.devices ? "routes.devices" : "routes.users")} value={search()} onChange={search.set} disabled={props.disabled} />
     <SelectionTags items={options()} selected={props.selected} disabled={props.disabled}
       onToggle={id => props.onChange(props.selected.includes(id) ? props.selected.filter(v => v !== id) : [...props.selected, id])} />
-    <If when={!options().length && !props.users.loading()}><Hint>{t("routes.no_users")}</Hint></If>
-    <If when={props.users.next()}><Action label={t("routes.more_users")} disabled={props.users.loading()} onPress={props.users.more} /></If>
+    <If when={!options().length && !props.users.loading()}><Hint>{t(props.devices ? "routes.no_devices" : "routes.no_users")}</Hint></If>
+    <If when={props.users.next()}><Action label={t(props.devices ? "routes.more_devices" : "routes.more_users")} disabled={props.users.loading()} onPress={props.users.more} /></If>
   </View>;
 }

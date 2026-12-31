@@ -51,6 +51,5 @@ test("keeps keyboard navigation reachable on a narrow screen and names each page
   assert.equal(await navigation.count(), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await menu.click();
-  await navigation.getByRole("link", { name: "Client downloads" }).click();
-  await page.locator('main a[href="/admin/pair"]').waitFor();
+  assert.equal(await navigation.getByRole("link", { name: "Client downloads" }).count(), 0);
 });

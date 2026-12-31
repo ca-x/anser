@@ -4727,3 +4727,273 @@ async fn custom_voices_require_admin_and_protect_the_saved_voice() {
         )
         .await;
 }
+
+#[tokio::test]
+async fn agent_inbox_stream_poll_batch_and_fencing() {
+    let temp = tempfile::tempdir().unwrap();
+    let server = Server::start(&temp.path().join("anser.sqlite3"));
+    let admin = server.login(BOOTSTRAP_USER, BOOTSTRAP_PASSWORD).await;
+    let issue = |name| {
+        server.json::<Value>(
+            Method::POST,
+            "/v1/api-keys",
+            Some(&admin),
+            json!({"name":name,"scopes":["agent"]}),
+            StatusCode::CREATED,
+        )
+    };
+    let a = issue("a").await;
+    let b = issue("b").await;
+    let a = json_string(&a, "token");
+    let b = json_string(&b, "token");
+    let aid = &a[..32];
+    let bid = &b[..32];
+    let uri = "anser://inbox/tasks";
+    let mut stream=server.request(Method::POST,"/mcp",Some(a)).timeout(Duration::from_secs(20))
+    .header("Accept","application/json, text/event-stream").header("Mcp-Method","subscriptions/listen").header("MCP-Protocol-Version","2026-07-28")
+    .json(&json!({"jsonrpc":"2.0","id":12,"method":"subscriptions/listen","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}},"notifications":{"resourceSubscriptions":[uri]}}})).send().await.unwrap();
+    if !stream.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .starts_with("text/event-stream")
+    {
+        panic!("{}", stream.text().await.unwrap())
+    }
+    async fn invalidation(stream: &mut reqwest::Response) {
+        let mut data = String::new();
+        while !data.contains("notifications/resources/updated") {
+            let chunk = stream.chunk().await.unwrap().expect("stream ended");
+            data.push_str(&String::from_utf8_lossy(&chunk));
+        }
+        assert!(data.contains("anser://inbox/tasks"));
+        assert!(!data.contains("secret task"));
+    }
+    invalidation(&mut stream).await;
+    let post = |ids: Value| {
+        server
+            .request(Method::POST, "/v1/agent-tasks", Some(&admin))
+            .header("Idempotency-Key", "test-batch")
+            .json(&json!({"agent_ids":ids,"title":"secret task"}))
+            .send()
+    };
+    assert_eq!(
+        post(json!([aid, "zzz"])).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    let empty: Value = server.get("/v1/agent-tasks", Some(a)).await;
+    assert_eq!(empty["items"], json!([]));
+    let poll = server
+        .request(Method::GET, "/v1/agent-tasks?wait_seconds=10", Some(b))
+        .send();
+    let (page, assigned) = tokio::join!(poll, async {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        post(json!([aid, bid, aid])).await.unwrap()
+    });
+    let tasks: Value = checked_json(assigned, StatusCode::CREATED).await;
+    assert_eq!(tasks.as_array().unwrap().len(), 2);
+    let page: Value = checked_json(page.unwrap(), StatusCode::OK).await;
+    assert_eq!(page["items"][0]["agent_id"], bid);
+    invalidation(&mut stream).await;
+    let retry: Value =
+        checked_json(post(json!([bid, aid])).await.unwrap(), StatusCode::CREATED).await;
+    assert_eq!(retry, tasks);
+    assert_eq!(
+        post(json!([bid])).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    let read: Value = checked_json(
+        server
+            .request(Method::POST, "/mcp", Some(a))
+            .header("Accept", "application/json, text/event-stream")
+            .json(&json!({"jsonrpc":"2.0","id":13,"method":"resources/read","params":{"uri":uri}}))
+            .send()
+            .await
+            .unwrap(),
+        StatusCode::OK,
+    )
+    .await;
+    let own: Value =
+        serde_json::from_str(read["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(own["items"].as_array().unwrap().len(), 1);
+    assert_eq!(own["items"][0]["agent_id"], aid);
+    let id = &own["items"][0]["id"];
+    let claim = |token| {
+        server
+            .request(Method::POST, "/v1/agent-tasks/claim", Some(token))
+            .json(&json!({"id":id}))
+            .send()
+    };
+    assert_eq!(claim(b).await.unwrap().status(), StatusCode::NOT_FOUND);
+    let (x, y) = tokio::join!(claim(a), claim(a));
+    let (mut x, mut y) = (x.unwrap(), y.unwrap());
+    if !x.status().is_success() {
+        std::mem::swap(&mut x, &mut y)
+    }
+    assert_eq!(y.status(), StatusCode::NOT_FOUND);
+    let granted: Value = checked_json(x, StatusCode::OK).await;
+    let cancel = format!("/v1/agent-tasks/{}/cancel", id.as_str().unwrap());
+    assert!(
+        server
+            .request(Method::POST, &cancel, Some(&admin))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_success()
+    );
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/agent-tasks/report",
+            Some(a),
+            json!({"id":id,"lease":granted["lease"],"status":"completed"}),
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+
+    let keys: Value = server.get("/v1/api-keys?scope=agent", Some(&admin)).await;
+    assert!(
+        keys["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|k| k["id"] == aid && k["subscribed"] == true)
+    );
+    let history: Value = server.get("/v1/agent-tasks?limit=1", Some(&admin)).await;
+    assert_eq!(history["items"].as_array().unwrap().len(), 1);
+    let rotate = format!("/v1/api-keys/{aid}/rotate");
+    assert_eq!(
+        server
+            .request(Method::POST, &rotate, Some(&admin))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    tokio::time::timeout(Duration::from_secs(7), async {
+        while let Ok(Some(_)) = stream.chunk().await {}
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        server
+            .request(Method::GET, "/v1/agent-tasks", Some(a))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn paired_device_delivery_does_not_broadcast_to_sibling_sessions() {
+    let temp = tempfile::tempdir().unwrap();
+    let server = Server::start(&temp.path().join("anser.sqlite3"));
+    let admin = server.login(BOOTSTRAP_USER, BOOTSTRAP_PASSWORD).await;
+    let mut sessions = vec![];
+    for name in ["Laptop", "Phone"] {
+        let link: Value = server
+            .json(
+                Method::POST,
+                "/v1/auth/pair",
+                Some(&admin),
+                json!({"server":server.url("/")}),
+                StatusCode::OK,
+            )
+            .await;
+        let code = reqwest::Url::parse(json_string(&link, "url"))
+            .unwrap()
+            .query_pairs()
+            .find_map(|(k, v)| (k == "code").then_some(v.into_owned()))
+            .unwrap();
+        let session: Value = server
+            .json(
+                Method::POST,
+                "/v1/auth/pair/exchange",
+                None,
+                json!({"code":code,"name":name}),
+                StatusCode::OK,
+            )
+            .await;
+        sessions.push(json_string(&session, "token").to_owned());
+    }
+    let id = &sessions[0][..32];
+    let clients: Value = server.get("/v1/auth/paired-clients", Some(&admin)).await;
+    assert!(
+        clients["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|k| k["id"] == id && k["name"] == "Laptop")
+    );
+    let direct = json!({"recipient":{"clients":[id]},"body":"direct"});
+    let receipt: Value = server
+        .json(
+            Method::POST,
+            "/v1/inbox/send",
+            Some(&admin),
+            direct.clone(),
+            StatusCode::CREATED,
+        )
+        .await;
+    let _:Value=server.json(Method::POST,"/v1/routes",Some(&admin),json!({"name":"single","policy":{"targets":[{"channel":"inbox","inbox_clients":[id]}]}}),StatusCode::CREATED).await;
+    let routed: Value = server
+        .json(
+            Method::POST,
+            "/v1/routes/single/send?wait=true&timeout_ms=5000",
+            Some(&admin),
+            json!({"body":"routed"}),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(routed["status"], "success");
+    let inbox: Value = server.get("/v1/inbox", Some(&sessions[0])).await;
+    assert_eq!(inbox["items"].as_array().unwrap().len(), 2);
+    let read = format!("/v1/inbox/{}/read", receipt["id"]);
+    for other in [&sessions[1], &admin] {
+        let inbox: Value = server.get("/v1/inbox", Some(other)).await;
+        assert_eq!(inbox["items"], json!([]));
+        assert_eq!(
+            server
+                .request(Method::POST, &read, Some(other))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert_eq!(
+        server
+            .request(Method::POST, &read, Some(&sessions[0]))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        server
+            .request(
+                Method::DELETE,
+                &format!("/v1/auth/paired-clients/{id}"),
+                Some(&admin)
+            )
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/inbox/send",
+            Some(&admin),
+            direct,
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+}

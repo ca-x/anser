@@ -23,7 +23,7 @@ unset ANSER_BOOTSTRAP_PASSWORD
 
 Sign in at `http://127.0.0.1:8080/login` to open the console at `/admin`. Starting the server again with the same SQLite database preserves the administrator. For a deployment behind an HTTPS reverse proxy, set `ANSER_PUBLIC_URL=https://anser.example.com` so pairing codes use that address. The Docker volume holds the database and its master key file.
 
-Share `/downloads` for client downloads without a console account. After installation, generate a sign-in code under **Pair a client** in the console.
+Open **Client downloads** on the login or pairing screen. No console account is required. After installation, generate a sign-in code under **Pair a client** in the console.
 
 To use a prebuilt image, download the archive for your architecture and import it with `docker load -i anser-docker-linux-amd64.tar.gz`. The imported image is tagged `anser:<version>`.
 
@@ -60,6 +60,7 @@ Users can turn on two-factor authentication in their account security settings. 
 - [Plugin authoring skill](.agents/skills/anser-plugin-authoring/SKILL.md)
 - [Scheduled notifications and discovery](docs/scheduled-notifications.md)
 - [User interactions and MCP](docs/interactions.md)
+- [Agent inbox, MCP subscriptions and paired-device delivery (Chinese)](docs/agent-inbox.md)
 
 ## Screenshots
 

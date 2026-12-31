@@ -18,7 +18,8 @@ test("public downloads work without a session and disclose release assets on dem
     if (path.startsWith("/assets/anser/")) return route.fulfill({ path: fileURLToPath(new URL(path.slice("/assets/anser/".length), dist)) });
     return route.fulfill({ status: 404 });
   });
-  await page.goto(site + "/downloads");
+  await page.goto(site + "/login");
+  await page.getByRole("button", { name: "Client downloads" }).click();
   await page.getByRole("heading", { name: "Client downloads" }).waitFor();
   assert.deepEqual(await page.locator("details[open] > summary").allTextContents(), ["Android Your system"]);
   assert.equal(await page.locator("canvas").isVisible(), false);
@@ -33,6 +34,7 @@ test("public downloads work without a session and disclose release assets on dem
     .map(file => `https://github.com/ca-x/anser/releases/latest/download/${file}`));
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(api, []);
-  await page.getByRole("link", { name: "Back to sign-in" }).click();
-  await page.locator('a[href="/downloads"]').waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".downloads").waitFor({ state: "hidden" });
+  assert.equal(page.url(), site + "/login");
 });

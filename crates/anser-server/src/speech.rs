@@ -86,9 +86,16 @@ pub(crate) async fn send(
     }
     let external = match &input.destination {
         Destination::Inbox { username } => {
-            for name in username.names()? {
-                if !app.store.user_named(name).await?.enabled {
+            let names = username.names()?;
+            if let crate::api::Recipients::Devices { clients } = username {
+                if !app.store.enabled_inbox_clients(clients).await? {
                     return Err(anser_store::DataError::Missing.into());
+                }
+            } else {
+                for name in names {
+                    if !app.store.user_named(name).await?.enabled {
+                        return Err(anser_store::DataError::Missing.into());
+                    }
                 }
             }
             false
@@ -125,6 +132,7 @@ pub(crate) async fn send(
                 identity.user.as_ref().map(|user| user.username.as_str()),
                 &username.names()?,
                 InboxSpeech {
+                    devices: matches!(username, crate::api::Recipients::Devices { .. }),
                     message: &message,
                     speech: Some(speech),
                 },

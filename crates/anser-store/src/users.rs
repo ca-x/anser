@@ -63,6 +63,7 @@ pub struct PairedClient {
 }
 
 pub struct InboxSpeech<'a> {
+    pub devices: bool,
     pub message: &'a Message,
     pub speech: Option<crate::speech::SpeechWrite>,
 }
@@ -227,7 +228,7 @@ impl Store {
 
     pub async fn paired_clients(&self, after: &str, limit: u32) -> Result<Page<PairedClient>> {
         let mut clients = sqlx::query_as::<_, PairedClient>(
-            "SELECT k.id,k.name,u.username,u.id AS user_id,k.created_at,k.last_used_at,k.expires_at,k.enabled
+            "SELECT k.id,k.name,u.username,u.id AS user_id,k.created_at,k.last_used_at,k.expires_at,(k.enabled AND u.enabled) AS enabled
              FROM api_keys k JOIN users u ON u.id=k.user_id
              WHERE k.paired=1 AND k.session=1 AND (?='' OR (k.created_at,k.id)<(SELECT created_at,id FROM api_keys WHERE id=?))
              ORDER BY k.created_at DESC,k.id DESC LIMIT ?"
@@ -272,6 +273,7 @@ impl Store {
     pub async fn exchange_pair(
         &self,
         code_hash: &[u8],
+        device_name: &str,
         id: &str,
         hash: &[u8],
         expiry: i64,
@@ -288,7 +290,7 @@ impl Store {
         .ok_or(DataError::Missing)?;
         let user = session(&mut tx, id, hash, &user, expiry, None).await?;
         sqlx::query("UPDATE api_keys SET paired=1,name=? WHERE id=?")
-            .bind(name)
+            .bind(if name.is_empty() { device_name } else { &name })
             .bind(id)
             .execute(&mut *tx)
             .await?;
@@ -298,6 +300,7 @@ impl Store {
 
     pub async fn inbox(
         &self,
+        key_id: &str,
         user_id: &str,
         after: Option<i64>,
         limit: u32,
@@ -306,13 +309,16 @@ impl Store {
             "SELECT i.id,i.from_username,i.topic,i.title,i.body,i.format,i.created_at,i.read_at,
               '/v1/speech/audio/' || audio.token || '.mp3' AS audio_path, a.id AS interaction_id
              FROM inbox i LEFT JOIN interactions a ON a.inbox_id=i.id
-             LEFT JOIN notification_audio audio ON i.include_audio=1 AND i.message_id=audio.message_id
+             LEFT JOIN notification_audio audio ON i.include_audio=1 AND COALESCE(i.message_id,i.client_message_id)=audio.message_id
              AND audio.expires_at>",
         );
         values
             .push_bind(now_ms())
             .push(" WHERE i.user_id=")
-            .push_bind(user_id);
+            .push_bind(user_id)
+            .push(" AND (i.client_id IS NULL OR i.client_id=")
+            .push_bind(key_id)
+            .push(")");
         if let Some(after) = after {
             values
                 .push(" AND i.id>")
@@ -338,15 +344,21 @@ impl Store {
         Ok(Page { items, next_cursor })
     }
 
-    pub async fn read_inbox(&self, user_id: &str, id: i64) -> Result<()> {
+    pub async fn read_inbox(&self, key_id: &str, user_id: &str, id: i64) -> Result<()> {
         let result =
-            sqlx::query("UPDATE inbox SET read_at=COALESCE(read_at,?) WHERE id=? AND user_id=?")
+            sqlx::query("UPDATE inbox SET read_at=COALESCE(read_at,?) WHERE id=? AND user_id=? AND (client_id IS NULL OR client_id=?)")
                 .bind(now_ms())
                 .bind(id)
-                .bind(user_id)
+                .bind(user_id).bind(key_id)
                 .execute(&self.0)
                 .await?;
         affected(result.rows_affected())
+    }
+
+    pub async fn enabled_inbox_clients(&self, ids: &[String]) -> Result<bool> {
+        let n:i64=sqlx::query_scalar("SELECT count(*) FROM paired_inbox_targets WHERE expires_at>? AND id IN (SELECT value FROM json_each(?))")
+            .bind(now_ms()).bind(serde_json::to_string(ids)?).fetch_one(&self.0).await?;
+        Ok(n > 0 && n == ids.len() as i64)
     }
 
     pub async fn enabled_inbox_users(&self, ids: &[String]) -> Result<bool> {
@@ -373,6 +385,7 @@ impl Store {
             sender,
             &[recipient],
             InboxSpeech {
+                devices: false,
                 message,
                 speech: None,
             },
@@ -391,7 +404,11 @@ impl Store {
         idempotency_key: Option<&str>,
         retention_ms: i64,
     ) -> Result<InboxReceipt> {
-        let InboxSpeech { message, speech } = input;
+        let InboxSpeech {
+            message,
+            speech,
+            devices,
+        } = input;
         // Published messages use the raw validated key. Spaces cannot occur in a client key.
         let prefix = if speech.is_some() {
             "inbox speech"
@@ -421,7 +438,11 @@ impl Store {
             key_id,
             sender,
             recipient,
-            InboxSpeech { message, speech },
+            InboxSpeech {
+                message,
+                speech,
+                devices,
+            },
             now,
             retention_ms,
         )
@@ -451,20 +472,26 @@ pub(crate) async fn enqueue_inbox(
     now: i64,
     retention_ms: i64,
 ) -> Result<InboxReceipt> {
-    let InboxSpeech { message, speech } = input;
+    let InboxSpeech {
+        message,
+        speech,
+        devices,
+    } = input;
     let body = serde_json::to_string(message)?;
     let format = serde_json::to_value(message.format)?;
     let message_id = new_id();
     sqlx::query("INSERT INTO messages(id,key_id,body,request,status,inbox_deliveries,inbox_recipient,created_at,retain_until)
         VALUES(?1,?2,?3,?3,'success',?4,?5,?6,?7)")
-        .bind(&message_id).bind(key_id).bind(body).bind(recipient.len() as i64).bind(match recipient { [one]=>Some(*one), _=>None }).bind(now).bind(now.saturating_add(retention_ms))
+        .bind(&message_id).bind(key_id).bind(body).bind(recipient.len() as i64).bind(match recipient { [one] if !devices=>Some(*one), _=>None }).bind(now).bind(now.saturating_add(retention_ms))
         .execute(&mut *tx).await?;
     if let Some(speech) = speech {
         speech.insert(tx, &message_id, now, retention_ms).await?;
     }
     let ids: Vec<i64> = sqlx::query_scalar(
+        if devices {"INSERT INTO inbox(user_id,client_id,client_message_id,from_username,title,body,format,created_at)
+        SELECT user_id,id,?1,?2,?3,?4,?5,?6 FROM paired_inbox_targets WHERE id IN (SELECT value FROM json_each(?7)) AND expires_at>?6 RETURNING inbox.id"} else {
         "INSERT INTO inbox(user_id,message_id,from_username,title,body,format,created_at)
-        SELECT id,?,?,?,?,?,? FROM users WHERE username IN (SELECT value FROM json_each(?)) AND enabled=1 RETURNING id",
+        SELECT id,?,?,?,?,?,? FROM users WHERE username IN (SELECT value FROM json_each(?)) AND enabled=1 RETURNING id"},
     )
     .bind(&message_id)
     .bind(sender)

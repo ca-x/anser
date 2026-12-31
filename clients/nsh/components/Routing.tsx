@@ -231,6 +231,7 @@ export function Targets(props: {
   title?: string;
   emptyLabel?: string;
   allowOverrides?: boolean;
+  clients?: ReturnType<typeof paged<User & { enabled: boolean }>>;
   users?: ReturnType<typeof paged<User & { enabled: boolean }>>;
   onEditing?: (editing: boolean) => void;
 }) {
@@ -242,16 +243,17 @@ export function Targets(props: {
   const advanced = signal(false);
   const selected = signal<string[]>([]);
   const speech = signal(false);
-  const inbox = () => channel() === "inbox";
+  const devices = () => channel() === "devices";
+  const inbox = () => channel() === "inbox" || devices();
   const username = (id: string) => props.users?.items().find(u => u.id === id)?.username ?? id;
   function edit(index = -1) {
     const row = props.targets[index];
     editing.set(index);
-    channel.set(row?.channel ?? ""); account.set(row?.account_id ?? "");
+    channel.set(row?.inbox_clients ? "devices" : row?.channel ?? ""); account.set(row?.account_id ?? "");
     tagText.set(row?.tag_selector?.join(", ") ?? "");
     weight.set(row?.weight?.toString() ?? ""); priority.set(row?.priority?.toString() ?? "");
     advanced.set(Boolean(weight() || priority() || tagText()));
-    selected.set(row?.inbox_users ?? []); speech.set(Boolean(row?.inbox_speech));
+    selected.set(row?.inbox_clients ?? row?.inbox_users ?? []); speech.set(Boolean(row?.inbox_speech));
     choose.set(true); props.onEditing?.(true);
   }
   function close() { choose.set(false); props.onEditing?.(false); }
@@ -276,7 +278,10 @@ export function Targets(props: {
     const target: Target = {};
     if (channel()) target.channel = channel();
     if (inbox()) {
-      target.inbox_users = selected(); target.inbox_speech = speech();
+      target.channel = "inbox";
+      if (devices()) target.inbox_clients = selected();
+      else target.inbox_users = selected();
+      target.inbox_speech = speech();
     } else {
       if (account()) target.account_id = account();
       const tags = tagsFrom(tagText());
@@ -299,7 +304,7 @@ export function Targets(props: {
       <Each of={props.targets} key={(target) => JSON.stringify(target)}>
         {(target, index) => (
           <RecordRow
-            title={target().channel === "inbox" ? t("routes.personal") : selectorTitle(
+            title={target().inbox_clients ? t("routes.devices") : target().channel === "inbox" ? t("routes.personal") : selectorTitle(
               target(),
               props.accounts.find((item) => item.id === target().account_id)
                 ?.name,
@@ -312,6 +317,7 @@ export function Targets(props: {
                 : undefined,
             )}
             subtitle={[
+              target().inbox_clients?.map(id => props.clients?.items().find(item => item.id === id)?.username ?? id).join(", "),
               target().inbox_users?.map(username).join(", "),
               target().inbox_speech ? t("routes.speech") : "",
               target().weight == null
@@ -376,6 +382,7 @@ export function Targets(props: {
             value={channel()}
             items={[
               { value: "", title: t("routing.any_channel") },
+              ...(props.clients ? [{ value: "devices", title: t("routes.devices") }] : []),
               ...(props.users ? [{ value: "inbox", title: t("routes.personal") }] : []),
               ...props.channels.filter((entry) => entry.egress_enabled !== false).map((entry) => ({
                 value: entry.id,
@@ -383,12 +390,13 @@ export function Targets(props: {
               })),
             ]}
             onChange={(value) => {
+              selected.set([]); speech.set(false);
               channel.set(value ?? "");
               account.set("");
             }}
           />
           <If when={inbox()}>
-            <If when={props.users}>{(users) => <InboxRecipients users={users()} selected={selected()} onChange={selected.set} />}</If>
+            <If when={devices() ? props.clients : props.users}>{(users) => <InboxRecipients devices={devices()} users={users()} selected={selected()} onChange={selected.set} />}</If>
             <Toggle label={t("routes.speech")} checked={speech()} onChange={speech.set} />
           </If>
           <If when={!inbox()}><Choice

@@ -48,7 +48,7 @@ Use `:::buttons` for immediate responses and `:::input` for a text field. Text c
 
 ## MCP
 
-Copy the server address in **Administration → MCP**. Configure a Streamable HTTP connection to `https://your-anser.example/mcp` with `Authorization: Bearer <key>`. To use a hostname other than localhost, set `ANSER_PUBLIC_URL` to the server's external origin. Requests use stateless MCP.
+Copy the server address in **Administration → MCP**. Configure a Streamable HTTP connection to `https://your-anser.example/mcp` with `Authorization: Bearer <key>`. To use a hostname other than localhost, set `ANSER_PUBLIC_URL` to the server's external origin. Interaction tools use stateless MCP. See [agent inbox](agent-inbox.md) for the separate agent token, resource subscriptions and polling.
 
 - `ask_user` takes the same input as `POST /v1/interactions` and returns the question's ID immediately.
 - `get_interaction` reads that ID. Set `wait_seconds` to a number from 1 to 20 to wait for a reply. When a recipient submits, Anser wakes the waiting call after storing the answer. If the connection closes, use the same ID to read it again.

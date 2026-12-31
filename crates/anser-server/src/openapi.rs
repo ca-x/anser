@@ -38,6 +38,26 @@ pub async fn document(
             &["POST / Disable TOTP with the current password and a code"],
         ),
         (
+            "/v1/agent-tasks",
+            &[
+                "GET / List assigned tasks or administrator history",
+                "POST / Assign an AI task",
+            ],
+        ),
+        (
+            "/v1/agent-tasks/claim",
+            &["POST / Claim a task for five minutes"],
+        ),
+        (
+            "/v1/agent-tasks/report",
+            &["POST / Renew a lease or submit results"],
+        ),
+        (
+            "/v1/agent-tasks/{id}",
+            &["GET / Read a task including final result"],
+        ),
+        ("/v1/agent-tasks/{id}/cancel", &["POST / Cancel a task"]),
+        (
             "/v1/auth/paired-clients",
             &["GET / List paired clients and their associated users"],
         ),
@@ -349,6 +369,7 @@ pub async fn document(
                 && matches!(
                     path,
                     "/v1/accounts"
+                        | "/v1/agent-tasks"
                         | "/v1/routes"
                         | "/v1/route-names"
                         | "/v1/topics"
@@ -367,6 +388,9 @@ pub async fn document(
                     json!({"name":"cursor","in":"query","schema":{"type":"string"}}),
                     json!({"name":"limit","in":"query","schema":{"type":"integer","minimum":1,"maximum":100}}),
                 ]);
+            }
+            if path == "/v1/agent-tasks" {
+                method_params.push(if method=="GET" {json!({"name":"wait_seconds","in":"query","description":"Agent only; first page, wait when empty.","schema":{"type":"integer","minimum":0,"maximum":20}})} else {json!({"name":"Idempotency-Key","in":"header","description":"Scoped to issuer while batch is retained.","schema":{"type":"string"}})});
             }
             if path == "/v1/plugins/market" {
                 method_params.extend([
@@ -639,6 +663,9 @@ fn request_schema(path: &str, method: &str) -> Option<&'static str> {
             Some("Publish")
         }
         ("POST", "/v1/templates") | ("PUT", "/v1/templates/{id}") => Some("TemplateInput"),
+        ("POST", "/v1/agent-tasks") => Some("Assignment"),
+        ("POST", "/v1/agent-tasks/claim") => Some("TaskId"),
+        ("POST", "/v1/agent-tasks/report") => Some("TaskReport"),
         ("POST", "/v1/interactions") => Some("InteractionInput"),
         ("POST", "/v1/inbox/{id}/interaction") => Some("InteractionReply"),
         ("POST", "/v1/inbox/send") => Some("InboxSend"),
@@ -742,6 +769,16 @@ fn success_schema(path: &str, method: &str) -> Option<(&'static str, Value)> {
         ("GET" | "PUT", "/v1/templates/{id}") => ("200", reference("Template")),
         ("GET", "/v1/messages") => ("200", page("MessageDetail")),
         ("GET", "/v1/messages/{id}") => ("200", reference("MessageDetail")),
+        ("GET", "/v1/agent-tasks") => ("200", page("AgentTask")),
+        ("GET", "/v1/agent-tasks/{id}")
+        | ("POST", "/v1/agent-tasks/report" | "/v1/agent-tasks/{id}/cancel") => {
+            ("200", reference("AgentTask"))
+        }
+        ("POST", "/v1/agent-tasks") => (
+            "201",
+            json!({"type":"array","items":reference("AgentTask")}),
+        ),
+        ("POST", "/v1/agent-tasks/claim") => ("200", reference("TaskClaim")),
         ("POST", "/v1/interactions") => ("201", reference("Interaction")),
         ("GET", "/v1/interactions/{id}") | ("POST", "/v1/inbox/{id}/interaction") => {
             ("200", reference("Interaction"))
@@ -777,8 +814,8 @@ fn schemas() -> Value {
     let delivery_status =
         json!({"type":"string","enum":["pending","sending","success","failed","dead","cancelled"]});
     let strings = json!({"type":"array","items":string});
-    let recipients = json!({"oneOf":[string,{"type":"array","items":string,"uniqueItems":true,"minItems":1,"maxItems":100}]});
-    let key_fields = json!({"name":string,"scopes":{"type":"array","items":{"type":"string","enum":["send","subscribe","admin"]}},"topic_prefix":string,"expires_at":time});
+    let recipients = json!({"oneOf":[{"type":"object","required":["clients"],"properties":{"clients":{"type":"array","items":string,"uniqueItems":true,"minItems":1,"maxItems":100}}},string,{"type":"array","items":string,"uniqueItems":true,"minItems":1,"maxItems":100}]});
+    let key_fields = json!({"name":string,"scopes":{"type":"array","items":{"type":"string","enum":["send","subscribe","admin","interact","agent"]}},"topic_prefix":string,"expires_at":time});
     let account_fields = json!({"name":string,"channel":string,"enabled":boolean,"tags":strings,"weight":integer,"priority":integer,"rate_limit":{"type":"integer","nullable":true,"minimum":1},"proxy_id":{"type":"string","nullable":true,"description":"Proxy profile used at delivery. Omit when updating to preserve the assignment. Null clears it."}});
     let mut account_in = account_fields.clone();
     account_in["config"] =
@@ -860,7 +897,7 @@ fn schemas() -> Value {
             },
             "TemplateInput":{"type":"object","required":["name","format"],"properties":template_fields},
             "Template":{"type":"object","required":["id","name","title","body","format","variables","shared","builtin","can_edit","created_at","updated_at"],"properties":template_output},
-            "Target":{"type":"object","properties":{"channel":string,"account_id":string,"inbox_users":strings,"inbox_speech":boolean,"tag_selector":strings,"priority":integer,"weight":integer}},
+            "Target":{"type":"object","properties":{"channel":string,"account_id":string,"inbox_clients":strings,"inbox_users":strings,"inbox_speech":boolean,"tag_selector":strings,"priority":integer,"weight":integer}},
             "Strategy":{"type":"object","properties":{"mode":mode,"retry":reference("Retry"),"success_criteria":success}},
             "NamedRoute":{"type":"object","required":["name","policy"],"properties":{"name":{"type":"string","maxLength":64},"policy":reference("Policy")}},
             "Policy":{"type":"object","properties":{"mode":mode,"targets":{"type":"array","items":reference("Target")},"retry":reference("Retry"),"success_criteria":success}},
@@ -889,6 +926,11 @@ fn schemas() -> Value {
             "GithubPlugin":{"type":"object","properties":{"full_name":string,"description":{"type":["string","null"]},"stargazers_count":integer}},
         }),
         json!({
+            "TaskId":{"type":"object","required":["id"],"properties":{"id":string}},
+            "AgentTask":{"type":"object","properties":{"id":string,"agent_id":string,"batch_id":string,"title":string,"body":string,"status":string,"lease_until":time,"result":string,"created_at":time,"updated_at":time}},
+            "Assignment":{"type":"object","required":["agent_ids","title"],"properties":{"agent_ids":{"type":"array","minItems":1,"maxItems":100,"items":string},"title":string,"body":string}},
+            "TaskReport":{"type":"object","required":["id","lease","status"],"properties":{"id":string,"lease":string,"status":{"enum":["running","completed","failed"]},"result":string}},
+            "TaskClaim":{"type":"object","properties":{"task":reference("AgentTask"),"lease":string}},
             "InteractionInput":{"type":"object","required":["recipient","title"],
                 "oneOf":[{"required":["mcd"]},{"required":["form"]}],
                 "properties":{"recipient":string,"title":string,"body":string,"mcd":string,"form":reference("InteractionForm"),
@@ -982,7 +1024,7 @@ fn schemas() -> Value {
             "PairedClient":{"type":"object","required":["id","name","username","user_id","created_at","last_used_at","expires_at","enabled"],"properties":{
                 "id":string,"name":string,"username":string,"user_id":string,"created_at":time,"last_used_at":{"type":"integer","format":"int64","nullable":true,"description":"UTC milliseconds since Unix epoch, or null when unused."},"expires_at":time,"enabled":boolean
             }},
-            "PairCode":{"type":"object","required":["code"],"properties":{"code":secret}},
+            "PairCode":{"type":"object","required":["code"],"properties":{"code":secret,"name":{"type":"string","maxLength":80}}},
             "PairResult":{"type":"object","properties":{"url":string,"expires_at":time}},
             "KeyInput":{"type":"object","required":["name","scopes"],"properties":key_fields},
             "ApiKey":{"type":"object","properties":key_out},

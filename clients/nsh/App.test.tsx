@@ -136,7 +136,7 @@ for (const method of ["deep link", "pasted link"] as const) {
       network: {
         ...baseNetwork(),
         [`POST ${endpoints}/auth/pair/exchange`]: ({ body }) => {
-          expect(JSON.parse(body ?? "{}")).toEqual({ code: pairingCode });
+          expect(JSON.parse(body ?? "{}")).toEqual(method === "deep link" ? { code: pairingCode, name: "Desk" } : { code: pairingCode });
           return { body: { token: "fixture-token", user } };
         },
       },
@@ -147,6 +147,7 @@ for (const method of ["deep link", "pasted link"] as const) {
       await app.press("预览服务器");
     }
     await app.waitFor("使用配对码连接");
+    if (method === "deep link") await app.type("label:设备备注（可选）", "Desk");
     expect(app.requests()).toEqual([]);
     app.onDialog(() => "连接此服务器");
     await app.press("使用配对码连接");
@@ -2349,6 +2350,7 @@ test("pages through routes and saves a shared voice inbox target", async () => {
       [`${endpoints}/routes`]: { body: page([{ name: "first", policy }], "cursor") },
       [`${endpoints}/routes?*`]: { body: page([{ name: "second", policy }]) },
       [`${endpoints}/users`]: { body: page([{ ...user, enabled: true }, { id: "u2", username: "bob", enabled: true }]) },
+      [`${endpoints}/auth/paired-clients`]: { body: page([{ id: "device1", name: "Desk", username: "alice", enabled: true, expires_at: 4102444800000 }]) },
       [`PUT ${endpoints}/routes/second`]: ({ body }) => {
         const input = JSON.parse(body ?? "{}");
         saved = input.targets;
@@ -2369,9 +2371,15 @@ test("pages through routes and saves a shared voice inbox target", async () => {
   await app.press("role:checkbox[bob]");
   await app.press("发送语音消息");
   await app.press("role:button[添加]");
+  await app.press("添加目标");
+  await app.press("label:渠道");
+  await app.press("已配对客户端");
+  await app.press("role:checkbox[alice · Desk · evice1]");
+  await app.press("role:button[添加]");
   await app.press("保存路由");
   await app.waitFor("新增路由");
-  expect(saved).toEqual([{ channel: "inbox", inbox_users: ["u1", "u2"], inbox_speech: true }]);
+  expect(saved).toEqual([{ channel: "inbox", inbox_users: ["u1", "u2"], inbox_speech: true },
+    { channel: "inbox", inbox_clients: ["device1"], inbox_speech: false }]);
 });
 
 test("mobile pairing falls back to link import without a camera or network requests", async () => {

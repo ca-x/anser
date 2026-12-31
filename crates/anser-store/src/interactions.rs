@@ -73,6 +73,7 @@ impl Store {
             input.sender,
             &[input.recipient],
             InboxSpeech {
+                devices: false,
                 message: input.message,
                 speech: None,
             },
