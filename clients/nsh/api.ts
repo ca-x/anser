@@ -337,6 +337,20 @@ export class AnserApi {
   patchInbox(ids: number[], patch: InboxPatch) {
     return this.request<void>("/inbox/state", "POST", { ids, ...patch });
   }
+  sentQuestions(cursor?: string | null, signal?: AbortSignal) {
+    return this.request<Page<InboxInteraction & { title: string; body: string; recipient: string; created_at: number }>>(
+      pagePath("/interactions", cursor), "GET", undefined, signal);
+  }
+  cancelQuestion(id: string) {
+    return this.request<Interaction>(`/interactions/${encodeURIComponent(id)}/cancel`, "POST");
+  }
+  receivedQuestion(id: string) {
+    return this.request<InboxInteraction & { inbox_id: number; created_at: number; title: string; body: string }>(`/answer/${id}`, "GET");
+  }
+  ask(recipient: string, title: string, body: string, controls: string, request_key: string, route?: string) {
+    const form = controls.trimStart().startsWith("{") ? { jsonforms: JSON.parse(controls) } : { mcd: controls };
+    return this.request<Interaction>("/interactions", "POST", { recipient, title, body, ...form, request_key, route: route || undefined });
+  }
   inboxInteraction(id: number, signal?: AbortSignal) {
     return this.request<InboxInteraction>(`/inbox/${id}/interaction`, "GET", undefined, signal);
   }

@@ -43,6 +43,9 @@ impl Identity {
     pub fn agent(&self) -> bool {
         !self.session && self.topic_prefix.is_none() && self.scopes == ["agent"]
     }
+    pub(crate) fn same_scopes(&self, scopes: &[String]) -> bool {
+        self.scopes == scopes
+    }
     pub fn allows(&self, scope: &str) -> bool {
         self.scopes
             .iter()

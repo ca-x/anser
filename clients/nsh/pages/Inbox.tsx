@@ -1,10 +1,11 @@
+import { QuestionFields } from "../components/QuestionFields";
 import { MessageBody, DraftTools } from "../components/MessageBody";
 import { Play, Reply } from "nsh-icon-kubai";
 import { t } from "nsh/i18n";
 import { Share } from "nsh-extra";
-import { announce, cleanup, computed, List, signal, Text, View, windowSize } from "nsh";
+import { effect, announce, cleanup, computed, List, signal, Text, View, windowSize } from "nsh";
 import { Input, InputGroup, InputGroupAddon, InputGroupButton, TabsTrigger } from "nsh-ui";
-import { messageFor, type AnserApi } from "../api";
+import { ApiError, messageFor, type AnserApi } from "../api";
 import type { Format, InboxInteraction, InboxItem, InteractionReply } from "../contracts";
 import { canPlaySpeech, speechBody, type SpeechPlayback } from "../components/Speech";
 import { filterInbox, type InboxState, type SystemNotifications } from "../inbox";
@@ -57,6 +58,8 @@ export function Inbox(props: {
     rows.sort((a, b) => b.created_at - a.created_at || b.id - a.id);
     return filterInbox(rows, state.folder(), state.search());
   });
+  const questions = computed(() => (unified() ? props.sources.flatMap(s => s.state.items()) : state.items()).filter(row => row.interaction_status && !row.archived));
+  const pendingCount = computed(() => questions().filter(item => item.interaction_status === "pending").length);
   const unreadRows = computed(() => matches().filter(row => row.read_at == null));
   const visible = computed(() => state.unreadOnly() ? unreadRows() : matches());
   const batch = operation();
@@ -80,6 +83,12 @@ export function Inbox(props: {
             onChange={(value) => state.folder.set(value)}>
             <TabsTrigger value="all" testID="filter-all">{t("common.all")}</TabsTrigger>
             <TabsTrigger value="unread" testID="filter-only" count={String(unreadRows().length)}>{t("inbox.unread")}</TabsTrigger>
+            <If when={state.folder() === "pending" || pendingCount() > 0}>
+              <TabsTrigger value="pending" testID="filter-pending" count={String(pendingCount())}>{t("inbox.pending")}</TabsTrigger>
+            </If>
+            <If when={state.folder() === "answered" || questions().some(row => row.interaction_status === "answered")}>
+              <TabsTrigger value="answered" testID="filter-answered">{t("inbox.answered")}</TabsTrigger>
+            </If>
             <If when={state.supportsState()}>
               <TabsTrigger value="starred" testID="filter-starred">{t("inbox.starred")}</TabsTrigger>
               <TabsTrigger value="archived" testID="filter-archived">{t("inbox.archive_folder")}</TabsTrigger>
@@ -130,7 +139,7 @@ export function Inbox(props: {
               return (
                 <MessageRow
                   title={title()}
-                  subtitle={[item().serverLabel, item().pinned ? t("inbox.pin") : "", item().starred ? t("inbox.starred") : "", sender(item())].filter(Boolean).join(" · ")}
+                  subtitle={[item().serverLabel, item().interaction_status === "pending" ? t("inbox.pending") : "", item().pinned ? t("inbox.pin") : "", item().starred ? t("inbox.starred") : "", sender(item())].filter(Boolean).join(" · ")}
                   time={listTime(item().created_at)}
                   unread={unread()}
                   divider={index() < visible().length - 1}
@@ -250,7 +259,7 @@ export function InboxDetail(props: {
               </View>
             </If>
             <If when={message().interaction_id}>
-              <InteractionControls api={props.api} id={props.id} />
+              <InteractionControls api={props.api} id={props.id} status={message().interaction_status} answered={() => props.state.items.update(rows => rows.map(row => row.id === props.id ? {...row, interaction_status: "answered"} : row))} />
             </If>
             <If when={message().read_at == null && action.problem()}>
               <Action
@@ -267,7 +276,20 @@ export function InboxDetail(props: {
   );
 }
 
-function InteractionControls(props: { api: AnserApi; id: number }) {
+function replyText(item: InboxInteraction, reply: InteractionReply) {
+  if (reply.kind === "text") return reply.text;
+  if (reply.kind === "form") {
+    const fields = item.form.jsonforms?.schema.properties;
+    return Object.entries(reply.data).map(([key, raw]) => {
+      const value = typeof raw === "boolean" ? t(raw ? "inbox.yes" : "inbox.no") : Array.isArray(raw) ? raw.join(", ") : String(raw);
+      return `${fields?.[key]?.title || key} · ${value}`;
+    }).join("\n");
+  }
+  const options = reply.kind === "action" ? item.form.buttons : item.form.select?.options;
+  return options?.find(option => option.value === reply.value)?.label ?? reply.value;
+}
+
+function InteractionControls(props: { api: AnserApi; id: number; status?: string; answered: () => void }) {
   const action = operation();
   const form = signal<InboxInteraction | undefined>(undefined);
   const note = signal("");
@@ -279,14 +301,31 @@ function InteractionControls(props: { api: AnserApi; id: number }) {
     form.set(await props.api.inboxInteraction(props.id, abort.signal));
   });
   const submit = (reply: InteractionReply) => void action.run(async () => {
-    const result = await props.api.replyToInteraction(props.id, reply);
+    const result = await props.api.replyToInteraction(props.id, reply).catch(async error => {
+      if (error instanceof ApiError && error.status === 409) {
+        const latest = await props.api.inboxInteraction(props.id, abort.signal);
+        if (action.live()) form.set(latest);
+        return;
+      }
+      throw error;
+    });
+    if (!result) return;
     const current = form();
     if (current && action.live()) {
       form.set({ ...current, ...result });
+      props.answered();
       announce(t("inbox.interaction_answered"));
     }
   });
   load();
+  effect(() => {
+    const current = form();
+    if (current?.status !== "pending") return;
+    if (props.status && props.status !== "pending") { load(); return; }
+    const timer = setTimeout(load, Math.max(1000, current.expires_at - Date.now() + 100));
+    cleanup(() => clearTimeout(timer));
+  });
+
 
   return <View class="gap-3 border-t border-border pt-4">
     <Problem message={action.problem()} />
@@ -296,9 +335,13 @@ function InteractionControls(props: { api: AnserApi; id: number }) {
       </If>
     }>
       {(value) => <If when={value().status === "pending"} else={
-        <Hint>{t(value().status === "answered" ? "inbox.interaction_answered" : "inbox.interaction_expired")}</Hint>
+        <View class="gap-1"><Hint>{t(value().status === "answered" ? "inbox.interaction_answered" : value().status === "cancelled" ? "inbox.cancelled" : "inbox.interaction_expired")}</Hint>
+          <If when={value().guest_reply}><Hint>{t("inbox.guest_reply")}</Hint></If>
+          <If when={value().reply}>{reply => <Text class="text-sm text-foreground">{replyText(value(), reply())}</Text>}</If></View>
       }>
+        <If when={value().task_id}><Hint>{t("inbox.ai_task")} · {value().task_id?.slice(-8)}</Hint></If>
         <Hint>{t("inbox.interaction_expires", { time: localTime(value().expires_at) })}</Hint>
+        <If when={value().form.jsonforms}>{fields => <QuestionFields schema={fields().schema} busy={action.busy()} submit={submit} />}</If>
         <Each of={value().form.buttons} key={(button) => button.value}>
           {(button) => <Action label={button().label} disabled={action.busy()}
             onPress={() => submit({ kind: "action", value: button().value })} />}
@@ -335,6 +378,9 @@ export function inboxDraft(fixedRecipient = "") {
   const selected = signal<string[]>([]);
   const title = signal("");
   const body = signal("");
+  const ask = signal(false);
+  const route = signal("");
+  const mcd = signal(`:::buttons\n- [${t("inbox.approve")}](approve)\n- [${t("inbox.decline")}](decline)\n:::`);
   const format = signal<Format>("text");
   const speech = signal(false);
   const busy = signal(false);
@@ -347,7 +393,7 @@ export function inboxDraft(fixedRecipient = "") {
   const canSubmit = () =>
     !busy() &&
     (multiple() ? selected().length > 0 : Boolean(recipient().trim())) &&
-    Boolean(title().trim() || body().trim());
+    (!ask() || Boolean(mcd().trim() && title().trim())) && Boolean(title().trim() || body().trim());
 
   async function submit(api: AnserApi) {
     const target = multiple() ? selected() : fixedRecipient || recipient().trim();
@@ -357,14 +403,20 @@ export function inboxDraft(fixedRecipient = "") {
     sent.set(undefined);
     try {
       const message = { title: title().trim(), body: body(), format: format() };
-      const content = JSON.stringify([devices(), target, message, speech()]);
+      const content = JSON.stringify([devices(), target, message, speech(), ask() && mcd(), ask() && route()]);
       if (!pending || pending.content !== content)
         pending = { content, key: crypto.randomUUID() };
-      const receipt = await api.sendInbox(devices() ? { clients: selected() } : target, message, pending.key, speech());
+      let messageId: string | undefined;
+      if (ask() && typeof target === "string") {
+        await api.ask(target, message.title, message.body, mcd(), pending.key, route());
+      } else {
+        const receipt = await api.sendInbox(devices() ? { clients: selected() } : target, message, pending.key, speech());
+        messageId = receipt.message_id;
+      }
       pending = undefined;
       title.set("");
       body.set("");
-      sent.set({ recipient: Array.isArray(target) ? target.join(", ") : target, messageId: receipt.message_id });
+      sent.set({ recipient: Array.isArray(target) ? target.join(", ") : target, messageId });
     } catch (error) {
       problem.set(messageFor(error));
     } finally {
@@ -372,7 +424,7 @@ export function inboxDraft(fixedRecipient = "") {
     }
   }
   return {
-    recipient, devices, multiple, selected,
+    ask, route, mcd, recipient, devices, multiple, selected,
     fixedRecipient,
     title,
     body,
@@ -390,11 +442,12 @@ export function InboxSend(props: {
   api: AnserApi;
   draft: ReturnType<typeof inboxDraft>;
   canSendSpeech: boolean;
+  canAsk: boolean;
   onBack: () => void;
   onDelivery: (id: string) => void;
 }) {
   const {
-    recipient, devices, multiple, selected,
+    ask, route, mcd, recipient, devices, multiple, selected,
     fixedRecipient,
     title,
     body,
@@ -406,6 +459,7 @@ export function InboxSend(props: {
     canSubmit,
     submit,
   } = props.draft;
+  const history = signal(false);
   let mounted = true;
   cleanup(() => {
     mounted = false;
@@ -416,9 +470,11 @@ export function InboxSend(props: {
   }
 
   return (
+    <If when={history()} else={
     <WorkspacePage
       title={t("inbox.message_a_user")}
       back={props.onBack}
+      headerAction={<If when={props.canAsk}><Action kind="quiet" label={t("inbox.sent_questions")} disabled={busy()} onPress={() => history.set(true)} /></If>}
       footer={
         <View class="gap-2">
           <Problem message={problem()} />
@@ -454,7 +510,7 @@ export function InboxSend(props: {
           when={fixedRecipient}
           else={
             <View class="gap-3">
-              <If when={props.canSendSpeech}><Toggle label={t("inbox.pick")} checked={multiple()} disabled={busy()} onChange={value => { multiple.set(value); selected.set([]); devices.set(false); }} /></If>
+              <If when={props.canSendSpeech}><Toggle label={t("inbox.pick")} checked={multiple()} disabled={busy()} onChange={value => { ask.set(false); multiple.set(value); selected.set([]); devices.set(false); }} /></If>
               <If when={multiple()}><Toggle label={t("routes.devices")} checked={devices()} disabled={busy()} onChange={value => { devices.set(value); selected.set([]); }} /></If>
               <If when={multiple()} else={<Field
               label={t("inbox.recipient_username")}
@@ -494,6 +550,8 @@ export function InboxSend(props: {
           multiline
           disabled={busy()}
         />
+        <If when={props.canAsk && !multiple()}><Toggle label={t("inbox.ask")} checked={ask()} disabled={busy()} onChange={ask.set} /></If>
+        <If when={ask()} else={<View class="gap-3">
         <DraftTools body={body()} format={format()} disabled={busy()} onChange={body.set} />
         <Choice
           label={t("common.body_format")}
@@ -510,7 +568,72 @@ export function InboxSend(props: {
           <Toggle label={t("speech.send_as_voice")} checked={speech()} onChange={speech.set} />
           <If when={speech()}><Hint>{t("speech.uses_server_settings")}</Hint></If>
         </If>
+        </View>}>
+          <View class="gap-3">
+            <Field label={t("inbox.controls")} multiline value={mcd()} disabled={busy()} onChange={mcd.set} />
+            <QuestionRoute api={props.api} busy={busy()} name={route()} onChange={route.set} />
+          </View>
+        </If>
       </Panel>
     </WorkspacePage>
+    }>{() => <SentQuestions api={props.api} back={() => history.set(false)} />}</If>
   );
+}
+
+function QuestionRoute(props: { api: AnserApi; busy: boolean; name: string; onChange: (name:string) => void }) {
+  const routes = paged(props.api.routeNames.bind(props.api));
+  return <View class="gap-2">
+    <Choice label={t("inbox.reminder_route")} disabled={props.busy} value={props.name}
+      items={[{value:"", title:t("inbox.no_route")}, ...routes.items().map(name => ({title:name,value:name}))]}
+      onChange={value => props.onChange(value ?? "")} />
+    <If when={props.name}><Hint>{t("inbox.route_notice")}</Hint></If>
+    <Problem message={routes.problem()} />
+    <If when={routes.next() || routes.problem()}>
+      <Action kind="quiet" label={routes.problem() ? t("common.refresh") : t("compose.more_routes")} disabled={routes.loading()}
+        onPress={() => void (routes.problem() ? routes.reload() : routes.more())} />
+    </If>
+  </View>;
+}
+
+
+function SentQuestions(props: { api: AnserApi; back: () => void }) {
+  const questions = paged(props.api.sentQuestions.bind(props.api));
+  const selected = signal("");
+  const confirm = signal("");
+  const action = operation();
+  const labels = { pending: "inbox.pending", answered: "inbox.answered", expired: "inbox.interaction_expired", cancelled: "inbox.cancelled" } as const;
+  const reload = () => { confirm.set(""); void questions.reload(); };
+  return <WorkspacePage title={t("inbox.sent_questions")} back={props.back}
+    headerAction={<RefreshAction loading={questions.loading()} onPress={reload} />}>
+    <ReadState loading={questions.loading()} problem={questions.problem()} empty={!questions.items().length} emptyLabel={t("inbox.empty_folder")} />
+    <Problem message={action.problem()} />
+    <Each of={questions.items()} key={row => row.id}>{item => <Panel>
+      <Action kind="quiet" class="self-start" label={item().title} onPress={() => {
+        confirm.set("");
+        selected.set(selected() === item().id ? "" : item().id);
+      }} />
+      <View testID={`sent-${item().id}-${item().status}`}>
+        <Hint>{item().recipient} · {t(labels[item().status])} · {listTime(item().created_at)}</Hint>
+      </View>
+      <If when={selected() === item().id}>
+        <Text class="text-sm text-foreground">{item().body}</Text>
+        <If when={item().reply}>{reply => <Text class="text-sm text-foreground">{replyText(item(), reply())}</Text>}</If>
+        <If when={item().guest_reply}><Hint>{t("inbox.guest_reply")}</Hint></If>
+        <If when={item().status === "pending"}>
+          <Hint>{t("inbox.interaction_expires", {time: localTime(item().expires_at)})}</Hint>
+          <If when={confirm() === item().id} else={<Action label={t("inbox.stop_question")} kind="quiet" onPress={() => confirm.set(item().id)} />}>
+            <Hint>{t("inbox.stop_hint")}</Hint>
+            <View class="flex-row flex-wrap gap-2">
+              <Action label={t("common.cancel")} kind="quiet" disabled={action.busy()} onPress={() => confirm.set("")} />
+              <Action label={t("inbox.confirm_stop")} kind="danger" disabled={action.busy()} onPress={() => void action.run(async () => {
+                await props.api.cancelQuestion(item().id);
+                if (action.live()) reload();
+              })} />
+            </View>
+          </If>
+        </If>
+      </If>
+    </Panel>}</Each>
+    <If when={questions.next()}><Action label={t("common.load_more")} disabled={questions.loading()} onPress={() => void questions.more()} /></If>
+  </WorkspacePage>;
 }

@@ -1,5 +1,7 @@
 //! Declarative, plain-text controls for one human response.
 
+mod schema;
+pub use schema::JsonForms;
 use std::collections::{BTreeMap, HashSet};
 
 use schemars::JsonSchema;
@@ -15,6 +17,8 @@ pub struct InvalidMcd;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Form {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jsonforms: Option<JsonForms>,
     pub buttons: Vec<Button>,
     pub input: Option<Input>,
     pub select: Option<Select>,
@@ -56,6 +60,7 @@ pub enum Reply {
     Action { value: String },
     Text { text: String },
     Choice { value: String },
+    Form { data: serde_json::Value },
 }
 
 impl Form {
@@ -100,6 +105,12 @@ impl Form {
     }
 
     pub fn validate(&self) -> Result<(), InvalidMcd> {
+        if let Some(schema) = &self.jsonforms {
+            if !self.buttons.is_empty() || self.input.is_some() || self.select.is_some() {
+                return Err(InvalidMcd);
+            }
+            return schema.validate();
+        }
         if self.buttons.is_empty() && self.input.is_none() && self.select.is_none() {
             return Err(InvalidMcd);
         }
@@ -127,6 +138,7 @@ impl Form {
 
     pub fn accepts(&self, reply: &Reply) -> bool {
         match reply {
+            Reply::Form { data } => self.jsonforms.as_ref().is_some_and(|s| s.accepts(data)),
             Reply::Action { value } => self.buttons.iter().any(|button| button.value == *value),
             Reply::Choice { value } => self
                 .select

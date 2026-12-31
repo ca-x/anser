@@ -324,7 +324,41 @@ pub async fn document(
         ),
         (
             "/v1/interactions",
-            &["POST / Send a question to a user inbox"],
+            &[
+                "GET / List owned interactions",
+                "POST / Send a question to a user inbox",
+            ],
+        ),
+        (
+            "/v1/ask",
+            &["POST / Ask and wait for a response or use stream=true"],
+        ),
+        (
+            "/v1/interactions/{id}/events",
+            &["GET / Subscribe to changes with Last-Event-ID"],
+        ),
+        (
+            "/v1/interactions/{id}/cancel",
+            &["POST / Cancel a pending interaction"],
+        ),
+        (
+            "/v1/interactions/{id}/link",
+            &["POST / Issue a temporary guest link as administrator"],
+        ),
+        (
+            "/v1/answer/{id}",
+            &[
+                "GET / Open a question as recipient",
+                "POST / Open or reply with a temporary guest token",
+            ],
+        ),
+        (
+            "/v1/agent-tasks/ask",
+            &["POST / Ask the assigning user with an active lease"],
+        ),
+        (
+            "/v1/agent-tasks/answer",
+            &["POST / Read a task question with an active lease"],
         ),
         (
             "/v1/interactions/{id}",
@@ -428,6 +462,25 @@ pub async fn document(
                     json!({"name":"cursor","in":"query","schema":{"type":"integer","minimum":1,"maximum":50}}),
                 ]);
             }
+            if method == "POST" && matches!(path, "/v1/ask" | "/v1/interactions") {
+                method_params.push(json!({"name":"Idempotency-Key","in":"header","description":"Same scope as request_key; changed content conflicts.","schema":{"type":"string","pattern":"^[!-~]{1,128}$"}}));
+            }
+            if matches!(path, "/v1/ask" | "/v1/interactions/{id}") {
+                method_params.push(json!({"name":"wait_seconds","in":"query","schema":{"type":"integer","minimum":0,"maximum":20,"default":if path=="/v1/ask"{20}else{0}}}));
+            }
+            if path == "/v1/ask" {
+                method_params.push(json!({"name":"stream","in":"query","schema":{"type":"boolean","default":false}}));
+            }
+            if matches!(path, "/v1/ask" | "/v1/interactions/{id}/events") {
+                method_params.push(json!({"name":"Last-Event-ID","in":"header","schema":{"type":"string","enum":["0","1","2"]}}));
+            }
+            if path == "/v1/interactions" && method == "GET" {
+                method_params.extend([
+                    json!({"name":"cursor","in":"query","schema":{"type":"string"}}),
+                    json!({"name":"pending","in":"query","schema":{"type":"boolean"}}),
+                    json!({"name":"status","in":"query","schema":{"type":"string","enum":["pending","answered","expired","cancelled"]}}),
+                ]);
+            }
             if path == "/v1/messages" {
                 method_params.push(json!({"name":"outcome","in":"query","description":"pending includes messages still being processed or awaiting retry. failed includes failed and dead messages, not cancellations.","schema":{"type":"string","enum":["all","pending","failed"],"default":"all"}}));
             }
@@ -436,7 +489,7 @@ pub async fn document(
             }
             if path == "/v1/inbox/search" {
                 method_params.push(json!({"name":"q","in":"query","description":"Literal substring; up to 512 UTF-8 bytes","schema":{"type":"string"}}));
-                for name in ["starred", "pinned", "archived", "unread"] {
+                for name in ["starred", "pinned", "archived", "unread", "pending"] {
                     method_params
                         .push(json!({"name":name,"in":"query","schema":{"type":"boolean"}}));
                 }
@@ -554,6 +607,17 @@ pub async fn document(
                 operation["description"] = json!(
                     "Requires a user session. Confirming or disabling TOTP revokes other sessions and outstanding pairing codes."
                 );
+            }
+            if path == "/v1/answer/{id}" && method == "POST" {
+                operation["security"] = json!([]);
+                operation["description"] = json!(
+                    "Requires a short-lived guest token in the POST body. Omit reply to preview. Only an accepted reply consumes the token."
+                );
+            }
+            if matches!(path, "/v1/ask" | "/v1/interactions/{id}/events") {
+                operation["responses"]["200"]["content"]["text/event-stream"] = json!({"schema":{"type":"string"},"example":"id: 1\nevent: pending\ndata: {\"status\":\"pending\"}\n\n"});
+                operation["responses"]["204"] =
+                    json!({"description":"Terminal revision already received"});
             }
             if path.starts_with("/v1/templates") {
                 operation["description"] = json!(
@@ -728,7 +792,10 @@ fn request_schema(path: &str, method: &str) -> Option<&'static str> {
         ("POST", "/v1/agent-tasks") => Some("Assignment"),
         ("POST", "/v1/agent-tasks/claim") => Some("TaskId"),
         ("POST", "/v1/agent-tasks/report") => Some("TaskReport"),
-        ("POST", "/v1/interactions") => Some("InteractionInput"),
+        ("POST", "/v1/answer/{id}") => Some("GuestReply"),
+        ("POST", "/v1/agent-tasks/ask") => Some("AgentQuestion"),
+        ("POST", "/v1/agent-tasks/answer") => Some("AgentQuestionRead"),
+        ("POST", "/v1/ask" | "/v1/interactions") => Some("InteractionInput"),
         ("POST", "/v1/inbox/{id}/interaction") => Some("InteractionReply"),
         ("POST", "/v1/inbox/state") => Some("InboxPatch"),
         ("POST", "/v1/inbox/send") => Some("InboxSend"),
@@ -849,6 +916,16 @@ fn success_schema(path: &str, method: &str) -> Option<(&'static str, Value)> {
         ),
         ("POST", "/v1/agent-tasks/claim") => ("200", reference("TaskClaim")),
         ("POST", "/v1/interactions") => ("201", reference("Interaction")),
+        ("GET", "/v1/interactions") => ("200", page("InboxInteraction")),
+        (
+            "POST",
+            "/v1/ask"
+            | "/v1/interactions/{id}/cancel"
+            | "/v1/agent-tasks/ask"
+            | "/v1/agent-tasks/answer",
+        ) => ("200", reference("Interaction")),
+        (_, "/v1/answer/{id}") => ("200", reference("InboxInteraction")),
+        ("POST", "/v1/interactions/{id}/link") => ("200", reference("GuestLink")),
         ("GET", "/v1/interactions/{id}") | ("POST", "/v1/inbox/{id}/interaction") => {
             ("200", reference("Interaction"))
         }
@@ -1002,15 +1079,25 @@ fn schemas() -> Value {
         }),
         json!({
             "TaskId":{"type":"object","required":["id"],"properties":{"id":string}},
-            "AgentTask":{"type":"object","properties":{"id":string,"agent_id":string,"batch_id":string,"priority":{"type":"integer","minimum":0,"maximum":2},"due_at":time,"title":string,"body":string,"status":string,"lease_until":time,"progress":{"type":"integer","minimum":0,"maximum":100},"result":string,"created_at":time,"updated_at":time}},
+            "AgentTask":{"type":"object","properties":{"id":string,"question_id":{"type":"string","nullable":true},"agent_id":string,"batch_id":string,"priority":{"type":"integer","minimum":0,"maximum":2},"due_at":time,"title":string,"body":string,"status":string,"lease_until":time,"progress":{"type":"integer","minimum":0,"maximum":100},"result":string,"created_at":time,"updated_at":time}},
             "Assignment":{"type":"object","required":["agent_ids","title"],"properties":{"agent_ids":{"type":"array","minItems":1,"maxItems":100,"items":string},"priority":{"type":"integer","minimum":0,"maximum":2},"due_at":time,"title":string,"body":string}},
             "TaskReport":{"type":"object","required":["id","lease","status"],"properties":{"id":string,"lease":string,"status":{"enum":["running","completed","failed"]},"progress":{"type":"integer","minimum":0,"maximum":100},"result":string}},
             "TaskClaim":{"type":"object","properties":{"task":reference("AgentTask"),"lease":string}},
+        }),
+        json!({
+            "GuestLink":{"type":"object","properties":{"fragment":string,"expires_at":time}},
+            "GuestReply":{"type":"object","required":["token"],"properties":{"token":secret,"reply":reference("InteractionReply")}},
+            "AgentQuestionRead":{"type":"object","required":["id","lease"],"properties":{"id":string,"lease":secret,"wait_seconds":{"type":"integer","minimum":0,"maximum":20}}},
+            "AgentQuestion":{"type":"object","required":["task_id","lease","question"],"properties":{"task_id":string,"lease":secret,"question":{"type":"object","required":["title"],"additionalProperties":false,"oneOf":[{"required":["mcd"]},{"required":["form"]},{"required":["jsonforms"]}],"properties":{"title":string,"body":string,"mcd":string,"form":reference("InteractionForm"),"jsonforms":reference("JsonForms"),"request_key":string,"expires_in_seconds":{"type":"integer","minimum":1,"maximum":86400}}}}},
+            "JsonForms":{"type":"object","required":["schema"],"properties":{"schema":{"type":"object","required":["type","properties"],"properties":{"type":{"enum":["object"]},"properties":{"type":"object","minProperties":1,"maxProperties":24,"additionalProperties":reference("QuestionField")},"required":{"type":"array","items":string}}}}},
+            "QuestionField":{"type":"object","required":["type"],"properties":{"type":{"enum":["string","boolean","number","integer","array"]},"title":string,"description":string,"group":string,"format":{"enum":["radio","textarea","date","time"]},"enum":{"type":"array","items":string},"items":{"type":"object"},"minimum":{"type":"number"},"maximum":{"type":"number"},"minLength":integer,"maxLength":integer,"showIf":{"type":"object","required":["field","equals"],"properties":{"field":string,"equals":{}}}}},
+        }),
+        json!({
             "InteractionInput":{"type":"object","required":["recipient","title"],
-                "oneOf":[{"required":["mcd"]},{"required":["form"]}],
-                "properties":{"recipient":string,"title":string,"body":string,"mcd":string,"form":reference("InteractionForm"),
+                "oneOf":[{"required":["mcd"]},{"required":["form"]},{"required":["jsonforms"]}],
+                "properties":{"recipient":string,"title":string,"body":string,"mcd":string,"route":string,"jsonforms":reference("JsonForms"),"form":reference("InteractionForm"),
                     "expires_in_seconds":{"type":"integer","minimum":1,"maximum":86400,"default":3600},"request_key":string}},
-            "InteractionForm":{"type":"object","properties":{
+            "InteractionForm":{"type":"object","properties":{"jsonforms":reference("JsonForms"),
                 "buttons":{"type":"array","maxItems":12,"items":reference("InteractionOption")},
                 "input":{"type":"object","nullable":true,"required":["name","label","submit"],"properties":{
                     "name":string,"label":string,"submit":string,"placeholder":{"type":"string","nullable":true},
@@ -1018,13 +1105,13 @@ fn schemas() -> Value {
                 "select":{"type":"object","nullable":true,"required":["name","label","submit","options"],"properties":{
                     "name":string,"label":string,"submit":string,"options":{"type":"array","minItems":1,"maxItems":12,"items":reference("InteractionOption")}}}}},
             "InteractionOption":{"type":"object","required":["label","value"],"properties":{"label":string,"value":string}},
-            "InteractionReply":{"oneOf":[
+            "InteractionReply":{"oneOf":[{"type":"object","required":["kind","data"],"properties":{"kind":{"type":"string","enum":["form"]},"data":{"type":"object"}}},
                 {"type":"object","required":["kind","value"],"properties":{"kind":{"type":"string","enum":["action","choice"]},"value":string}},
                 {"type":"object","required":["kind","text"],"properties":{"kind":{"type":"string","enum":["text"]},"text":string}}]},
             "Interaction":{"type":"object","properties":{
-                "id":string,"inbox_id":integer,"expires_at":time,"replied_at":{"type":"integer","nullable":true},
-                "status":{"type":"string","enum":["pending","answered","expired"]},"reply":reference("InteractionReply")}},
-            "InboxInteraction":{"allOf":[reference("Interaction"),{"type":"object","properties":{"form":reference("InteractionForm")}}]},
+                "id":string,"inbox_id":integer,"expires_at":time,"task_id":string,"guest_reply":boolean,"route_message_id":string,"cancelled_at":time,"replied_at":{"type":"integer","nullable":true},
+                "status":{"type":"string","enum":["pending","answered","expired","cancelled"]},"reply":reference("InteractionReply")}},
+            "InboxInteraction":{"allOf":[reference("Interaction"),{"type":"object","properties":{"form":reference("InteractionForm"),"title":string,"body":string,"recipient":string,"delivery_status":string,"created_at":time}}]},
         }),
         json!({
             "ScheduleRule":{"oneOf":[
@@ -1126,7 +1213,7 @@ fn schemas() -> Value {
             "DeviceGroup":{"allOf":[reference("GroupUpdate"),{"type":"object","properties":{"id":{"type":"string","description":"Use this group: ID alongside paired client IDs in recipient.clients or inbox_clients. Expanded at enqueue time, deduplicated and limited to 100 active devices."},"active":integer}}]},
             "InboxPatch":{"type":"object","required":["ids"],"minProperties":2,"additionalProperties":false,"properties":{"ids":{"type":"array","minItems":1,"maxItems":100,"uniqueItems":true,"items":{"type":"integer","minimum":1,"format":"int64"}},"read":boolean,"starred":boolean,"archived":boolean,"pinned":boolean}},
             "InboxChanges":{"type":"object","required":["revision","items","reset","more"],"properties":{"revision":integer,"reset":boolean,"more":boolean,"items":{"type":"array","items":{"type":"object","properties":{"id":integer,"revision":integer,"deleted":boolean,"read_at":{"type":"integer","nullable":true},"starred":{"type":"boolean","nullable":true},"archived":{"type":"boolean","nullable":true},"pinned":{"type":"boolean","nullable":true}}}}}},
-            "InboxItem":{"type":"object","properties":{"starred":boolean,"pinned":boolean,"archived":boolean,"id":integer,"from_username":string,"topic":string,"title":string,"body":string,"format":string,"created_at":time,"audio_path":{"type":"string","description":"Same-server path to an unexpired MP3, present for voice notifications"},"read_at":time,"interaction_id":string}}
+            "InboxItem":{"type":"object","properties":{"starred":boolean,"pinned":boolean,"archived":boolean,"id":integer,"from_username":string,"topic":string,"title":string,"body":string,"format":string,"created_at":time,"audio_path":{"type":"string","description":"Same-server path to an unexpired MP3, present for voice notifications"},"read_at":time,"interaction_id":string,"interaction_status":string,"interaction_expires_at":time}}
         }),
     ] {
         let Value::Object(schemas) = group else {

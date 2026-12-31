@@ -246,8 +246,31 @@ export function AnserApp() {
   const pairing = signal<Pairing | undefined>(undefined);
   const linkError = signal("");
   const disconnecting = signal(false);
+  const questionLink = signal<{origin:string;id:string}>();
+  effect(() => {
+    const link = questionLink();
+    if (!link) return;
+    const connection = sessions().find(item => item.api.origin === link.origin && item.user && !item.expired());
+    const inbox = connection?.inbox();
+    if (!connection || !inbox) return;
+    questionLink.set(undefined);
+    void connection.api.receivedQuestion(link.id).then(question => {
+      if (!sessions().includes(connection) || connection.expired()) return;
+      const id = question.inbox_id;
+      inbox.items.update(rows => rows.some(row => row.id === id) ? rows : [{ id, interaction_id: link.id, interaction_status: question.status,
+        title: question.title, body: question.body, format: "text", created_at: question.created_at, interaction_expires_at: question.expires_at, read_at: null, starred: false, archived: false, pinned: false }, ...rows]);
+      switchServer(link.origin);
+      inboxRoute.set({server:connection.id,id});
+    }).catch(error => linkError.set(messageFor(error)));
+  });
   const listener = UrlScheme.on("open", ({ url }) => {
     try {
+      const match = /^anser:\/\/answer\?server=([^&]+)&id=([a-f0-9]{32})$/.exec(url);
+      if (match) {
+        questionLink.set({origin:decodeURIComponent(match[1]), id:match[2]});
+        restoreWindow();
+        return;
+      }
       pairing.set(parsePairing(url));
       restoreWindow();
       linkError.set("");
@@ -1024,6 +1047,7 @@ function Workspace(props: {
                   <InboxSend
                     api={api}
                     draft={route.forward ?? inboxDraftFor(route.recipient)}
+                    canAsk={globalAdmin()}
                     canSendSpeech={globalAdmin()}
                     onBack={back}
                     onDelivery={(id) => open({ name: "message", id })}

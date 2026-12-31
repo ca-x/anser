@@ -45,6 +45,10 @@ pub struct InboxItem {
     pub audio_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interaction_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interaction_status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interaction_expires_at: Option<i64>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -351,7 +355,7 @@ impl Store {
     ) -> Result<Page<InboxItem>> {
         let mut values = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
             "SELECT i.starred,i.pinned,i.archived,i.id,i.from_username,i.topic,i.title,i.body,i.format,i.created_at,i.read_at,
-              '/v1/speech/audio/' || audio.token || '.mp3' AS audio_path, a.id AS interaction_id
+              '/v1/speech/audio/' || audio.token || '.mp3' AS audio_path, a.id AS interaction_id,a.expires_at AS interaction_expires_at,CASE WHEN a.id IS NULL THEN NULL WHEN a.reply IS NOT NULL THEN 'answered' WHEN a.cancelled_at IS NOT NULL THEN 'cancelled' WHEN a.expires_at<=CAST(unixepoch('subsec')*1000 AS INTEGER) THEN 'expired' ELSE 'pending' END interaction_status
              FROM inbox i LEFT JOIN interactions a ON a.inbox_id=i.id
              LEFT JOIN notification_audio audio ON i.include_audio=1 AND COALESCE(i.message_id,i.client_message_id)=audio.message_id
              AND audio.expires_at>",
@@ -375,6 +379,11 @@ impl Store {
             }
             if let Some(v) = filter.pinned {
                 values.push(" AND i.pinned=").push_bind(v);
+            }
+            if filter.pending == Some(true) {
+                values
+                    .push(" AND a.reply IS NULL AND a.cancelled_at IS NULL AND a.expires_at>")
+                    .push_bind(now_ms());
             }
             if let Some(v) = filter.unread {
                 values.push(" AND (i.read_at IS NULL)=").push_bind(v);
@@ -650,6 +659,7 @@ pub struct InboxSearch {
     pub starred: Option<bool>,
     pub pinned: Option<bool>,
     pub unread: Option<bool>,
+    pub pending: Option<bool>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -657,6 +667,7 @@ pub struct InboxChange {
     revision: i64,
     id: i64,
     deleted: bool,
+    interaction_status: Option<String>,
     read_at: Option<i64>,
     starred: Option<bool>,
     archived: Option<bool>,
@@ -704,7 +715,8 @@ impl Store {
         let reset = after.is_some_and(|r| r < high - 10000 || r > high);
         let mut items = Vec::new();
         if let Some(after) = after.filter(|r| !reset && *r < high) {
-            items=sqlx::query_as::<_,InboxChange>("SELECT c.revision,c.inbox_id AS id,i.id IS NULL AS deleted,i.read_at,i.starred,i.archived,i.pinned
+            items=sqlx::query_as::<_,InboxChange>("SELECT c.revision,c.inbox_id AS id,i.id IS NULL AS deleted,i.read_at,i.starred,i.archived,i.pinned,
+                (SELECT CASE WHEN a.reply IS NOT NULL THEN 'answered' WHEN a.cancelled_at IS NOT NULL THEN 'cancelled' WHEN a.expires_at<=CAST(unixepoch('subsec')*1000 AS INTEGER) THEN 'expired' ELSE 'pending' END FROM interactions a WHERE a.inbox_id=i.id) interaction_status
                 FROM inbox_changes c LEFT JOIN inbox i ON i.id=c.inbox_id AND i.user_id=c.user_id AND i.client_id IS c.client_id
                 WHERE c.user_id=? AND (c.client_id IS NULL OR c.client_id=?) AND c.revision>? ORDER BY c.revision LIMIT 101")
                 .bind(user).bind(key).bind(after).fetch_all(&mut *tx).await?;

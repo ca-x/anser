@@ -242,13 +242,21 @@ export interface TotpSetup {
   expires_at: number;
 }
 
+export interface QuestionSchema {
+  required: string[];
+  properties: Record<string, { type: string; title?: string; format?: string; group?: string; description?: string; enum?: string[];
+    items?: { enum: string[] }; showIf?: { field: string; equals: unknown }; minimum?: number; maximum?: number; minLength?: number; maxLength?: number }>;
+}
 export type InteractionReply =
+  | { kind: "form"; data: Record<string, unknown> }
   | { kind: "action" | "choice"; value: string }
   | { kind: "text"; text: string };
 
 export interface Interaction {
+  task_id?: string;
+  guest_reply?: boolean;
   id: string;
-  status: "pending" | "answered" | "expired";
+  status: "pending" | "answered" | "expired" | "cancelled";
   expires_at: number;
   reply: InteractionReply | null;
 }
@@ -258,6 +266,7 @@ type InteractionField = { name: string; label: string; submit: string };
 
 export interface InboxInteraction extends Interaction {
   form: {
+    jsonforms?: { schema: QuestionSchema };
     buttons: Option[];
     input: (InteractionField & { placeholder?: string | null; max_length: number; multiline: boolean }) | null;
     select: (InteractionField & { options: Option[] }) | null;
@@ -276,7 +285,7 @@ export interface InboxPage extends Page<InboxItem> {
     revision: number;
     reset: boolean;
     more: boolean;
-    items: (Pick<InboxItem, "id" | "read_at" | "pinned" | "starred" | "archived"> & { deleted: boolean })[];
+    items: (Pick<InboxItem, "id" | "interaction_status" | "read_at" | "pinned" | "starred" | "archived"> & { deleted: boolean })[];
   };
 }
 
@@ -286,6 +295,8 @@ export interface InboxItem {
   pinned?: boolean;
   audio_path?: string;
   interaction_id?: string;
+  interaction_expires_at?: number;
+  interaction_status?: Interaction["status"];
   id: number;
   from_username?: string | null;
   topic?: string | null;

@@ -3,11 +3,12 @@ use crate::{DataError, Result, Store, new_id, now_ms};
 use anser_core::api::Page;
 use serde::Serialize;
 
-const LEASE_MS: i64 = 300_000;
+pub(crate) const LEASE_MS: i64 = 300_000;
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Task {
     pub id: String,
     pub agent_id: String,
+    pub question_id: Option<String>,
     pub batch_id: String,
     priority: i64,
     due_at: Option<i64>,
@@ -90,12 +91,13 @@ impl Store {
     // Include lease expiry: it makes a task claimable without an UPDATE.
     pub async fn agent_revision(&self, id: &str, hash: &[u8]) -> Result<Option<(i64, i64)>> {
         Ok(sqlx::query_as("SELECT inbox_revision,(SELECT count(*) FROM agent_tasks WHERE agent_id=?1 AND lease_until<=?3)
+            +(SELECT count(*) FROM agent_tasks t JOIN interactions a ON t.question_id=a.id WHERE t.agent_id=?1 AND t.status='running' AND a.expires_at<=?3)
             FROM api_keys WHERE id=?1 AND secret_hash=?2 AND enabled=1 AND (expires_at IS NULL OR expires_at>?3)
             AND session=0 AND topic_prefix IS NULL AND json_extract(scopes,'$[0]')='agent' AND json_array_length(scopes)=1")
             .bind(id).bind(hash).bind(now_ms()).fetch_optional(&self.0).await?)
     }
     pub async fn agent_task(&self, agent: Option<&str>, id: &str) -> Result<Task> {
-        sqlx::query_as("SELECT id,batch_id,agent_id,title,body,priority,due_at,progress,CASE WHEN lease_until<=?1 THEN 'pending' ELSE status END status,
+        sqlx::query_as("SELECT id,CASE WHEN EXISTS(SELECT 1 FROM interactions a WHERE a.id=question_id AND a.expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER)) THEN question_id END question_id,batch_id,agent_id,title,body,priority,due_at,progress,CASE WHEN lease_until<=?1 THEN 'pending' ELSE status END status,
             CASE WHEN lease_until>?1 THEN lease_until END lease_until,result,created_at,updated_at FROM agent_tasks WHERE id=?2 AND (?3 IS NULL OR agent_id=?3)")
             .bind(now_ms()).bind(id).bind(agent).fetch_optional(&self.0).await?.ok_or(DataError::Missing)
     }
@@ -107,7 +109,7 @@ impl Store {
     ) -> Result<Page<Task>> {
         // Keep sparse mailboxes indexable instead of scanning global history on every poll.
         let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
-            "SELECT id,batch_id,agent_id,title,body,priority,due_at,progress,CASE WHEN lease_until<=",
+            "SELECT id,CASE WHEN EXISTS(SELECT 1 FROM interactions a WHERE a.id=question_id AND a.expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER)) THEN question_id END question_id,batch_id,agent_id,title,body,priority,due_at,progress,CASE WHEN lease_until<=",
         );
         let now = now_ms();
         query
@@ -147,7 +149,7 @@ impl Store {
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
         let now = now_ms();
         let lease = new_id();
-        let task = sqlx::query_as("UPDATE agent_tasks SET status='running',progress=0,result=NULL,lease=?1,lease_until=?2,updated_at=?3 WHERE id=?4 AND agent_id=?5 AND (status='pending' OR (status='running' AND lease_until<=?3)) RETURNING *")
+        let task = sqlx::query_as("UPDATE agent_tasks SET generation=generation+1,question_id=NULL,status='running',progress=0,result=NULL,lease=?1,lease_until=?2,updated_at=?3 WHERE id=?4 AND agent_id=?5 AND (status='pending' OR (status='running' AND lease_until<=?3)) RETURNING *")
       .bind(&lease).bind(now+LEASE_MS).bind(now).bind(id).bind(agent).fetch_optional(&mut *tx).await?.ok_or(DataError::Missing)?;
         tx.commit().await?;
         Ok(Claim { task, lease })
@@ -164,8 +166,8 @@ impl Store {
         let _writer = self.2.lock().await;
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
         let now = now_ms();
-        let task = sqlx::query_as("UPDATE agent_tasks SET status=?1,progress=CASE WHEN ?1='completed' THEN 100 ELSE max(progress,coalesce(?8,0)) END,result=coalesce(?2,result),updated_at=?3,lease=CASE WHEN ?1='running' THEN lease END,lease_until=CASE WHEN ?1='running' THEN ?4 END
-      WHERE id=?5 AND agent_id=?6 AND lease=?7 AND status='running' AND lease_until>?3 RETURNING *")
+        let task = sqlx::query_as("UPDATE agent_tasks SET status=?1,progress=CASE WHEN ?1='completed' THEN 100 ELSE max(progress,coalesce(?8,0)) END,result=coalesce(?2,result),updated_at=?3,lease=CASE WHEN ?1='running' THEN lease END,lease_until=CASE WHEN ?1='running' THEN max(lease_until,?4) END
+      WHERE id=?5 AND agent_id=?6 AND lease=?7 AND status='running' AND lease_until>?3 AND (?1='running' OR NOT EXISTS(SELECT 1 FROM interactions a WHERE a.id=question_id AND a.expires_at>?3 AND a.reply IS NULL AND a.cancelled_at IS NULL)) RETURNING *")
       .bind(status).bind(result).bind(now).bind(now+LEASE_MS).bind(id).bind(agent).bind(lease).bind(progress).fetch_optional(&mut *tx).await?.ok_or(DataError::Missing)?;
         tx.commit().await?;
         Ok(task)

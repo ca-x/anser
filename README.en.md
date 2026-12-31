@@ -46,6 +46,10 @@ Give the device a name when generating its pairing code. Under **Pair a client**
 
 **Send your first notification.** Open **Send notification** in the console, choose **Personal inbox**, and enter your own username and a short message. Open your inbox in the client to see it. When you send to another user, they can reply from the notification. Your delivery history shows the destination username for direct sends and the number of inboxes reached for topic sends. Read status stays in the recipient’s inbox.
 
+**Ask a question.** Administrators can create buttons, text prompts or conditional forms under **Questions**. Recipients can reply in NSH or a browser. In NSH, open **Inbox → Message a user** to send a question, check sent questions or cancel one. Route reminders include a login link and require `ANSER_PUBLIC_URL`. Anyone with a temporary guest link can answer; do not use it for sensitive approvals.
+
+**Let AI ask before continuing.** Assign a task under **MCP**. An external agent can claim it, call `ask_task_owner`, and use `get_task_answer` to read your response before proceeding within its permissions. No admin key is needed by the agent. See [HTTP, SSE, MCP and SDK examples](docs/interactions.md).
+
 **Find a notification.** Search the client inbox by title, body, sender, or topic. Select **Unread** to narrow the results. Search only covers notifications already loaded for the current connection. The client never sends your search terms to the server.
 
 While signed in, you can switch screens in the client or console and return to your draft. Reloading the app or signing out clears it.

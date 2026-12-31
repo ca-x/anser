@@ -252,7 +252,32 @@ pub fn router() -> Router<Arc<App>> {
         )
         .route("/mcp", axum::routing::any(crate::mcp::handle))
         .route("/v1/settings/mcp", get(crate::mcp::settings))
-        .route("/v1/interactions", post(crate::interactions::create))
+        .route(
+            "/v1/interactions",
+            post(crate::interactions::create).get(crate::interactions::list),
+        )
+        .route("/v1/ask", post(crate::interactions::wait_ask))
+        .route(
+            "/v1/interactions/{id}/cancel",
+            post(crate::interactions::cancel),
+        )
+        .route(
+            "/v1/interactions/{id}/events",
+            get(crate::interactions::events),
+        )
+        .route(
+            "/v1/interactions/{id}/link",
+            post(crate::interactions::link),
+        )
+        .route(
+            "/v1/answer/{id}",
+            get(crate::interactions::received).post(crate::interactions::guest),
+        )
+        .route("/v1/agent-tasks/ask", post(crate::interactions::ask_owner))
+        .route(
+            "/v1/agent-tasks/answer",
+            post(crate::interactions::task_answer),
+        )
         .route("/v1/interactions/{id}", get(crate::interactions::read))
         .route(
             "/v1/inbox/{id}/interaction",

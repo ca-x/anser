@@ -1599,6 +1599,93 @@ mod durable_delivery {
     }
 
     #[tokio::test]
+    async fn question_route_is_atomic_and_only_contains_a_login_link() {
+        let temp = tempfile::tempdir().unwrap();
+        let server = Server::with_environment(
+            &temp.path().join("route.db"),
+            "",
+            &[("ANSER_PUBLIC_URL", "https://notify.example.test")],
+        );
+        let admin = server.login(BOOTSTRAP_USER, BOOTSTRAP_PASSWORD).await;
+        let auth = Some(admin.as_str());
+        let me: Value = server.get("/v1/auth/me", auth).await;
+        let question = json!({"recipient":me["username"],"title":"Review","mcd":":::buttons\n- [OK](ok)\n:::","route":"notice","request_key":"retry"});
+        let invalid = server
+            .request(Method::POST, "/v1/ask?stream=true", auth)
+            .header("Last-Event-ID", "9")
+            .json(&question)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+        let _: Value = server
+            .json(
+                Method::POST,
+                "/v1/interactions",
+                auth,
+                question.clone(),
+                StatusCode::NOT_FOUND,
+            )
+            .await;
+        let empty: Value = server.get("/v1/inbox", auth).await;
+        assert_eq!(empty["items"], json!([]));
+        let _:Value = server.json(Method::POST,"/v1/routes",auth,json!({"name":"notice","policy":{"targets":[{"channel":"inbox","inbox_users":[me["id"]]}]}}),StatusCode::CREATED).await;
+        let first: Value = server
+            .json(
+                Method::POST,
+                "/v1/interactions",
+                auth,
+                question.clone(),
+                StatusCode::CREATED,
+            )
+            .await;
+        let duplicate: Value = server
+            .json(
+                Method::POST,
+                "/v1/ask?wait_seconds=0",
+                auth,
+                question,
+                StatusCode::OK,
+            )
+            .await;
+        assert_eq!(first, duplicate);
+        wait_for(&server, json_string(&first, "route_message_id"), |m| {
+            m.status == "success"
+        })
+        .await;
+        let inbox: Value = server.get("/v1/inbox", auth).await;
+        let items = inbox["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        let id = json_string(&first, "id");
+        let notice = items
+            .iter()
+            .find(|i| i["interaction_id"].is_null())
+            .unwrap();
+        assert!(
+            json_string(notice, "body")
+                .ends_with(&format!("https://notify.example.test/login#answer/{id}"))
+        );
+        for _ in 0..2 {
+            let result: Value = server
+                .json(
+                    Method::POST,
+                    &format!("/v1/interactions/{id}/cancel"),
+                    auth,
+                    json!({}),
+                    StatusCode::OK,
+                )
+                .await;
+            assert_eq!(result["status"], "cancelled");
+        }
+        let history: Value = server.get("/v1/interactions?status=cancelled", auth).await;
+        assert_eq!(history["items"][0]["delivery_status"], "success");
+        let expired:Value=server.json(Method::POST,"/v1/ask?wait_seconds=4",auth,json!({"recipient":me["username"],"title":"Expires","mcd":":::buttons\n- [Yes](yes)\n:::","expires_in_seconds":1}),StatusCode::OK).await;
+        assert_eq!(expired["status"], "expired");
+        let history: Value = server.get("/v1/interactions?status=expired", auth).await;
+        assert_eq!(history["items"][0]["id"], expired["id"]);
+    }
+
+    #[tokio::test]
     async fn named_routes_list_and_send_without_default_fallback() {
         let temp = tempfile::tempdir().unwrap();
         let server = Server::start(&temp.path().join("named.sqlite3"));
@@ -3546,6 +3633,43 @@ async fn schedule_api_accepts_legacy_and_weekly_rules_and_finishes_a_due_one_tim
     assert_eq!(rearmed["last_at"], finished["last_at"]);
 }
 
+async fn subscribe_resource(server: &Server, key: &str, uri: &str) -> reqwest::Response {
+    let stream = server
+        .request(Method::POST, "/mcp", Some(key))
+        .timeout(Duration::from_secs(20))
+        .header("Accept", "application/json, text/event-stream")
+        .header("Mcp-Method", "subscriptions/listen")
+        .header("MCP-Protocol-Version", "2026-07-28")
+        .json(
+            &json!({"jsonrpc":"2.0","id":12,"method":"subscriptions/listen","params":{
+                "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+                         "io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"},
+                         "io.modelcontextprotocol/clientCapabilities":{}},
+                "notifications":{"resourceSubscriptions":[uri]}
+            }}),
+        )
+        .send()
+        .await
+        .unwrap();
+    if !stream.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .starts_with("text/event-stream")
+    {
+        panic!("{}", stream.text().await.unwrap())
+    }
+    stream
+}
+async fn resource_update(stream: &mut reqwest::Response, uri: &str, private: &str) {
+    let mut data = String::new();
+    while !data.contains("notifications/resources/updated") {
+        let chunk = stream.chunk().await.unwrap().expect("stream ended");
+        data.push_str(&String::from_utf8_lossy(&chunk));
+    }
+    assert!(data.contains(uri));
+    assert!(!data.contains(private));
+}
+
 #[tokio::test]
 async fn mcp_sends_a_durable_interaction_and_wakes_when_only_the_recipient_replies() {
     async fn mcp(server: &Server, key: &str, method: &str, params: Value) -> Value {
@@ -3659,7 +3783,7 @@ async fn mcp_sends_a_durable_interaction_and_wakes_when_only_the_recipient_repli
     })).await;
     assert_eq!(initialized["result"]["serverInfo"]["name"], "anser");
     let tools = mcp(&server, owner, "tools/list", json!({})).await;
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 2);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 5);
     let parameters = json!({"name":"ask_user","arguments":{
         "recipient":"alice","title":"Approve release","body":"Preview is ready",
         "request_key":"build-42","mcd":":::buttons\n- [Approve](yes)\n- [Later](later)\n:::"
@@ -3698,6 +3822,16 @@ async fn mcp_sends_a_durable_interaction_and_wakes_when_only_the_recipient_repli
         .await;
     assert_eq!(unexplained["code"], "invalid_request");
 
+    let listed = mcp(&server, owner, "resources/list", json!({})).await;
+    let pending = "anser://interactions/pending";
+    assert_eq!(listed["result"]["resources"][0]["uri"], pending);
+    let uri = format!("anser://interactions/{id}");
+    let snapshot = mcp(&server, owner, "resources/read", json!({"uri":pending})).await;
+    let data: Value =
+        serde_json::from_str(json_string(&snapshot["result"]["contents"][0], "text")).unwrap();
+    assert_eq!(data["items"][0]["id"], id);
+    let mut changes = subscribe_resource(&server, owner, &uri).await;
+    resource_update(&mut changes, &uri, "Approve release").await;
     let wait = mcp(
         &server,
         owner,
@@ -3718,6 +3852,12 @@ async fn mcp_sends_a_durable_interaction_and_wakes_when_only_the_recipient_repli
     };
     let (read, answer) = tokio::join!(wait, respond);
     assert_eq!(read["result"]["structuredContent"], answer);
+    resource_update(&mut changes, &uri, "yes").await;
+    let snapshot = mcp(&server, owner, "resources/read", json!({"uri":uri})).await;
+    let data: Value =
+        serde_json::from_str(json_string(&snapshot["result"]["contents"][0], "text")).unwrap();
+    assert_eq!(data, answer);
+    drop(changes);
     assert_eq!(answer["status"], "answered");
     let retried: Value = server
         .json(
@@ -4847,24 +4987,9 @@ async fn agent_inbox_stream_poll_batch_and_fencing() {
     let aid = &a[..32];
     let bid = &b[..32];
     let uri = "anser://inbox/tasks";
-    let mut stream=server.request(Method::POST,"/mcp",Some(a)).timeout(Duration::from_secs(20))
-    .header("Accept","application/json, text/event-stream").header("Mcp-Method","subscriptions/listen").header("MCP-Protocol-Version","2026-07-28")
-    .json(&json!({"jsonrpc":"2.0","id":12,"method":"subscriptions/listen","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}},"notifications":{"resourceSubscriptions":[uri]}}})).send().await.unwrap();
-    if !stream.headers()["content-type"]
-        .to_str()
-        .unwrap()
-        .starts_with("text/event-stream")
-    {
-        panic!("{}", stream.text().await.unwrap())
-    }
+    let mut stream = subscribe_resource(&server, a, uri).await;
     async fn invalidation(stream: &mut reqwest::Response) {
-        let mut data = String::new();
-        while !data.contains("notifications/resources/updated") {
-            let chunk = stream.chunk().await.unwrap().expect("stream ended");
-            data.push_str(&String::from_utf8_lossy(&chunk));
-        }
-        assert!(data.contains("anser://inbox/tasks"));
-        assert!(!data.contains("secret task"));
+        resource_update(stream, "anser://inbox/tasks", "secret task").await;
     }
     invalidation(&mut stream).await;
     let post = |ids: Value| {
@@ -5301,6 +5426,342 @@ async fn paired_device_delivery_does_not_broadcast_to_sibling_sessions() {
             "/v1/inbox/send",
             Some(&admin),
             direct,
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn interactive_forms_replay_race_reconnect_and_guest_revocation() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("anser.sqlite3");
+    let server = Server::start(&db);
+    let admin = server.login(BOOTSTRAP_USER, BOOTSTRAP_PASSWORD).await;
+    let ask = json!({"recipient":BOOTSTRAP_USER, "title":"Deploy?", "request_key":"deploy-1",
+    "jsonforms":{"schema":{"type":"object","required":["env","count"],"properties":{
+        "env":{"type":"string","enum":["dev","prod"]},
+        "count":{"type":"integer","minimum":1,"showIf":{"field":"env","equals":"prod"}}
+    }}}});
+    // A reconnect for an unknown receipt must not enqueue a second question.
+    let resume = |last| {
+        server
+            .request(Method::POST, "/v1/ask?stream=true", Some(&admin))
+            .header("Last-Event-ID", last)
+            .json(&ask)
+            .send()
+    };
+    for last in ["1", "2"] {
+        assert_eq!(resume(last).await.unwrap().status(), StatusCode::NOT_FOUND);
+    }
+    let empty: Value = server.get("/v1/inbox", Some(&admin)).await;
+    assert_eq!(empty["items"], json!([]));
+    let question: Value = server
+        .json(
+            Method::POST,
+            "/v1/ask?wait_seconds=0",
+            Some(&admin),
+            ask.clone(),
+            StatusCode::OK,
+        )
+        .await;
+    let id = json_string(&question, "id");
+    let path = format!("/v1/interactions/{id}");
+    let guest = format!("/v1/answer/{id}");
+    let reply = format!("/v1/inbox/{}/interaction", question["inbox_id"]);
+    let same: Value = server
+        .json(
+            Method::POST,
+            "/v1/interactions",
+            Some(&admin),
+            ask.clone(),
+            StatusCode::CREATED,
+        )
+        .await;
+    assert_eq!(same, question);
+    let mut conflict = ask.clone();
+    conflict["title"] = json!("other");
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/interactions",
+            Some(&admin),
+            conflict,
+            StatusCode::CONFLICT,
+        )
+        .await;
+    let list: Value = server
+        .get("/v1/interactions?pending=true", Some(&admin))
+        .await;
+    assert_eq!(list["items"][0]["id"], id);
+    let inbox: Value = server
+        .get("/v1/inbox/search?pending=true", Some(&admin))
+        .await;
+    assert_eq!(inbox["items"][0]["interaction_status"], "pending");
+    let generate = || async {
+        let link: Value = server
+            .json(
+                Method::POST,
+                &format!("{path}/link"),
+                Some(&admin),
+                json!({}),
+                StatusCode::OK,
+            )
+            .await;
+        json_string(&link, "fragment")
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .to_string()
+    };
+    let old = generate().await;
+    let token = generate().await;
+    let _: Value = server
+        .json(
+            Method::POST,
+            &guest,
+            None,
+            json!({"token":old}),
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+    let opened: Value = server
+        .json(
+            Method::POST,
+            &guest,
+            None,
+            json!({"token":token}),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(opened["title"], "Deploy?");
+    let _: Value = server
+        .json(
+            Method::POST,
+            &guest,
+            None,
+            json!({"token":token,"reply":{"kind":"form","data":{"env":"dev","count":1}}}),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+    let events = format!("{path}/events");
+    let mut stream = server
+        .request(Method::GET, &events, Some(&admin))
+        .send()
+        .await
+        .unwrap();
+    assert!(String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("pending"));
+    drop(stream);
+    let response = json!({"kind":"form","data":{"env":"prod","count":1}});
+    let send = |count| {
+        server
+            .request(Method::POST, &reply, Some(&admin))
+            .json(&json!({"kind":"form","data":{"env":"prod","count":count}}))
+            .send()
+    };
+    let (x, y) = tokio::join!(send(1), send(2));
+    let mut codes = [x.unwrap().status(), y.unwrap().status()];
+    codes.sort();
+    assert_eq!(codes, [StatusCode::OK, StatusCode::CONFLICT]);
+    let recovered = resume("1").await.unwrap().text().await.unwrap();
+    assert!(recovered.contains("answered") && recovered.contains(id));
+    assert_eq!(resume("2").await.unwrap().status(), StatusCode::NO_CONTENT);
+    drop(server);
+    let server = Server::start(&db);
+    let admin = server.login(BOOTSTRAP_USER, BOOTSTRAP_PASSWORD).await;
+    let events_after = |last| {
+        server
+            .request(Method::GET, &events, Some(&admin))
+            .header("Last-Event-ID", last)
+            .send()
+    };
+    let data = events_after("1").await.unwrap().text().await.unwrap();
+    assert!(data.contains("answered") && !data.contains("pending"));
+    assert_eq!(
+        events_after("2").await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+    let mut second = ask.clone();
+    second["request_key"] = json!("deploy-2");
+    let next: Value = server
+        .json(
+            Method::POST,
+            "/v1/interactions",
+            Some(&admin),
+            second,
+            StatusCode::CREATED,
+        )
+        .await;
+    let id = json_string(&next, "id");
+    let link: Value = server
+        .json(
+            Method::POST,
+            &format!("/v1/interactions/{id}/link"),
+            Some(&admin),
+            json!({}),
+            StatusCode::OK,
+        )
+        .await;
+    let token = json_string(&link, "fragment").rsplit('/').next().unwrap();
+    let payload = json!({"token":token,"reply":response});
+    for code in [StatusCode::OK, StatusCode::NOT_FOUND] {
+        let result: Value = server
+            .json(
+                Method::POST,
+                &format!("/v1/answer/{id}"),
+                None,
+                payload.clone(),
+                code,
+            )
+            .await;
+        if code.is_success() {
+            assert_eq!(result["guest_reply"], true);
+        }
+    }
+    let inbox: Value = server
+        .get("/v1/inbox/search?pending=true", Some(&admin))
+        .await;
+    assert_eq!(inbox["items"], json!([]));
+}
+
+#[tokio::test]
+async fn agent_questions_require_a_live_lease_and_only_reach_the_issuer() {
+    let temp = tempfile::tempdir().unwrap();
+    let server = Server::start(&temp.path().join("anser.db"));
+    let admin = server.login(BOOTSTRAP_USER, BOOTSTRAP_PASSWORD).await;
+    let key: Value = server
+        .json(
+            Method::POST,
+            "/v1/api-keys",
+            Some(&admin),
+            json!({"name":"worker","scopes":["agent"]}),
+            StatusCode::CREATED,
+        )
+        .await;
+    let agent = json_string(&key, "token");
+    let tasks: Value = server
+        .json(
+            Method::POST,
+            "/v1/agent-tasks",
+            Some(&admin),
+            json!({"agent_ids":[&agent[..32]],"title":"test"}),
+            StatusCode::CREATED,
+        )
+        .await;
+    let id = json_string(&tasks[0], "id");
+    let claim: Value = server
+        .json(
+            Method::POST,
+            "/v1/agent-tasks/claim",
+            Some(agent),
+            json!({"id":id}),
+            StatusCode::OK,
+        )
+        .await;
+    let lease = &claim["lease"];
+    let ask = json!({"task_id":id,"lease":lease,"question":{"title":"Continue?","mcd":":::buttons\n- [OK](ok)\n:::"}});
+    let mut invalid = ask.clone();
+    invalid["question"]["recipient"] = json!("someone");
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/agent-tasks/ask",
+            Some(agent),
+            invalid,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    let tool = |name: &str, args: Value| {
+        server.request(Method::POST,"/mcp",Some(agent)).header("Accept","application/json, text/event-stream").json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}})).send()
+    };
+    let result: Value = checked_json(
+        tool("ask_task_owner", ask.clone()).await.unwrap(),
+        StatusCode::OK,
+    )
+    .await;
+    let q = &result["result"]["structuredContent"];
+    assert_eq!(q["status"], "pending", "{result}");
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/agent-tasks/ask",
+            Some(agent),
+            ask.clone(),
+            StatusCode::CONFLICT,
+        )
+        .await;
+    let list: Value = server.get("/v1/agent-tasks", Some(agent)).await;
+    assert_eq!(list["items"][0]["question_id"], q["id"]);
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/agent-tasks/report",
+            Some(agent),
+            json!({"id":id,"lease":lease,"status":"completed"}),
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/agent-tasks/answer",
+            Some(agent),
+            json!({"id":q["id"],"lease":"wrong"}),
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+    let wait = tool(
+        "get_task_answer",
+        json!({"id":q["id"],"lease":lease,"wait_seconds":3}),
+    );
+    let reply = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let _: Value = server
+            .json(
+                Method::POST,
+                &format!("/v1/inbox/{}/interaction", q["inbox_id"]),
+                Some(&admin),
+                json!({"kind":"action","value":"ok"}),
+                StatusCode::OK,
+            )
+            .await;
+    };
+    let (answer, ()) = tokio::join!(wait, reply);
+    let answer: Value = checked_json(answer.unwrap(), StatusCode::OK).await;
+    assert_eq!(
+        answer["result"]["structuredContent"]["reply"]["value"],
+        "ok"
+    );
+    let next: Value = server
+        .json(
+            Method::POST,
+            "/v1/agent-tasks/ask",
+            Some(agent),
+            ask,
+            StatusCode::OK,
+        )
+        .await;
+    let _: Value = server
+        .json(
+            Method::POST,
+            &format!("/v1/agent-tasks/{id}/cancel"),
+            Some(&admin),
+            json!({}),
+            StatusCode::OK,
+        )
+        .await;
+    let received: Value = server
+        .get(
+            &format!("/v1/answer/{}", json_string(&next, "id")),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(received["status"], "cancelled");
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/agent-tasks/answer",
+            Some(agent),
+            json!({"id":q["id"],"lease":lease}),
             StatusCode::NOT_FOUND,
         )
         .await;

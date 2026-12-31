@@ -7,7 +7,7 @@ import { useMutation, usePage } from "../resources";
 
 const states = { pending: "待领取", running: "执行中", completed: "已完成", failed: "失败", cancelled: "已取消" };
 const priorities = ["常规", "重要", "紧急"] as const;
-type Task = { priority?: number; due_at?: number; progress?: number; id: string; agent_id: string; title: string; body: string; status: keyof typeof states; result?: string; updated_at: number };
+type Task = { question_id?:string; priority?: number; due_at?: number; progress?: number; id: string; agent_id: string; title: string; body: string; status: keyof typeof states; result?: string; updated_at: number };
 
 export function AgentTasks({ api, agents }: { api: Api; agents: ReturnType<typeof usePage<ApiKey>> }) {
   const t = useT();
@@ -78,7 +78,7 @@ export function AgentTasks({ api, agents }: { api: Api; agents: ReturnType<typeo
         { name: t("优先级"), render: (task: Task) => <>{t(priorities[task.priority ?? 0])}
           {task.due_at && <div><EuiBadge color={task.due_at < Date.now() && ["pending", "running"].includes(task.status) ? "danger" : "default"}>{date(task.due_at)}</EuiBadge></div>}</> },
         { field: "agent_id", name: "AI", render: label },
-        { field: "status", name: t("状态"), render: (status: Task["status"], task: Task) => <EuiBadge color={status === "failed" ? "danger" : status === "completed" ? "success" : "default"}>{t(states[status])}{status === "running" && task.progress !== undefined ? ` · ${task.progress}%` : ""}</EuiBadge> },
+        { field: "status", name: t("状态"), render: (status: Task["status"], task: Task) => task.question_id ? <EuiButtonEmpty size="xs" href={`/login#answer/${segment(task.question_id)}`}>{t("等待人工回复")}</EuiButtonEmpty> : <EuiBadge color={status === "failed" ? "danger" : status === "completed" ? "success" : "default"}>{t(states[status])}{status === "running" && task.progress !== undefined ? ` · ${task.progress}%` : ""}</EuiBadge> },
         { field: "updated_at", name: t("更新时间"), render: date },
         { name: t("操作"), render: (task: Task) => ["failed", "cancelled"].includes(task.status) ? <EuiButtonEmpty size="xs" disabled={mutation.busy} onClick={() => {
           setTitle(task.title); setBody(task.body); setPriority(task.priority ?? 0); select([]);

@@ -292,7 +292,8 @@ function McpConnection({ api, agent }: { api: Api; agent: boolean }) {
       </div>}
       {settings.data && !address && <p className="muted">{t("远程连接 MCP 需要将 ANSER_PUBLIC_URL 设为雁字的外部地址。")}</p>}
       <p className="muted">{t("传输方式为 Streamable HTTP。使用 MCP 令牌作为 Bearer 凭据。")}</p>
-      {agent && <code className="new-token">anser://inbox/tasks · GET /v1/agent-tasks?wait_seconds=20</code>}
+      <code className="new-token">{agent ? "anser://inbox/tasks · GET /v1/agent-tasks?wait_seconds=20" : "anser://interactions/pending · GET /v1/interactions?pending=true"}</code>
+      <p className="muted">{t(agent ? "领取任务后，用 ask_task_owner 向分派人提问，用 get_task_answer 等待回复。两者都需要当前租约。" : "用 ask_user 发起问询，用 wait_interaction 等待回复。也可订阅问询资源，或使用 list_interactions、get_interaction 和 cancel_interaction。")}</p>
       </div></EuiAccordion>
   </EuiPanel>;
 }

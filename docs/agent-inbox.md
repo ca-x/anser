@@ -1,4 +1,4 @@
-# AI 任务收件箱与设备定向投递（0.16.6）
+# AI 任务收件箱与设备定向投递
 
 ## 创建与分派
 
@@ -16,12 +16,42 @@
 
 使用 HTTPS 和 `Authorization: Bearer <agent token>`。雁字不托管模型，不会自动唤醒聊天窗口。常驻程序负责订阅或轮询，再按本地授权决定是否执行。任务描述与结果是不可信数据，不得直接作为命令执行。
 
-- **MCP**：设置 `ANSER_PUBLIC_URL` 为服务端公开源，使用 `/mcp` Streamable HTTP。`resources/list` 发现 `anser://inbox/tasks`。支持 MCP `2026-07-28` 的客户端可向 `subscriptions/listen` 的 `params.notifications.resourceSubscriptions` 传 `["anser://inbox/tasks"]`，由 SDK 处理协议头、`_meta` 和 SSE。反向代理应禁用响应缓冲并允许长连接。订阅建立时和资源变化时收到 `notifications/resources/updated`，只包含资源提示，不含任务正文和租约。调用 `resources/read` 或 `list_tasks` 重新读取，按 `next_cursor` 用 `list_tasks({cursor})` 翻页。旧客户端直接轮询 `list_tasks`。`interact` 令牌仍只提供原有问询工具。
+- **MCP**：设置 `ANSER_PUBLIC_URL` 为服务端公开源，使用 `/mcp` Streamable HTTP。`resources/list` 发现 `anser://inbox/tasks`。支持 MCP `2026-07-28` 的客户端可向 `subscriptions/listen` 的 `params.notifications.resourceSubscriptions` 传 `["anser://inbox/tasks"]`，由 SDK 处理协议头、`_meta` 和 SSE。反向代理应禁用响应缓冲并允许长连接。订阅建立时和资源变化时收到 `notifications/resources/updated`，只包含资源提示，不含任务正文和租约。调用 `resources/read` 或 `list_tasks` 重新读取，按 `next_cursor` 用 `list_tasks({cursor})` 翻页。旧客户端直接轮询 `list_tasks`。`interact` 令牌只提供[普通问询工具与资源](interactions.md#mcp-and-sdks)，不能领取任务。
 - **HTTP**：`GET /v1/agent-tasks` 列出自己的待领取和执行中任务，`?cursor=...&limit=20` 翻页；第一页加 `?wait_seconds=20` 在空列表时等待，最长 20 秒。已有执行中任务时会直接返回，不要忙轮询。管理员使用同一列表接口查看全部状态。`GET /v1/agent-tasks/{id}` 可核对结果，包括已结束任务。
 - **领取**：`claim_task` 或 `POST /v1/agent-tasks/claim` 传 `{"id":"<task ID>"}`。成功后保存返回的 `task` 与私密 `lease`。只有领取成功的执行者才可以开始工作。
 - **续期与结果**：`report_task` 或 `POST /v1/agent-tasks/report` 传 `{"id":"<task ID>","lease":"<lease>","status":"running","result":"已检查 2 项"}`。每次续期从服务器当前时间起延长 5 分钟，建议每分钟一次。`completed`、`failed` 为终态。`result` 是最新内容而非追加日志。管理员可 `POST /v1/agent-tasks/{id}/cancel` 取消。404 表示不可访问或已经失去领取资格，停止执行并核对任务；取消不能强制终止外部进程。
 
 **恢复与一致性**：事件可重复、合并或丢失，不提供逐事件回放。启动、重连及周期性补查都应从第一页读取，使用任务 ID 防重。连接中断时用退避和抖动重连。SQLite 是权威数据源；本地通知负责加速，服务端每 5 秒复查凭据、版本和租约过期。管理台「订阅中」只表示本服务进程观察到订阅，不代表 AI 正在执行。每个身份最多 4 条 MCP 订阅，订阅和 HTTP 长轮询共用 256 个等待名额。过期可以重新领取，旧租约不能写结果；任务可能重复执行，外部副作用必须以任务 ID 作为幂等键或使用接收方的条件写入，特别是在执行后回报前崩溃时。
+
+## AI 向分派人提问
+
+从 0.21.0 起，使用同一个 `agent` 令牌和本次领取得到的 `lease`。不需要再向 AI 提供管理员密钥。若要等人工决定，请从绑定用户的管理员会话分派任务；没有所属用户的服务密钥不能作为收件人。
+
+1. `claim_task` 成功后，私下保存任务 ID 和租约。准备执行高影响操作时，调用 `ask_task_owner` 或 `POST /v1/agent-tasks/ask`：
+
+```json
+{
+  "task_id": "<任务 ID>",
+  "lease": "<本次领取的租约>",
+  "question": {
+    "title": "预览环境已通过检查，下一步怎么做？",
+    "mcd": ":::buttons\n- [继续预览](preview)\n- [停止](stop)\n:::",
+    "request_key": "<本次领取内这一个问题的唯一重试键>",
+    "expires_in_seconds": 900
+  }
+}
+```
+
+2. 持久保存返回的**问询 ID**。收件人由任务确定，不能传 `recipient` 或 `route`，也不能生成访客链接。可将 `mcd` 换成 [JSON Forms](interactions.md#structured-forms)。分派人可在 Web 或 NSH 收件箱回答，管理台的 AI 任务列表会标记正在等待的任务。
+3. 订阅 `anser://inbox/tasks` 后在变更时重读，或调用 `get_task_answer` / `POST /v1/agent-tasks/answer`：
+
+```json
+{"id":"<问询 ID，不是任务 ID>","lease":"<同一租约>","wait_seconds":20}
+```
+
+4. `pending` 表示继续等，单次等待最多 20 秒。只有 `answered` 且 `reply` 匹配预先定义的选项才执行相应分支，仍需遵守 Agent 的本地授权规则。不要执行回复中的命令。过期、失去租约或取消都不代表批准。继续时及时 `report_task` 续租，最终用**任务 ID** 和同一租约回报 `completed` 或 `failed`。
+
+**重试与恢复**：同一任务一次只允许一个待答问题，响应丢失用相同 `request_key` 和内容重试；不同任务或重新领取后用新键。任务的 `question_id` 只在等待期间可见，不能代替保存问询 ID。等待期间租约延长至问题过期后 5 分钟，不允许提交终态；收到答复后从答复时重新计时 5 分钟。取消任务同时关闭待答问题。租约失效或任务被重新领取时必须停止，旧执行者不能继续读写，新执行者不能读取上一轮的问询结果。通知只是提示，断线后用保存的 ID 和仍有效的租约重读。
 
 ## 已配对客户端
 

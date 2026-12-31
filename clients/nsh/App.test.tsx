@@ -971,7 +971,8 @@ test("renders an inbox interaction and submits a declared response", async () =>
   await app.waitFor("请填写不超过 4 个字符。");
   await app.press("同意");
   await app.waitFor("回复已提交。");
-  expect(app.shows("同意")).toBe(false);
+  expect(app.shows("role:button[同意]")).toBe(false);
+  expect(app.shows("同意")).toBe(true);
 });
 
 test("opens a reply to its sender, restores a body-only reply and shows its inbox receipt", async () => {
@@ -2706,4 +2707,69 @@ test("manual update check reports the current version in English", async () => {
   await app.press("Check for updates");
   await app.waitFor("You’re up to date");
   await app.press("Close");
+});
+
+test("filters AI questions and submits only visible native form fields", async () => {
+  const app = await open("./App.tsx", {
+    storage: chinesePreferences, platform: "linux", width: 390,
+    network: {
+      ...baseNetwork(),
+      [`${endpoints}/inbox`]: { body: page([{ ...inboxItem, interaction_id: "q", interaction_status: "pending" }], "1") },
+      [`${endpoints}/inbox?*`]: { body: page([], "1") },
+      [`POST ${endpoints}/inbox/1/read`]: { status: 204 },
+      [`${endpoints}/inbox/1/interaction`]: { body: {
+        id: "q", task_id:"0123456789", status: "pending", expires_at: 1893459600000, reply: null,
+        form: { buttons: [], input:null, select:null, jsonforms: {schema:{required:["reason"], properties:{
+          reason:{type:"string",title:"审批说明"}, hidden:{type:"string",title:"隐藏说明",showIf:{field:"reason",equals:"other"}},
+          confirm:{type:"boolean",title:"允许发布"}
+        }}} },
+      }},
+      [`POST ${endpoints}/inbox/1/interaction`]: ({ body }) => {
+        const reply = JSON.parse(body ?? "{}");
+        expect(reply).toEqual({kind:"form",data:{reason:"ready",confirm:false}});
+        return {body:{id:"q",status:"answered",reply,expires_at:1893459600000}};
+      },
+    },
+  });
+  await login(app);
+  await app.waitFor("收件箱 (1)");
+  await app.press("收件箱 (1)");
+  await app.waitFor("Incoming test");
+  await app.press("id:filter-pending");
+  await app.press("id:inbox-item-1");
+  await app.waitFor("提交回复");
+  expect(app.shows("隐藏说明")).toBe(false);
+  await app.type("id:question-reason", "ready");
+  await app.press("提交回复");
+  await app.waitFor("回复已提交。");
+});
+
+test("loads sent questions on demand and confirms cancellation in the native client", async () => {
+  let cancelled = false;
+  const app = await open("./App.tsx", {
+    storage: chinesePreferences, platform: "linux", width: 1120,
+    network: {
+      ...baseNetwork(),
+      [`${endpoints}/interactions`]: () => ({body:page([{
+        id:"q", title:"Review deployment", recipient:"bob", status:cancelled ? "cancelled" : "pending",
+        body:"Review", created_at:1793459600000,expires_at:1893459600000, reply:null,form:{buttons:[]},
+      }])}),
+      [`POST ${endpoints}/interactions/q/cancel`]: () => {
+        cancelled = true;
+        return {body:{id:"q",status:"cancelled"}};
+      },
+    },
+  });
+  await login(app);
+  await app.press("role:button[收件箱]");
+  await app.press("给用户发消息");
+  await app.press("发出的问询");
+  await app.waitFor("Review deployment");
+  await app.press("Review deployment");
+  await app.press("取消问询");
+  expect(cancelled).toBe(false);
+  await app.press("确认取消问询");
+  await app.waitFor("id:sent-q-cancelled");
+  expect(app.shows("取消问询")).toBe(false);
+  expect(cancelled).toBe(true);
 });

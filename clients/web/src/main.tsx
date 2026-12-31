@@ -11,6 +11,7 @@ import { ProfileMenu } from "./components/ProfileMenu";
 import { PreferenceMenu, Preferences, useT } from "./preferences";
 import logo from "./assets/logo.png";
 import overviewIcon from "./assets/icons/chart-bar.svg?no-inline";
+import questionIcon from "./assets/icons/question.svg?no-inline";
 import inboxIcon from "./assets/icons/inbox.svg?no-inline";
 import sendIcon from "./assets/icons/send.svg?no-inline";
 import historyIcon from "./assets/icons/history.svg?no-inline";
@@ -42,6 +43,8 @@ const Keys = lazy(() => import("./pages/Admin").then(({ Keys }) => ({ default: K
 const Pair = lazy(() => import("./pages/Pair"));
 const Users = lazy(() => import("./pages/Admin").then(({ Users }) => ({ default: Users })));
 const Templates = lazy(() => import("./pages/Templates"));
+const Answer = lazy(() => import("./components/Answer"));
+const Interactions = lazy(() => import("./pages/Interactions"));
 const Inbox = lazy(() => import("./pages/Inbox"));
 const Messages = lazy(() => import("./pages/Delivery").then(({ Messages }) => ({ default: Messages })));
 const MessageView = lazy(() => import("./pages/Delivery").then(({ MessageView }) => ({ default: MessageView })));
@@ -59,6 +62,7 @@ const navigation = [
     { path: "/admin", label: "投递总览", icon: overviewIcon },
     { path: "/admin/send", label: "发送通知", icon: sendIcon },
     { path: "/admin/inbox", label: "个人收件箱", icon: inboxIcon },
+    { path: "/admin/interactions", label: "交互问询", icon: questionIcon },
     { path: "/admin/messages", label: "投递记录", icon: historyIcon },
     { path: "/admin/templates", label: "通知模板", icon: templateIcon },
     { path: "/admin/schedules", label: "定时任务", icon: historyIcon },
@@ -253,7 +257,7 @@ function NavigationSection({ id, label, activePath, children }: {
   </div>;
 }
 
-function Login({ onLogin }: { onLogin: (result: SignIn) => void }) {
+function Login({ onLogin, answer }: { answer?: string; onLogin: (result: SignIn) => void }) {
   const t = useT();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -261,7 +265,7 @@ function Login({ onLogin }: { onLogin: (result: SignIn) => void }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
-  usePageTitle(t(challenge ? "双重验证" : "管理员登录"));
+  usePageTitle(t(challenge ? "双重验证" : answer ? "登录后回复问询" : "管理员登录"));
   function resetChallenge() {
     setChallenge(false);
     setPassword("");
@@ -272,7 +276,8 @@ function Login({ onLogin }: { onLogin: (result: SignIn) => void }) {
     <div className="login-panel">
       <img className="login-logo" src={logo} alt={t("雁字标志")} width="108" height="108" />
       <h1>{t("雁字")}</h1>
-      <p className="login-caption">{t(challenge ? "双重验证" : "管理员登录")}</p>
+      {answer && <NativeAnswer id={answer} />}
+      <p className="login-caption">{t(challenge ? "双重验证" : answer ? "登录后回复问询" : "管理员登录")}</p>
       <form className="stack" onSubmit={async (event) => {
         event.preventDefault();
         if (busy) return;
@@ -282,7 +287,7 @@ function Login({ onLogin }: { onLogin: (result: SignIn) => void }) {
             username: username.trim(), password, code: challenge ? code.trim() : undefined,
           });
           resetChallenge();
-          if (!result.user.admin || !result.user.enabled) {
+          if ((!answer && !result.user.admin) || !result.user.enabled) {
             void new Api(result.token).write("/auth/logout", "POST").catch(() => undefined);
             setFailure("此账号无法访问管理控制台。请使用启用的管理员账号。");
             return;
@@ -342,6 +347,7 @@ function Workspace({ path, api, username, sendSession, navigate }: { path: strin
     case "/admin/send": return <Send api={api} session={sendSession} navigate={navigate} />;
     case "/admin/schedules": return <Schedules api={api} />;
     case "/admin/templates": return <Templates api={api} session={sendSession} navigate={navigate} />;
+    case "/admin/interactions": return <Interactions api={api} />;
     case "/admin/inbox": return <Inbox api={api} />;
     case "/admin/accounts": return <Accounts api={api} />;
     case "/admin/channels": return <Channels api={api} navigate={navigate} />;
@@ -359,6 +365,34 @@ function Workspace({ path, api, username, sendSession, navigate }: { path: strin
   }
 }
 
+function NativeAnswer({id}: {id:string}) {
+  const t = useT();
+  return <EuiButtonEmpty onClick={() => { location.href = `anser://answer?server=${encodeURIComponent(location.origin)}&id=${id}`; }}>{t("在雁字客户端打开")}</EuiButtonEmpty>;
+}
+
+function AnswerEntry({id, visitor}: {id:string; visitor?:string}) {
+  const t = useT();
+  const [inherited] = useState(() => visitor ? undefined : readSession());
+  const [session, login] = useState(inherited);
+  const api = useMemo(() => visitor ? new Api() : new Api(session, () => login(undefined)), [session, visitor]);
+  function switchAccount() {
+    // Do not terminate an existing admin tab's session. A login created just
+    // for this answer stays in memory and can be explicitly revoked here.
+    if (session && session !== inherited) void api.write("/auth/logout", "POST").catch(() => undefined);
+    login(undefined);
+  }
+  if (!visitor && !session) return <Login answer={id} onLogin={result => login(result.token)} />;
+  return <main className="login">
+    <div className="login-preferences"><PreferenceMenu /></div>
+    <section className="login-panel answer-panel stack">
+      <Suspense fallback={<Progress />}><Answer api={api} id={id} token={visitor} /></Suspense>
+      {!visitor && <div className="row-actions"><NativeAnswer id={id} /><EuiButtonEmpty onClick={switchAccount}>{t("切换账号")}</EuiButtonEmpty></div>}
+    </section>
+  </main>;
+}
+
+const answer = /^#answer\/([a-f0-9]{32})(?:\/([a-zA-Z0-9_-]{43}))?$/.exec(location.hash);
+if (answer?.[2]) history.replaceState(null, "", location.pathname);
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing Anser administrator application root");
-createRoot(root).render(<Preferences><App /></Preferences>);
+createRoot(root).render(<Preferences>{answer ? <AnswerEntry id={answer[1]} visitor={answer[2]} /> : <App />}</Preferences>);

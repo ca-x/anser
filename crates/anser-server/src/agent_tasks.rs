@@ -224,6 +224,8 @@ pub async fn cancel(
 ) -> ApiResult<Json<Task>> {
     identity.admin_global()?;
     let task = app.store.cancel_task(&id).await?;
+    app.interaction_wakeup.notify_waiters();
+    app.inbox_wakeup.notify_waiters();
     wake(&app, &task);
     Ok(Json(task))
 }

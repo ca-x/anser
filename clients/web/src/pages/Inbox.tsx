@@ -1,18 +1,20 @@
 import { useState } from "react";
 import { EuiBasicTable, EuiBadge, EuiButton, EuiButtonEmpty, EuiFieldSearch, EuiSelect } from "@elastic/eui";
 import { type Api, segment } from "../api";
+import Answer, { states } from "../components/Answer";
 import { Failure, More, PageTitle, useDate } from "../components/Common";
 import { useT } from "../preferences";
 import { useMutation, usePage } from "../resources";
 
 type Item = {
   id: number; title: string; body: string; created_at: number; read_at: number | null;
+  interaction_id?: string; interaction_status?: keyof typeof states;
   topic?: string; from_username?: string; pinned: boolean; starred: boolean; archived: boolean;
 };
 type Patch = Partial<Pick<Item, "starred" | "pinned" | "archived"> & { read: boolean }>;
 const views = [
   ["全部", "archived=false"], ["未读", "archived=false&unread=true"],
-  ["收藏", "starred=true"], ["置顶", "pinned=true"], ["归档", "archived=true"],
+  ["待回复", "pending=true"], ["收藏", "starred=true"], ["置顶", "pinned=true"], ["归档", "archived=true"],
 ];
 
 export default function Inbox({ api }: { api: Api }) {
@@ -38,6 +40,7 @@ function Results({ api, path }: { api: Api; path: string }) {
   const date = useDate();
   const page = usePage<Item>(api, path);
   const mutation = useMutation();
+  const [expanded, expand] = useState<number[]>([]);
   const [selected, setSelected] = useState<Item[]>([]);
   const busy = mutation.busy || page.busy || page.fetching;
   const apply = (items: Item[], patch: Patch) => mutation.run(async () => {
@@ -57,9 +60,10 @@ function Results({ api, path }: { api: Api; path: string }) {
     <Failure message={page.error ?? mutation.error} />
     <EuiBasicTable<Item> tableCaption={t("个人收件箱")} rowHeader="title" items={page.items} itemId="id" loading={busy}
       selection={{ selected, onSelectionChange: setSelected }} columns={[
-        { field: "title", name: t("标题"), render: (title: string, item: Item) => <details>
-          <summary>{item.read_at == null && <EuiBadge color="primary">{t("未读")}</EuiBadge>} {item.pinned && <EuiBadge>{t("置顶")}</EuiBadge>} {item.starred && <EuiBadge>{t("收藏")}</EuiBadge>} {title || item.body.slice(0, 64)}</summary>
+        { field: "title", name: t("标题"), render: (title: string, item: Item) => <details onToggle={e => {const open=e.currentTarget.open;expand(ids => open ? [...ids,item.id] : ids.filter(id => id !== item.id));}}>
+          <summary>{item.interaction_status && <EuiBadge>{t(states[item.interaction_status])}</EuiBadge>} {item.read_at == null && <EuiBadge color="primary">{t("未读")}</EuiBadge>} {item.pinned && <EuiBadge>{t("置顶")}</EuiBadge>} {item.starred && <EuiBadge>{t("收藏")}</EuiBadge>} {title || item.body.slice(0, 64)}</summary>
           <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{item.body}</div>
+          {item.interaction_id && expanded.includes(item.id) && <div className="question-detail"><Answer inline api={api} id={item.interaction_id} answered={page.reload} /></div>}
           <div className="row-actions">
             <EuiButtonEmpty disabled={busy} onClick={() => void apply([item], { read: item.read_at == null })}>{t(item.read_at == null ? "标为已读" : "标为未读")}</EuiButtonEmpty>
             <EuiButtonEmpty disabled={busy} onClick={() => void apply([item], { starred: !item.starred })}>{t(item.starred ? "取消收藏" : "收藏")}</EuiButtonEmpty>

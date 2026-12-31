@@ -16,6 +16,8 @@ use reqwest::header::{AUTHORIZATION, HeaderValue};
 use reqwest::{Method, RequestBuilder, Url};
 use serde::{Deserialize, Serialize};
 
+mod interactions;
+pub use interactions::*;
 mod transport;
 
 pub use transport::{ApiError, Error};
@@ -566,6 +568,7 @@ pub struct InboxItem {
     #[serde(default)]
     pub pinned: bool,
     pub interaction_id: Option<String>,
+    pub interaction_status: Option<InteractionStatus>,
     pub audio_path: Option<String>,
     pub id: i64,
     pub from_username: Option<String>,

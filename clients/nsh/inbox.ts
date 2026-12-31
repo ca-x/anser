@@ -200,6 +200,15 @@ export function inboxState(
   const unreadItems = computed(() => items().filter((item) => !item.archived && item.read_at == null));
   const unread = () => unreadItems().length;
   const search = signal("");
+  effect(() => {
+    const next = items().filter(row => row.interaction_status === "pending" && row.interaction_expires_at)
+      .reduce((time, row) => Math.min(time, row.interaction_expires_at!), Infinity);
+    if (!Number.isFinite(next)) return;
+    const expiry = setTimeout(() => items.update(rows => rows.map(row =>
+      row.interaction_status === "pending" && (row.interaction_expires_at ?? Infinity) <= Date.now()
+      ? {...row, interaction_status: "expired"} : row)), Math.max(100, next - Date.now() + 50));
+    cleanup(() => clearTimeout(expiry));
+  });
   const matches = computed(() => filterInbox(items(), folder(), search()));
   // Keep the session badge independent of the search field.
   const matchedUnread = computed(() => matches().filter((item) => item.read_at == null));
@@ -271,7 +280,7 @@ export function inboxState(
         if (change.deleted || change.read_at != null || change.archived) notifications.read(sessionId, change.id);
         if (change.deleted) known.delete(change.id);
         else known.set(change.id, { ...cached, read_at: change.read_at, starred: change.starred,
-          pinned: change.pinned, archived: change.archived });
+          interaction_status: change.interaction_status ?? cached.interaction_status, pinned: change.pinned, archived: change.archived });
       }
       items.set([...known.values()].sort((left, right) => right.id - left.id));
       const incoming = reset ? [] : fresh.filter(item => known.has(item.id) && !known.get(item.id)?.archived && known.get(item.id)?.read_at == null);
@@ -339,7 +348,7 @@ export type InboxState = ReturnType<typeof inboxState>;
 
 export function filterInbox<T extends InboxItem>(items: T[], folder: string, search: string): T[] {
   const query = search.trim().toLowerCase();
-  return items.filter(item => folder === "archived" ? item.archived : folder === "starred" ? item.starred : !item.archived)
+  return items.filter(item => (folder !== "pending" && folder !== "answered") || item.interaction_status === folder).filter(item => folder === "archived" ? item.archived : folder === "starred" ? item.starred : !item.archived)
     .filter(item => !query || [item.title, item.body, item.from_username, item.topic].some(text => text?.toLowerCase().includes(query)))
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
 }
