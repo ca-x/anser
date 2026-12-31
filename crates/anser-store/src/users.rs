@@ -38,6 +38,9 @@ pub struct InboxItem {
     pub format: String,
     pub created_at: i64,
     pub read_at: Option<i64>,
+    pub starred: bool,
+    pub archived: bool,
+    pub pinned: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -305,8 +308,35 @@ impl Store {
         after: Option<i64>,
         limit: u32,
     ) -> Result<Page<InboxItem>> {
+        self.inbox_page(key_id, user_id, after, limit, None).await
+    }
+
+    pub async fn search_inbox(
+        &self,
+        key: &str,
+        user: &str,
+        search: &InboxSearch,
+    ) -> Result<Page<InboxItem>> {
+        self.inbox_page(
+            key,
+            user,
+            None,
+            search.limit.unwrap_or(50).clamp(1, 100),
+            Some(search),
+        )
+        .await
+    }
+
+    async fn inbox_page(
+        &self,
+        key_id: &str,
+        user_id: &str,
+        after: Option<i64>,
+        limit: u32,
+        search: Option<&InboxSearch>,
+    ) -> Result<Page<InboxItem>> {
         let mut values = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
-            "SELECT i.id,i.from_username,i.topic,i.title,i.body,i.format,i.created_at,i.read_at,
+            "SELECT i.starred,i.pinned,i.archived,i.id,i.from_username,i.topic,i.title,i.body,i.format,i.created_at,i.read_at,
               '/v1/speech/audio/' || audio.token || '.mp3' AS audio_path, a.id AS interaction_id
              FROM inbox i LEFT JOIN interactions a ON a.inbox_id=i.id
              LEFT JOIN notification_audio audio ON i.include_audio=1 AND COALESCE(i.message_id,i.client_message_id)=audio.message_id
@@ -319,6 +349,47 @@ impl Store {
             .push(" AND (i.client_id IS NULL OR i.client_id=")
             .push_bind(key_id)
             .push(")");
+        if let Some(filter) = search {
+            if let Some(before) = filter.cursor {
+                values.push(" AND i.id<").push_bind(before);
+            }
+            if let Some(v) = filter.archived {
+                values.push(" AND i.archived=").push_bind(v);
+            }
+            if let Some(v) = filter.starred {
+                values.push(" AND i.starred=").push_bind(v);
+            }
+            if let Some(v) = filter.pinned {
+                values.push(" AND i.pinned=").push_bind(v);
+            }
+            if let Some(v) = filter.unread {
+                values.push(" AND (i.read_at IS NULL)=").push_bind(v);
+            }
+            let q = filter.q.trim();
+            if q.chars().count() >= 3 {
+                let literal = format!("\"{}\"", q.replace('"', "\"\""));
+                values
+                    .push(" AND i.id IN (SELECT rowid FROM inbox_fts WHERE inbox_fts MATCH ")
+                    .push_bind(literal)
+                    .push(")");
+            } else if !q.is_empty() {
+                values.push(" AND instr(lower(i.title||char(0)||i.body||char(0)||coalesce(i.topic,'')||char(0)||coalesce(i.from_username,'')),lower(").push_bind(q).push("))>0");
+            }
+            values
+                .push(" ORDER BY i.id DESC LIMIT ")
+                .push_bind(limit + 1);
+            let mut items = values
+                .build_query_as::<InboxItem>()
+                .fetch_all(&self.0)
+                .await?;
+            let more = items.len() > limit as usize;
+            items.truncate(limit as usize);
+            let next_cursor = items
+                .last()
+                .filter(|_| more)
+                .map(|item| item.id.to_string());
+            return Ok(Page { items, next_cursor });
+        }
         if let Some(after) = after {
             values
                 .push(" AND i.id>")
@@ -527,4 +598,195 @@ async fn session(
         .bind(id).bind(hash).bind("login session").bind(scopes).bind(expiry).bind(now_ms())
         .bind(user_id).execute(tx).await?;
     Ok(user)
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InboxPatch {
+    pub ids: Vec<i64>,
+    pub read: Option<bool>,
+    pub starred: Option<bool>,
+    pub archived: Option<bool>,
+    pub pinned: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct InboxSearch {
+    pub q: String,
+    pub cursor: Option<i64>,
+    pub limit: Option<u32>,
+    pub archived: Option<bool>,
+    pub starred: Option<bool>,
+    pub pinned: Option<bool>,
+    pub unread: Option<bool>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct InboxChange {
+    revision: i64,
+    id: i64,
+    deleted: bool,
+    read_at: Option<i64>,
+    starred: Option<bool>,
+    archived: Option<bool>,
+    pinned: Option<bool>,
+}
+
+#[derive(Serialize)]
+pub struct InboxChanges {
+    pub revision: i64,
+    pub reset: bool,
+    pub more: bool,
+    pub items: Vec<InboxChange>,
+}
+
+impl Store {
+    pub async fn patch_inbox(&self, key: &str, user: &str, patch: &InboxPatch) -> Result<()> {
+        let mut tx = self.0.begin().await?;
+        let count=sqlx::query("UPDATE inbox SET
+            read_at=CASE ? WHEN 1 THEN COALESCE(read_at,?) WHEN 0 THEN NULL ELSE read_at END,
+            starred=COALESCE(?,starred),archived=COALESCE(?,archived),pinned=COALESCE(?,pinned)
+            WHERE user_id=? AND (client_id IS NULL OR client_id=?) AND id IN (SELECT value FROM json_each(?))")
+            .bind(patch.read).bind(now_ms()).bind(patch.starred).bind(patch.archived).bind(patch.pinned)
+            .bind(user).bind(key).bind(serde_json::to_string(&patch.ids)?)
+            .execute(&mut *tx).await?.rows_affected();
+        if count != patch.ids.len() as u64 {
+            tx.rollback().await?;
+            return Err(DataError::Missing);
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    // Obtain the baseline before fetching the trailing window. Replaying a
+    // change already in that window is safe: events carry absolute state.
+    pub async fn inbox_changes(
+        &self,
+        key: &str,
+        user: &str,
+        after: Option<i64>,
+    ) -> Result<InboxChanges> {
+        let mut tx = self.0.begin().await?;
+        let high: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(revision),0) FROM inbox_changes")
+            .fetch_one(&mut *tx)
+            .await?;
+        let reset = after.is_some_and(|r| r < high - 10000 || r > high);
+        let mut items = Vec::new();
+        if let Some(after) = after.filter(|r| !reset && *r < high) {
+            items=sqlx::query_as::<_,InboxChange>("SELECT c.revision,c.inbox_id AS id,i.id IS NULL AS deleted,i.read_at,i.starred,i.archived,i.pinned
+                FROM inbox_changes c LEFT JOIN inbox i ON i.id=c.inbox_id AND i.user_id=c.user_id AND i.client_id IS c.client_id
+                WHERE c.user_id=? AND (c.client_id IS NULL OR c.client_id=?) AND c.revision>? ORDER BY c.revision LIMIT 101")
+                .bind(user).bind(key).bind(after).fetch_all(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        let more = items.len() > 100;
+        items.truncate(100);
+        let revision = items
+            .last()
+            .filter(|_| more)
+            .map_or(high, |item| item.revision);
+        Ok(InboxChanges {
+            items,
+            revision,
+            reset,
+            more,
+        })
+    }
+}
+
+#[cfg(test)]
+mod inbox_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn index_upgrade_search_pagination_and_change_recovery() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let migrations = sqlx::migrate!();
+        migrations.run_to(29, &pool).await.unwrap();
+        sqlx::raw_sql("INSERT INTO users(id,username,password_hash,admin,created_at) VALUES
+          ('a','alice','hash',0,0),('b','bob','hash',0,0);
+          INSERT INTO inbox(user_id,title,body,format,created_at) VALUES
+          ('a','部署','构建已完成','text',0),('a','部署','构建已完成 100%','text',1),('b','部署','构建已完成','text',1);")
+          .execute(&pool).await.unwrap();
+        migrations.run(&pool).await.unwrap();
+        let db = sea_orm::SqlxSqliteConnector::from_sqlx_sqlite_pool(pool.clone());
+        let store = Store(pool, db, tokio::sync::Mutex::new(()));
+        let mut query = InboxSearch {
+            q: "构建已完成".into(),
+            limit: Some(1),
+            ..Default::default()
+        };
+        let first = store.search_inbox("laptop", "a", &query).await.unwrap();
+        assert_eq!(first.items[0].id, 2);
+        query.cursor = Some(first.next_cursor.unwrap().parse().unwrap());
+        let second = store.search_inbox("laptop", "a", &query).await.unwrap();
+        assert_eq!(second.items[0].id, 1);
+        assert!(second.next_cursor.is_none());
+        query.cursor = None;
+        query.q = "%".into();
+        assert_eq!(
+            store
+                .search_inbox("laptop", "a", &query)
+                .await
+                .unwrap()
+                .items[0]
+                .id,
+            2
+        );
+        query.q = "\" OR *".into();
+        assert!(
+            store
+                .search_inbox("laptop", "a", &query)
+                .await
+                .unwrap()
+                .items
+                .is_empty()
+        );
+        store.read_inbox("laptop", "a", 2).await.unwrap();
+        store.read_inbox("laptop", "a", 2).await.unwrap();
+        let delta = store.inbox_changes("phone", "a", Some(0)).await.unwrap();
+        assert_eq!(delta.items.len(), 1);
+        assert!(delta.items[0].read_at.is_some());
+        assert!(
+            store
+                .inbox_changes("phone", "b", Some(0))
+                .await
+                .unwrap()
+                .items
+                .is_empty()
+        );
+        sqlx::query("DELETE FROM inbox WHERE id=2")
+            .execute(&store.0)
+            .await
+            .unwrap();
+        let deletion = store
+            .inbox_changes("phone", "a", Some(delta.revision))
+            .await
+            .unwrap();
+        assert!(deletion.items[0].deleted);
+        query.q = "100%".into();
+        assert!(
+            store
+                .search_inbox("laptop", "a", &query)
+                .await
+                .unwrap()
+                .items
+                .is_empty()
+        );
+        sqlx::query("INSERT INTO inbox_changes(revision,user_id,inbox_id) VALUES(10004,'a',1)")
+            .execute(&store.0)
+            .await
+            .unwrap();
+        assert!(
+            store
+                .inbox_changes("phone", "a", Some(1))
+                .await
+                .unwrap()
+                .reset
+        );
+    }
 }

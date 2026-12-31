@@ -4951,6 +4951,69 @@ async fn paired_device_delivery_does_not_broadcast_to_sibling_sessions() {
     assert_eq!(routed["status"], "success");
     let inbox: Value = server.get("/v1/inbox", Some(&sessions[0])).await;
     assert_eq!(inbox["items"].as_array().unwrap().len(), 2);
+    let revision = inbox["changes"]["revision"].as_i64().unwrap();
+    let id1 = &receipt["id"];
+    let id2 = &inbox["items"][1]["id"];
+    for (ids, status) in [
+        (json!([id1, id1]), StatusCode::BAD_REQUEST),
+        (json!([id1, 999999]), StatusCode::NOT_FOUND),
+        (json!([id1, id2]), StatusCode::NO_CONTENT),
+    ] {
+        assert_eq!(
+            server
+                .request(Method::POST, "/v1/inbox/state", Some(&sessions[0]))
+                .json(&json!({"ids":ids,"read":true,"starred":true,"pinned":true}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            status
+        );
+        let matches: Value = server
+            .get("/v1/inbox/search?q=DIREct&starred=true", Some(&sessions[0]))
+            .await;
+        assert_eq!(
+            matches["items"].as_array().unwrap().len(),
+            usize::from(status.is_success())
+        );
+    }
+    let sync = format!("/v1/inbox?cursor={id2}&revision={revision}");
+    let changes: Value = server.get(&sync, Some(&sessions[0])).await;
+    assert_eq!(changes["changes"]["items"].as_array().unwrap().len(), 2);
+    assert_eq!(changes["changes"]["items"][0]["pinned"], true);
+    assert_eq!(
+        server
+            .request(Method::POST, "/v1/inbox/state", Some(&sessions[0]))
+            .json(&json!({"ids":[id1],"read":false,"archived":true}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let result: Value = server
+        .get(
+            "/v1/inbox/search?q=ir&unread=true&archived=true",
+            Some(&sessions[0]),
+        )
+        .await;
+    assert_eq!(result["items"][0]["id"], *id1);
+    for other in [&sessions[1], &admin] {
+        let result: Value = server.get("/v1/inbox/search?q=direct", Some(other)).await;
+        assert_eq!(result["items"], json!([]));
+        let result: Value = server.get(&sync, Some(other)).await;
+        assert_eq!(result["changes"]["items"], json!([]));
+        assert_eq!(
+            server
+                .request(Method::POST, "/v1/inbox/state", Some(other))
+                .json(&json!({"ids":[id1],"starred":false}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
     let read = format!("/v1/inbox/{}/read", receipt["id"]);
     for other in [&sessions[1], &admin] {
         let inbox: Value = server.get("/v1/inbox", Some(other)).await;

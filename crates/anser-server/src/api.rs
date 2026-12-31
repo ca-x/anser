@@ -246,6 +246,8 @@ pub fn router() -> Router<Arc<App>> {
             get(crate::interactions::inbox_form).post(crate::interactions::inbox_reply),
         )
         .route("/v1/inbox", get(inbox))
+        .route("/v1/inbox/search", get(search_inbox))
+        .route("/v1/inbox/state", post(patch_inbox))
         .route("/v1/inbox/send", post(send_inbox))
         .route("/v1/inbox/{id}/read", post(read_inbox))
         .route("/v1/statistics", get(statistics))
@@ -1461,23 +1463,52 @@ struct InboxQuery {
     #[serde(default)]
     wait: bool,
     limit: Option<u32>,
+    revision: Option<i64>,
+}
+
+#[derive(Serialize)]
+struct InboxPage {
+    #[serde(flatten)]
+    page: Page<anser_store::users::InboxItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    changes: Option<anser_store::users::InboxChanges>,
 }
 
 async fn inbox(
     State(app): State<Arc<App>>,
     identity: Identity,
     ApiQuery(query): ApiQuery<InboxQuery>,
-) -> ApiResult<Json<Page<anser_store::users::InboxItem>>> {
+) -> ApiResult<Json<InboxPage>> {
     let user = identity.user()?;
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let notify = app.inbox_wakeup.notified();
     tokio::pin!(notify);
     notify.as_mut().enable();
-    let initial = app
-        .store
-        .inbox(&identity.key_id, &user.id, query.cursor, limit)
-        .await?;
-    if !query.wait || !initial.items.is_empty() || query.cursor.is_none() {
+    let fetch = || async {
+        let changes = if query.cursor.is_none() || query.revision.is_some() {
+            Some(
+                app.store
+                    .inbox_changes(&identity.key_id, &user.id, query.revision)
+                    .await?,
+            )
+        } else {
+            None
+        };
+        let page = app
+            .store
+            .inbox(&identity.key_id, &user.id, query.cursor, limit)
+            .await?;
+        Ok::<_, ApiError>(InboxPage { page, changes })
+    };
+    let initial = fetch().await?;
+    if !query.wait
+        || !initial.page.items.is_empty()
+        || query.cursor.is_none()
+        || initial
+            .changes
+            .as_ref()
+            .is_some_and(|c| c.reset || !c.items.is_empty())
+    {
         return Ok(Json(initial));
     }
     let _permit = app
@@ -1493,11 +1524,52 @@ async fn inbox(
     {
         return Err(ApiError::auth());
     }
+    Ok(Json(fetch().await?))
+}
+
+async fn search_inbox(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+    ApiQuery(query): ApiQuery<anser_store::users::InboxSearch>,
+) -> ApiResult<Json<Page<anser_store::users::InboxItem>>> {
+    let user = identity.user()?;
+    if query.q.len() > 512 || query.q.contains('\0') {
+        return Err(ApiError::bad("Invalid inbox query"));
+    }
     Ok(Json(
         app.store
-            .inbox(&identity.key_id, &user.id, query.cursor, limit)
+            .search_inbox(&identity.key_id, &user.id, &query)
             .await?,
     ))
+}
+
+async fn patch_inbox(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+    ApiJson(patch): ApiJson<anser_store::users::InboxPatch>,
+) -> ApiResult<StatusCode> {
+    let user = identity.user()?;
+    if !(1..=100).contains(&patch.ids.len())
+        || patch.ids.iter().any(|id| *id <= 0)
+        || patch
+            .ids
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+            != patch.ids.len()
+        || [patch.read, patch.starred, patch.pinned, patch.archived]
+            .iter()
+            .all(Option::is_none)
+    {
+        return Err(ApiError::bad(
+            "Expected 1–100 unique inbox IDs and a state change",
+        ));
+    }
+    app.store
+        .patch_inbox(&identity.key_id, &user.id, &patch)
+        .await?;
+    app.inbox_wakeup.notify_waiters();
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn read_inbox(
@@ -1508,6 +1580,7 @@ async fn read_inbox(
     app.store
         .read_inbox(&identity.key_id, &identity.user()?.id, id)
         .await?;
+    app.inbox_wakeup.notify_waiters();
     Ok(StatusCode::NO_CONTENT)
 }
 
