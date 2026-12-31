@@ -25,6 +25,8 @@ test("copies the MCP address and creates, rotates and disables scoped tokens", a
       if (request.method() === "POST") {
         assert.ok(request.headers()["idempotency-key"]);
         const data = request.postDataJSON();
+        assert.equal(data.priority, 2);
+        assert.ok(data.due_at > 0);
         assert.deepEqual(data.agent_ids, ["Coder", "Reviewer"]);
         for (const id of data.agent_ids) tasks.push({ id, agent_id: id, title: data.title, status: "pending", updated_at: Date.now() });
         return route.fulfill({ status: 201, json: tasks });
@@ -74,6 +76,8 @@ test("copies the MCP address and creates, rotates and disables scoped tokens", a
     await page.getByRole("option", { name: new RegExp(name) }).click();
   }
   await page.keyboard.press("Escape");
+  await page.getByLabel("Priority", { exact: true }).selectOption("2");
+  await page.getByLabel(/Due date/).fill("2031-12-31T12:00");
   await page.getByLabel("Task title").fill("Check build");
   await page.getByRole("button", { name: "Assign tasks" }).click();
   await page.getByText("Check build").nth(1).waitFor();

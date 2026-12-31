@@ -9,6 +9,9 @@ pub struct Task {
     pub id: String,
     pub agent_id: String,
     pub batch_id: String,
+    priority: i64,
+    due_at: Option<i64>,
+    progress: i64,
     title: String,
     body: String,
     status: String,
@@ -23,6 +26,12 @@ pub struct Claim {
     pub lease: String,
 }
 
+#[derive(Default, Clone, Copy)]
+pub struct Schedule {
+    pub priority: u8,
+    pub due_at: Option<i64>,
+}
+
 impl Store {
     pub async fn assign_task(
         &self,
@@ -30,6 +39,7 @@ impl Store {
         agents: &[String],
         title: &str,
         body: &str,
+        schedule: Schedule,
         key: Option<&str>,
     ) -> Result<Vec<Task>> {
         let mut ids = agents.to_vec();
@@ -50,7 +60,12 @@ impl Store {
             .await?;
             if !old.is_empty() {
                 if old.iter().map(|t| &t.agent_id).ne(ids.iter())
-                    || old.iter().any(|t| t.title != title || t.body != body)
+                    || old.iter().any(|t| {
+                        t.title != title
+                            || t.body != body
+                            || t.priority != i64::from(schedule.priority)
+                            || t.due_at != schedule.due_at
+                    })
                 {
                     return Err(DataError::Conflict);
                 }
@@ -62,10 +77,10 @@ impl Store {
         let batch = new_id();
         let mut tasks = Vec::with_capacity(ids.len());
         for agent in ids {
-            let task = sqlx::query_as("INSERT INTO agent_tasks(id,batch_id,agent_id,issuer,title,body,request_key,created_at,updated_at)
-                SELECT ?1,?2,id,?3,?4,?5,?6,?7,?7 FROM api_keys WHERE id=?8 AND enabled=1 AND session=0 AND topic_prefix IS NULL
+            let task = sqlx::query_as("INSERT INTO agent_tasks(id,batch_id,agent_id,issuer,title,body,request_key,created_at,updated_at,priority,due_at)
+                SELECT ?1,?2,id,?3,?4,?5,?6,?7,?7,?9,?10 FROM api_keys WHERE id=?8 AND enabled=1 AND session=0 AND topic_prefix IS NULL
                 AND (expires_at IS NULL OR expires_at>?7) AND json_extract(scopes,'$[0]')='agent' AND json_array_length(scopes)=1 RETURNING *")
-                .bind(new_id()).bind(&batch).bind(issuer).bind(title).bind(body).bind(key).bind(now).bind(agent)
+                .bind(new_id()).bind(&batch).bind(issuer).bind(title).bind(body).bind(key).bind(now).bind(agent).bind(schedule.priority).bind(schedule.due_at)
                 .fetch_optional(&mut *tx).await?.ok_or(DataError::Missing)?;
             tasks.push(task);
         }
@@ -80,7 +95,7 @@ impl Store {
             .bind(id).bind(hash).bind(now_ms()).fetch_optional(&self.0).await?)
     }
     pub async fn agent_task(&self, agent: Option<&str>, id: &str) -> Result<Task> {
-        sqlx::query_as("SELECT id,batch_id,agent_id,title,body,CASE WHEN lease_until<=?1 THEN 'pending' ELSE status END status,
+        sqlx::query_as("SELECT id,batch_id,agent_id,title,body,priority,due_at,progress,CASE WHEN lease_until<=?1 THEN 'pending' ELSE status END status,
             CASE WHEN lease_until>?1 THEN lease_until END lease_until,result,created_at,updated_at FROM agent_tasks WHERE id=?2 AND (?3 IS NULL OR agent_id=?3)")
             .bind(now_ms()).bind(id).bind(agent).fetch_optional(&self.0).await?.ok_or(DataError::Missing)
     }
@@ -92,7 +107,7 @@ impl Store {
     ) -> Result<Page<Task>> {
         // Keep sparse mailboxes indexable instead of scanning global history on every poll.
         let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
-            "SELECT id,batch_id,agent_id,title,body,CASE WHEN lease_until<=",
+            "SELECT id,batch_id,agent_id,title,body,priority,due_at,progress,CASE WHEN lease_until<=",
         );
         let now = now_ms();
         query
@@ -110,7 +125,7 @@ impl Store {
         }
         if !after.is_empty() {
             query
-                .push(" AND (created_at,id)<(SELECT created_at,id FROM agent_tasks WHERE id=")
+                .push(if agent.is_some() { " AND (priority,created_at,id)<(SELECT priority,created_at,id FROM agent_tasks WHERE id=" } else { " AND (created_at,id)<(SELECT created_at,id FROM agent_tasks WHERE id=" })
                 .push_bind(after);
             if let Some(id) = agent {
                 query.push(" AND agent_id=").push_bind(id);
@@ -118,7 +133,11 @@ impl Store {
             query.push(")");
         }
         query
-            .push(" ORDER BY created_at DESC,id DESC LIMIT ")
+            .push(if agent.is_some() {
+                " ORDER BY priority DESC,created_at DESC,id DESC LIMIT "
+            } else {
+                " ORDER BY created_at DESC,id DESC LIMIT "
+            })
             .push_bind(limit + 1);
         let mut tasks = query.build_query_as::<Task>().fetch_all(&self.0).await?;
         Ok(crate::manage::page(&mut tasks, limit, |t| &t.id))
@@ -128,7 +147,7 @@ impl Store {
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
         let now = now_ms();
         let lease = new_id();
-        let task = sqlx::query_as("UPDATE agent_tasks SET status='running',lease=?1,lease_until=?2,updated_at=?3 WHERE id=?4 AND agent_id=?5 AND (status='pending' OR (status='running' AND lease_until<=?3)) RETURNING *")
+        let task = sqlx::query_as("UPDATE agent_tasks SET status='running',progress=0,result=NULL,lease=?1,lease_until=?2,updated_at=?3 WHERE id=?4 AND agent_id=?5 AND (status='pending' OR (status='running' AND lease_until<=?3)) RETURNING *")
       .bind(&lease).bind(now+LEASE_MS).bind(now).bind(id).bind(agent).fetch_optional(&mut *tx).await?.ok_or(DataError::Missing)?;
         tx.commit().await?;
         Ok(Claim { task, lease })
@@ -140,13 +159,14 @@ impl Store {
         lease: &str,
         status: &str,
         result: Option<&str>,
+        progress: Option<u8>,
     ) -> Result<Task> {
         let _writer = self.2.lock().await;
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
         let now = now_ms();
-        let task = sqlx::query_as("UPDATE agent_tasks SET status=?1,result=coalesce(?2,result),updated_at=?3,lease=CASE WHEN ?1='running' THEN lease END,lease_until=CASE WHEN ?1='running' THEN ?4 END
+        let task = sqlx::query_as("UPDATE agent_tasks SET status=?1,progress=CASE WHEN ?1='completed' THEN 100 ELSE max(progress,coalesce(?8,0)) END,result=coalesce(?2,result),updated_at=?3,lease=CASE WHEN ?1='running' THEN lease END,lease_until=CASE WHEN ?1='running' THEN ?4 END
       WHERE id=?5 AND agent_id=?6 AND lease=?7 AND status='running' AND lease_until>?3 RETURNING *")
-      .bind(status).bind(result).bind(now).bind(now+LEASE_MS).bind(id).bind(agent).bind(lease).fetch_optional(&mut *tx).await?.ok_or(DataError::Missing)?;
+      .bind(status).bind(result).bind(now).bind(now+LEASE_MS).bind(id).bind(agent).bind(lease).bind(progress).fetch_optional(&mut *tx).await?.ok_or(DataError::Missing)?;
         tx.commit().await?;
         Ok(task)
     }
@@ -163,7 +183,14 @@ async fn expired_worker_cannot_renew_or_finish_after_reclaim() {
     let db = Store::open(&temp.path().join("tasks.db")).await.unwrap();
     sqlx::query(r#"INSERT INTO api_keys(id,secret_hash,name,scopes,created_at) VALUES('ai',zeroblob(32),'ai','["agent"]',0)"#).execute(&db.0).await.unwrap();
     let tasks = db
-        .assign_task("admin", &["ai".into()], "title", "", None)
+        .assign_task(
+            "admin",
+            &["ai".into()],
+            "title",
+            "",
+            Schedule::default(),
+            None,
+        )
         .await
         .unwrap();
     let id = &tasks[0].id;
@@ -174,21 +201,22 @@ async fn expired_worker_cannot_renew_or_finish_after_reclaim() {
         .await
         .unwrap();
     assert!(
-        db.report_task("ai", id, &old.lease, "running", None)
+        db.report_task("ai", id, &old.lease, "running", None, None)
             .await
             .is_err()
     );
     let new = db.claim_task("ai", id).await.unwrap();
     assert_ne!(old.lease, new.lease);
     assert!(
-        db.report_task("ai", id, &old.lease, "completed", None)
+        db.report_task("ai", id, &old.lease, "completed", None, None)
             .await
             .is_err()
     );
-    db.report_task("ai", id, &new.lease, "running", Some("working"))
+    db.report_task("ai", id, &new.lease, "running", Some("working"), Some(55))
         .await
         .unwrap();
-    db.report_task("ai", id, &new.lease, "completed", Some("done"))
+    assert_eq!(db.agent_task(Some("ai"), id).await.unwrap().progress, 55);
+    db.report_task("ai", id, &new.lease, "completed", Some("done"), None)
         .await
         .unwrap();
     assert!(db.claim_task("ai", id).await.is_err());
@@ -200,4 +228,42 @@ async fn expired_worker_cannot_renew_or_finish_after_reclaim() {
             .as_deref(),
         Some("done")
     );
+}
+
+#[tokio::test]
+async fn priority_cursor_and_idempotency_include_schedule() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = Store::open(&temp.path().join("tasks.db")).await.unwrap();
+    sqlx::query(r#"INSERT INTO api_keys(id,secret_hash,name,scopes,created_at) VALUES('ai',zeroblob(32),'ai','["agent"]',0)"#).execute(&db.0).await.unwrap();
+    let agents = ["ai".to_owned()];
+    let schedule = Schedule {
+        priority: 2,
+        due_at: Some(1234),
+    };
+    let task = db
+        .assign_task("admin", &agents, "first", "", schedule, Some("key"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        db.assign_task(
+            "admin",
+            &agents,
+            "first",
+            "",
+            Schedule::default(),
+            Some("key")
+        )
+        .await,
+        Err(DataError::Conflict)
+    ));
+    db.assign_task("admin", &agents, "second", "", Schedule::default(), None)
+        .await
+        .unwrap();
+    let page = db.agent_tasks(Some("ai"), "", 1).await.unwrap();
+    assert_eq!(page.items[0].id, task[0].id);
+    let next = db
+        .agent_tasks(Some("ai"), page.next_cursor.as_deref().unwrap(), 1)
+        .await
+        .unwrap();
+    assert_eq!(next.items[0].title, "second");
 }

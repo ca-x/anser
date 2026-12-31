@@ -71,6 +71,9 @@ pub struct Assignment {
     title: String,
     #[serde(default)]
     body: String,
+    #[serde(default)]
+    priority: u8,
+    due_at: Option<i64>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -85,6 +88,8 @@ pub struct Report {
     /// running renews the lease for 5 minutes; completed and failed are final.
     status: String,
     result: Option<String>,
+    /// Percentage (0..100) within this lease.
+    progress: Option<u8>,
 }
 
 pub async fn assign(
@@ -99,9 +104,15 @@ pub async fn assign(
         || input.agent_ids.len() > 100
         || title.is_empty()
         || title.len() > 512
+        || input.priority > 2
+        || input
+            .due_at
+            .is_some_and(|time| !(1..=253402300799999).contains(&time))
         || input.body.len() > 32768
     {
-        return Err(ApiError::bad("Invalid task title or body"));
+        return Err(ApiError::bad(
+            "Invalid task title, body, priority or due_at",
+        ));
     }
     let tasks = app
         .store
@@ -110,6 +121,10 @@ pub async fn assign(
             &input.agent_ids,
             title,
             &input.body,
+            anser_store::agent_tasks::Schedule {
+                priority: input.priority,
+                due_at: input.due_at,
+            },
             idempotency_key(&headers)?,
         )
         .await?;
@@ -239,6 +254,7 @@ pub async fn update(app: &App, identity: &Identity, input: Report) -> ApiResult<
         return Err(ApiError::forbidden());
     }
     if !matches!(input.status.as_str(), "running" | "completed" | "failed")
+        || input.progress.is_some_and(|p| p > 100)
         || input.result.as_ref().is_some_and(|s| s.len() > 32768)
     {
         return Err(ApiError::bad("Invalid task status or result"));
@@ -251,6 +267,7 @@ pub async fn update(app: &App, identity: &Identity, input: Report) -> ApiResult<
             &input.lease,
             &input.status,
             input.result.as_deref(),
+            input.progress,
         )
         .await?;
     wake(app, &task);

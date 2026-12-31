@@ -991,9 +991,9 @@ fn schemas() -> Value {
         }),
         json!({
             "TaskId":{"type":"object","required":["id"],"properties":{"id":string}},
-            "AgentTask":{"type":"object","properties":{"id":string,"agent_id":string,"batch_id":string,"title":string,"body":string,"status":string,"lease_until":time,"result":string,"created_at":time,"updated_at":time}},
-            "Assignment":{"type":"object","required":["agent_ids","title"],"properties":{"agent_ids":{"type":"array","minItems":1,"maxItems":100,"items":string},"title":string,"body":string}},
-            "TaskReport":{"type":"object","required":["id","lease","status"],"properties":{"id":string,"lease":string,"status":{"enum":["running","completed","failed"]},"result":string}},
+            "AgentTask":{"type":"object","properties":{"id":string,"agent_id":string,"batch_id":string,"priority":{"type":"integer","minimum":0,"maximum":2},"due_at":time,"title":string,"body":string,"status":string,"lease_until":time,"progress":{"type":"integer","minimum":0,"maximum":100},"result":string,"created_at":time,"updated_at":time}},
+            "Assignment":{"type":"object","required":["agent_ids","title"],"properties":{"agent_ids":{"type":"array","minItems":1,"maxItems":100,"items":string},"priority":{"type":"integer","minimum":0,"maximum":2},"due_at":time,"title":string,"body":string}},
+            "TaskReport":{"type":"object","required":["id","lease","status"],"properties":{"id":string,"lease":string,"status":{"enum":["running","completed","failed"]},"progress":{"type":"integer","minimum":0,"maximum":100},"result":string}},
             "TaskClaim":{"type":"object","properties":{"task":reference("AgentTask"),"lease":string}},
             "InteractionInput":{"type":"object","required":["recipient","title"],
                 "oneOf":[{"required":["mcd"]},{"required":["form"]}],
