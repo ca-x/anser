@@ -77,8 +77,8 @@ class DeliveryTests(unittest.TestCase):
         delivery.git('add', 'clients')
         delivery.git('commit', '--allow-empty', '-qm', 'test')
 
-    def stage_fake(self, mode):
-        delivery.plan(mode, self.plan)
+    def stage_fake(self, mode, source=None):
+        delivery.plan(mode, self.plan, source)
         plan = delivery.read(self.plan)
         keys = dict(NSH_MANIFEST_KEY='test')
         if mode in delivery.OTA_MODES:
@@ -100,8 +100,8 @@ class DeliveryTests(unittest.TestCase):
             delivery.stage(self.plan, self.out)
         return plan
 
-    def publish_fake(self, mode):
-        plan = self.stage_fake(mode)
+    def publish_fake(self, mode, source=None):
+        plan = self.stage_fake(mode, source)
         subprocess.run(['bash', PUBLISH], check=True, capture_output=True)
         # A retry must be idempotent. Keep previous files in git, not in the next artifact.
         subprocess.run(['bash', PUBLISH], check=True, capture_output=True)
@@ -142,7 +142,7 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             delivery.plan('statistics', self.plan)
 
-    def test_verify_source_pin_and_fail_on_local_drift(self):
+    def plugin_repo(self):
         repo = Path('plugin-source')
         for name in delivery.ADDONS:
             shutil.move(delivery.ADDON_DIR / name, repo / 'addons' / name)
@@ -152,10 +152,18 @@ class DeliveryTests(unittest.TestCase):
         for filename in TESTS:
             (repo / 'tests' / filename).write_text('// fixtures')
         delivery.git('init', '-q', '-b', 'main', str(repo))
+        self.plugin_commit(repo)
+        sources(repo, pin=True)
+        return repo
+
+    def plugin_commit(self, repo):
         delivery.git('-C', str(repo), 'add', '.')
         delivery.git('-C', str(repo), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
-                     'commit', '-qm', 'add extensions')
-        sources(repo, pin=True)
+                     'commit', '-qm', 'update extensions')
+        return delivery.git('-C', str(repo), 'rev-parse', 'refs/heads/main')
+
+    def test_verify_source_pin_and_fail_on_local_drift(self):
+        repo = self.plugin_repo()
         self.assertFalse(self.addon.exists())
         files = sources(repo, check_key=True)
         materialize(files)
@@ -171,8 +179,51 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'pinned'):
             sources(repo)
 
+    def test_select_latest_once_then_verify_against_the_same_commit(self):
+        repo = self.plugin_repo()
+        baseline = delivery.plugin_source()
+        entry = repo / 'addons/statistics/Statistics.ts'
+        entry.write_text('// candidate')
+        candidate = self.plugin_commit(repo)
+        entry.write_text('// not committed')
+        files = sources(repo, source=candidate)
+        materialize(files)
+        self.assertEqual((self.addon.parent / entry.name).read_text(), '// candidate')
+        newer = self.plugin_commit(repo)
+        verify(sources(repo, source=candidate, check_key=True))
+        with self.assertRaisesRegex(ValueError, 'differs'):
+            verify(sources(repo, source=newer, check_key=True))
+        self.assertEqual(delivery.plugin_source(), baseline)
+        self.commit()
+        self.publish_fake('full', candidate)
+        # A force-push or a stale job cannot move behind the last delivery.
+        with self.assertRaises(subprocess.CalledProcessError):
+            sources(repo, source=baseline)
+        (repo / 'keys/manifest.pub').write_text('not the trusted publisher')
+        with self.assertRaisesRegex(ValueError, 'manifest key'):
+            sources(repo, source=self.plugin_commit(repo), check_key=True)
+
+    def test_candidate_must_be_between_the_baseline_and_main(self):
+        repo = self.plugin_repo()
+        baseline = delivery.plugin_source()
+        (repo / 'README.md').write_text('new baseline')
+        newer = self.plugin_commit(repo)
+        delivery.PIN.write_text(newer)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sources(repo, source=baseline)
+        delivery.PIN.write_text(baseline)
+        delivery.git('-C', str(repo), 'branch', '-f', 'saved', newer)
+        delivery.git('-C', str(repo), 'reset', '--hard', baseline)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sources(repo, source=newer)
+        for invalid in ['', 'main', 'a' * 39, 'a' * 40 + '\nother']:
+            with self.assertRaisesRegex(ValueError, 'pinned'):
+                sources(repo, source=invalid)
+
     def test_only_preinstall_seven_current_packages_without_source(self):
-        plan = self.stage_fake('full')
+        candidate = 'b' * 40
+        plan = self.stage_fake('full', candidate)
+        self.assertNotEqual(delivery.plugin_source(), candidate)
         for name in delivery.ADDONS:
             shutil.rmtree(delivery.ADDON_DIR / name)
             folder = self.out / 'host-41' / name
@@ -181,13 +232,27 @@ class DeliveryTests(unittest.TestCase):
             delivery.write(folder / 'latest.json', dict(package=dict(sha256=hashlib.sha256(path.read_bytes()).hexdigest())))
         delivery.write(self.plan, dict(plan, head='0' * 40))
         with self.assertRaisesRegex(ValueError, 'different host'):
+            delivery.preinstall(self.out, candidate)
+        delivery.write(self.plan, plan)
+        with self.assertRaisesRegex(ValueError, 'tested plugin commit'):
             delivery.preinstall(self.out)
+        lock = self.out / 'host-41/preinstall/plugins.lock'
+        self.assertEqual(lock.read_text().strip(), candidate)
+        lock.write_text('f' * 40)
+        with self.assertRaisesRegex(ValueError, 'tested plugin commit'):
+            delivery.preinstall(self.out, candidate)
+        lock.write_text(candidate)
+        plan['state']['addons']['statistics']['source'] = 'c' * 40
+        delivery.write(self.plan, plan)
+        with self.assertRaisesRegex(ValueError, 'tested plugin commit'):
+            delivery.preinstall(self.out, candidate)
+        plan['state']['addons']['statistics']['source'] = candidate
         delivery.write(self.plan, plan)
         path.write_text('other')
         with self.assertRaisesRegex(ValueError, 'Unexpected preinstalled'):
-            delivery.preinstall(self.out)
+            delivery.preinstall(self.out, candidate)
         path.write_text(name)
-        delivery.preinstall(self.out)
+        delivery.preinstall(self.out, candidate)
         installed = {file.read_text() for file in (delivery.APP / 'extensions').iterdir()}
         self.assertEqual(installed, set(delivery.ADDONS) - {'statistics'})
         self.assertEqual(delivery.read(self.app)['extensions']['roots'], [POLICY['extensionRoot']])
@@ -195,24 +260,34 @@ class DeliveryTests(unittest.TestCase):
     def test_independent_builds_and_feeds(self):
         initial = self.publish_fake('full')
         self.assertEqual(initial['selected'], list(delivery.ADDONS))
-        delivery.PIN.write_text('b' * 40)
+        for tool in delivery.DELIVERY_TOOLS:
+            path = Path(tool)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('CI only')
+        delivery.git('add', '.github')
         for name in ('player', 'reader'):
             path = delivery.ADDON_DIR / name / 'nsh.json'
             delivery.write(path, dict(delivery.read(path), build=2))
         self.commit()
-        first = self.publish_fake('player')
+        first = self.publish_fake('player', 'b' * 40)
         self.assertEqual(first['selected'], ['player'])
         self.assertEqual(first['state']['addons']['reader']['source'], 'a' * 40)
         self.assertEqual(first['state']['addons']['player']['source'], 'b' * 40)
         self.assertEqual(first['state']['addons']['reader']['build'], 1)
-        second = self.publish_fake('extensions')
+        second = self.publish_fake('extensions', 'b' * 40)
         self.assertEqual(second['selected'], ['reader'])
         self.assertEqual(second['state']['highestBuild'], 41)
-        with self.assertRaises(ValueError):
-            delivery.plan('extensions', self.plan)
+        with self.assertRaisesRegex(ValueError, 'No newer'):
+            delivery.plan('extensions', self.plan, 'b' * 40)
+        self.assertEqual(delivery.git('show', f'{delivery.ORIGIN}:host-41/preinstall/plugins.lock'), 'a' * 40)
+        self.assertEqual(delivery.plugin_source(), 'a' * 40)
         for name in delivery.ADDONS:
             manifest = delivery.git('show', f'{delivery.ORIGIN}:host-41/{name}/latest.json')
             self.assertEqual(manifest, f"{name}-{second['state']['addons'][name]['build']}")
+        delivery.write(self.app, dict(delivery.read(self.app), build=42))
+        self.commit()
+        with self.assertRaisesRegex(ValueError, 'full native release'):
+            delivery.plan('stable', self.plan, 'b' * 40)
 
     def test_stable_supersedes_beta_without_republishing_extensions(self):
         self.publish_fake('full')
@@ -228,8 +303,9 @@ class DeliveryTests(unittest.TestCase):
         self.publish_fake('full')
         (self.addon.parent / 'Statistics.ts').write_text('// change')
         self.commit()
-        with self.assertRaisesRegex(ValueError, 'higher build: statistics'):
-            delivery.plan('statistics', self.plan)
+        for mode in ('statistics', 'check', 'full'):
+            with self.assertRaisesRegex(ValueError, 'higher build: statistics'):
+                delivery.plan(mode, self.plan, 'b' * 40)
         original = delivery.read(self.addon)
         for field in [dict(capabilities={'audio': True}), dict(id='other'), dict(rust={}), dict(entry='../api.ts')]:
             delivery.write(self.addon, dict(original, build=2, **field))

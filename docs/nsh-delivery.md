@@ -38,13 +38,16 @@
 
 完整客户端预装七个独立签名扩展，统计按需安装。原生端可独立更新、卸载。卸载后不再提供对应扩展功能，宿主仍能显示纯文本、编辑通用字段、停止播放。Web 在打包时验签并生成独立模块，更新需重新部署。普通开发构建不含扩展，也无需检出插件仓库即可编译和运行宿主测试。
 
-[ca-x/anser-plugins](https://github.com/ca-x/anser-plugins) 是八项扩展源码及集成测试的唯一来源。主仓库 [`clients/nsh/addons`](../clients/nsh/addons) 只维护接口、注册和加载逻辑，[`plugins.lock`](../clients/nsh/addons/plugins.lock) 只记录审查过的 Git 提交。ID 为 `io.github.cax.anser.<后缀>`。每项自带 `nsh.json` 和 TS/TSX 入口，默认导出 `activate(api)`，调用 [`api.register`](../clients/nsh/addons/api.ts) 并返回清理函数。宿主每个 VM 只激活一次，注册表校验名称和接口，拒绝重复注册。扩展通过 `import type` 使用类型，运行时由宿主传入主题控件、当前数据和回调。扩展和应用共用运行环境，**不是隔离沙箱**，只签发经过审查的官方代码。
+[ca-x/anser-plugins](https://github.com/ca-x/anser-plugins) 是八项扩展源码及集成测试的唯一来源。主仓库 [`clients/nsh/addons`](../clients/nsh/addons) 只维护接口、注册和加载逻辑，以及本地开发基线 [`plugins.lock`](../clients/nsh/addons/plugins.lock)。ID 为 `io.github.cax.anser.<后缀>`。每项自带 `nsh.json` 和 TS/TSX 入口，默认导出 `activate(api)`，调用 [`api.register`](../clients/nsh/addons/api.ts) 并返回清理函数。宿主每个 VM 只激活一次，注册表校验名称和接口，拒绝重复注册。扩展通过 `import type` 使用类型，运行时由宿主传入主题控件、当前数据和回调。扩展和应用共用运行环境，**不是隔离沙箱**，必须保护插件仓库的 `main` 并在合并前审查代码。
 
 ### 锁定与签发扩展
 
-1. 在 `ca-x/anser-plugins` 修改对应 `addons/<名称>/` 及该项的 `version`、`build`，完成审查后合入 `main`。
-2. 两仓库并排检出，在 `anser` 执行 `python3 .github/scripts/nsh_plugins.py ../anser-plugins --pin`，只提交 `plugins.lock`。在一次性检出中使用 `--materialize` 提取锁定源码与集成用例。CI 先测试纯宿主，再运行插件集成测试，签发前逐文件核对锁定提交和清单公钥。每项独立记录源码摘要，源码改变必须提高 build。各平台在不含扩展源码的干净检出中从本次签发产物预装七个 `.nshpkg`，由 NSH 验签。
-3. 在主仓库签发后，从 [插件仓库工作流](https://github.com/ca-x/anser-plugins/actions/workflows/publish.yml) 立即分发，或者等定时同步。主仓库的 `nsh-updates` 是签发记录和业务包源，插件仓库同名分支只发布验签通过的扩展。两边都不需要对方仓库的写令牌。插件仓库验签公钥 `keys/manifest.pub` 和 `ANSER_NSH_TRUST.manifest` 保持一致。
+1. 在 `ca-x/anser-plugins` 修改对应 `addons/<名称>/` 及该项的 `version`、`build`，完成审查后合入 `main`。**无需在主仓库手动更新锁文件。** 可以在 [NSH client](https://github.com/ca-x/anser/actions/workflows/client.yml) 勾选 `plugins_only`，只验证、不签发。
+2. 每次新运行只解析一次插件 `main` 最新提交。它必须包含主仓库基线和各项已发布源码的历史。同一次 Actions 运行的重试复用 `nsh-plugin-candidate`，找不到原记录、校验失败或集成测试不通过时停止，不回退到旧插件。修复插件后需发起**新运行**才能选到新提交。
+3. CI 先测试纯宿主，再临时提取候选源码，检查类型、扩展配置、权限、清单公钥、各项 build 和源码摘要，显式运行 `nsh test clients/nsh/Extensions.test.tsx`。测试任务不接触签名私钥。通过后，独立签名任务在干净检出中按同一 SHA 重新提取、核对并签发。每个平台只接收本次签发产物，核对宿主和插件提交后预装七个 `.nshpkg`，由 NSH 验签。
+4. 在主仓库签发后，从 [插件仓库工作流](https://github.com/ca-x/anser-plugins/actions/workflows/publish.yml) 立即分发，或者等定时同步。主仓库的 `nsh-updates` 是签发记录和业务包源，插件仓库同名分支只发布验签通过的扩展。两边都不需要对方仓库的写令牌。插件仓库验签公钥 `keys/manifest.pub` 和 `ANSER_NSH_TRUST.manifest` 保持一致。
+
+**复现完整包**：查看 Actions 摘要，或读取主仓库 `nsh-updates` 分支的 `host-<宿主 build>/preinstall/plugins.lock`（从下一次完整发布开始，v0.22.2 使用标签内的基线）。后续单项更新只改变 `state.json` 中对应的 `addons.<名称>.source`，不改写初始预装锁。开发时可在一次性检出中用 `python3 .github/scripts/nsh_plugins.py ../anser-plugins --materialize` 提取本地基线；`--pin` 仅用于主动调整基线。
 
 ## 首次启用签名
 

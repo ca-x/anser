@@ -13,6 +13,11 @@ import tempfile
 APP = Path('clients/nsh')
 ADDON_DIR = APP / 'addons'
 PIN = ADDON_DIR / 'plugins.lock'
+# Changes to the delivery pipeline alone do not change the installed extension API.
+DELIVERY_TOOLS = {
+    '.github/workflows/client.yml', '.github/scripts/nsh_plugins.py',
+    '.github/scripts/nsh_delivery.py', '.github/scripts/test_nsh_delivery.py',
+}
 ADDONS = ('statistics', 'blink1', 'lazycat', 'palette', 'reader', 'draft', 'questions', 'player')
 OTA_MODES = ('full', 'stable', 'beta')
 APP_ID = 'io.github.cax.anser'
@@ -33,6 +38,15 @@ def read(path):
 
 def write(path, value):
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + '\n', encoding='utf8')
+
+
+def plugin_source(source=None):
+    # Local builds default to the reviewed baseline. Never fall back on a missing CI output.
+    if source is None:
+        source = PIN.read_text().strip()
+    if not re.fullmatch('[0-9a-f]{40}', source):
+        raise ValueError('Expected a pinned anser-plugins commit')
+    return source
 
 
 def trust_policy():
@@ -92,7 +106,7 @@ def prepare(policy, *, host_only=False):
         write(entry / 'nsh.json', config)
 
 
-def preinstall(output):
+def preinstall(output, source=None):
     # Native/Web jobs receive only signed packages, never the plugin sources or signing keys.
     release = read(output / 'plan.json')
     state = release['state']
@@ -100,14 +114,19 @@ def preinstall(output):
     if (release['mode'] != 'full' or state['hostBuild'] != build
             or release['head'] != git('rev-parse', 'HEAD')):
         raise ValueError('Signed packages are for a different host')
+    source = plugin_source(source)
+    directory = output / f'host-{build}'
+    if (release['source'] != source or (directory / 'preinstall/plugins.lock').read_text().strip() != source
+            or any(state['addons'][name]['source'] != source for name in ADDONS)):
+        raise ValueError('Signed packages do not match the tested plugin commit')
     packages = []
     for name in ADDONS:
         if name == 'statistics':
             continue  # Optional, installed from the official feed on demand.
-        folder = output / f'host-{build}' / name
+        folder = directory / name
         entry = state['addons'][name]
         path = folder / f"{APP_ID}.{name}-{entry['build']}.nshpkg"
-        if (entry['source'] != PIN.read_text().strip() or path.is_symlink()
+        if (path.is_symlink()
                 or read(folder / 'latest.json')['package']['sha256'] != hashlib.sha256(path.read_bytes()).hexdigest()):
             raise ValueError(f'Unexpected preinstalled extension: {name}')
         packages.append(path)
@@ -158,11 +177,34 @@ def check_build(number):
         raise ValueError('Invalid build number')
 
 
-def plan(mode, output):
+def plan_extensions(mode, addons, previous_addons, head, source):
+    # Each extension is a separate rollback domain. Full hosts reissue unchanged
+    # extensions under a new host URL, but cannot change code at the same build.
+    selected = []
+    records = dict(previous_addons or {})
+    for name, config in addons.items():
+        fingerprint = source_digest(name)
+        if previous_addons is not None:
+            old = previous_addons[name]
+            if mode != 'check':
+                check_commit(old['commit'], head)
+            check_build(old['build'])
+            if config['build'] < old['build']:
+                raise ValueError(f'Extension build decreased: {name}')
+            if config['build'] == old['build']:
+                if fingerprint != old['digest']:
+                    raise ValueError(f'Changed extension requires a higher build: {name}')
+                if mode != 'full':
+                    continue
+        if mode in ('full', 'extensions', name):
+            selected.append(name)
+            records[name] = dict(build=config['build'], commit=head, source=source, digest=fingerprint)
+    return selected, records
+
+
+def plan(mode, output, source=None):
     app, addons = read(APP / 'nsh.json'), catalog()
-    source = PIN.read_text().strip()
-    if not re.fullmatch('[0-9a-f]{40}', source):
-        raise ValueError('Invalid anser-plugins commit')
+    source = plugin_source(source)
     if app['id'] != APP_ID:
         raise ValueError('Unexpected app id')
     for config in (app, *addons.values()):
@@ -184,11 +226,22 @@ def plan(mode, output):
         if before['build'] != state['hostBuild']:
             raise ValueError('Invalid host build')
         paths = git('diff', '--no-renames', '--name-only', '-z', host, head).split('\0')[:-1]
+        # No application code is shipped in extension-only runs. Keep the stricter
+        # full-release rule for OTA, native changes, the toolchain and other workflows.
         kind = classify(paths, before, app)
+        if mode in ('extensions', *ADDONS) and before == app and kind == 'full':
+            other = [path for path in paths if path not in DELIVERY_TOOLS]
+            if classify(other, before, app) in ('none', 'extensions'):
+                kind = 'extensions'
+    selected, records = plan_extensions(mode, addons, state['addons'] if parent else None, head, source)
+    if kind == 'none' and selected:
+        kind = 'extensions'
     print(f'NSH delivery: {kind} (requested: {mode})')
     if summary := os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(summary, 'a') as file:
             print(f'NSH delivery: **{kind}**, requested **{mode}**', file=file)
+            print(f'Official extensions: [{source}](https://github.com/{PLUGINS}/commit/{source})', file=file)
+
     if mode == 'check':
         return
     policy = trust_policy()
@@ -207,31 +260,10 @@ def plan(mode, output):
         if app['build'] <= state.get('highestBuild', 0):
             raise ValueError('Increase app build above all previous native and OTA builds')
         state['highestBuild'] = app['build']
-
-    # Each extension is a separate rollback domain. Full hosts reissue unchanged
-    # extensions under a new host URL, but cannot change code at the same build.
-    selected = []
-    previous_addons = state['addons'] if parent else {}
-    for name, config in addons.items():
-        fingerprint = source_digest(name)
-        if parent:
-            old = previous_addons[name]
-            check_commit(old['commit'], head)
-            check_build(old['build'])
-            if config['build'] < old['build']:
-                raise ValueError(f'Extension build decreased: {name}')
-            if config['build'] == old['build']:
-                if fingerprint != old['digest']:
-                    raise ValueError(f'Changed extension requires a higher build: {name}')
-                if mode != 'full':
-                    continue
-        if mode in ('full', 'extensions', name):
-            selected.append(name)
-            previous_addons[name] = dict(build=config['build'], commit=head, source=source, digest=fingerprint)
     if mode not in OTA_MODES and not selected:
         raise ValueError('No newer extension builds selected')
-    state.update(commit=head, addons=previous_addons)
-    write(output, dict(mode=mode, selected=selected, parent=parent, head=head, state=state))
+    state.update(commit=head, addons=records)
+    write(output, dict(mode=mode, selected=selected, source=source, parent=parent, head=head, state=state))
 
 
 def package(entry, name, directory, keys, root):
@@ -295,6 +327,11 @@ def stage(plan_file, output):
             if name not in ADDONS:
                 raise ValueError('Unknown extension')
             package(ADDON_DIR / name, name, directory, keys, 'extension')
+    if mode == 'full':
+        # Keep the initial host snapshot even when individual extensions are updated later.
+        lock = directory / 'preinstall/plugins.lock'
+        lock.parent.mkdir()
+        lock.write_text(release['source'] + '\n')
     write(output / 'state.json', state)
     write(output / 'plan.json', release)
 
@@ -305,12 +342,13 @@ if __name__ == '__main__':
     parser.add_argument('--mode', choices=('check', *OTA_MODES, 'extensions', *ADDONS), default='check')
     parser.add_argument('--plan', type=Path, default=Path('delivery-plan.json'))
     parser.add_argument('--out', type=Path, default=Path('signed-feeds'))
+    parser.add_argument('--source', help='Exact anser-plugins commit selected for this run')
     args = parser.parse_args()
     if args.command == 'prepare':
         prepare(trust_policy())
     elif args.command == 'preinstall':
-        preinstall(args.out)
+        preinstall(args.out, args.source)
     elif args.command == 'plan':
-        plan(args.mode, args.plan)
+        plan(args.mode, args.plan, args.source)
     else:
         stage(args.plan, args.out)
