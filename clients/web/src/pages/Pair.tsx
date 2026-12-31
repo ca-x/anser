@@ -9,6 +9,17 @@ import { readPairing, type PairingState } from "../pairing";
 import { useMutation, usePage } from "../resources";
 import { useLanguage, useT } from "../preferences";
 
+function onPageActivity(listener: () => void) {
+  window.addEventListener("focus", listener);
+  window.addEventListener("pageshow", listener);
+  document.addEventListener("visibilitychange", listener);
+  return () => {
+    window.removeEventListener("focus", listener);
+    window.removeEventListener("pageshow", listener);
+    document.removeEventListener("visibilitychange", listener);
+  };
+}
+
 export default function Pair({ api, username }: { api: Api; username: string }) {
   const t = useT();
   const language = useLanguage();
@@ -28,12 +39,10 @@ export default function Pair({ api, username }: { api: Api; username: string }) 
       setPair((current) => current === pair ? { status: "expired" } : current);
     }
     const timer = window.setTimeout(expire, Math.max(0, pair.expires - Date.now()));
-    window.addEventListener("pageshow", expire);
-    document.addEventListener("visibilitychange", expire);
+    const unsubscribe = onPageActivity(expire);
     return () => {
       clearTimeout(timer);
-      window.removeEventListener("pageshow", expire);
-      document.removeEventListener("visibilitychange", expire);
+      unsubscribe();
     };
   }, [pair]);
 
@@ -68,7 +77,7 @@ export default function Pair({ api, username }: { api: Api; username: string }) 
             setPair({ status: "idle" });
           }} />
         </EuiFormRow>
-        <EuiFormRow label={t("设备备注（可选）")} fullWidth>
+        <EuiFormRow label={t("设备备注（可选）")} helpText={t("留空时使用客户端填写的备注。")} fullWidth>
           <EuiFieldText fullWidth maxLength={80} value={name} placeholder={t("例如，办公室电脑")} onChange={(event) => {
             revision.current++;
             setName(event.target.value);
@@ -76,7 +85,7 @@ export default function Pair({ api, username }: { api: Api; username: string }) 
           }} />
         </EuiFormRow>
         {pair.status === "error" && <Failure message={pair.message} />}
-        {pair.status === "expired" && <EuiCallOut announceOnMount size="s" color="warning" iconType="clock" title={t("配对码已过期，请生成新码。")} />}
+        {pair.status === "expired" && <EuiCallOut announceOnMount size="s" iconType="clock" title={t("链接已过期。已配对的设备无需重新连接。")} />}
         <div className="form-actions"><EuiButton buttonRef={generateButton} type="submit" fill iconType="link" isLoading={pair.status === "loading"}>
           {t(pair.status === "expired" || pair.status === "ready" ? "重新生成客户端登录链接" : "生成客户端登录链接")}
         </EuiButton></div>
@@ -87,7 +96,7 @@ export default function Pair({ api, username }: { api: Api; username: string }) 
         <EuiButton fill iconType="external" onClick={() => withValidLink((link) => window.location.assign(link))}>
           {t("打开雁字客户端")}
         </EuiButton>
-        <EuiText size="s"><p>{t("在客户端核对服务器地址并确认登录。")}</p></EuiText>
+        <EuiText size="s"><p>{t("在客户端核对服务器地址，选择「使用配对码连接」并确认。")}</p></EuiText>
         <h2 role="status">{t("用雁字移动版扫码登录")}</h2>
         <QRCodeCanvas value={pair.link} size={228} marginSize={4} title={t("雁字客户端配对二维码")} />
         <div className="pair-import">
@@ -98,11 +107,45 @@ export default function Pair({ api, username }: { api: Api; username: string }) 
         </div>
       </section>}
     </div>
-    <PairedClients api={api} awaitingPair={pair.status === "ready"} />
+    <PairedClients api={api} pairStatus={pair.status} />
   </>;
 }
 
-function PairedClients({ api, awaitingPair }: { api: Api; awaitingPair: boolean }) {
+function usePairingRefresh(status: PairingState["status"], paused: boolean, reload: () => void) {
+  const [pending, setPending] = useState(false);
+  const [visible, setVisible] = useState(() => document.visibilityState === "visible");
+  const watching = status === "ready" || pending;
+
+  // A client may have exchanged the code after the last poll, even if the link has now expired.
+  useEffect(() => {
+    if (status === "expired") setPending(true);
+  }, [status]);
+
+  useEffect(() => {
+    if (!watching) return;
+    setVisible(document.visibilityState === "visible");
+    return onPageActivity(() => {
+      const foreground = document.visibilityState === "visible";
+      setVisible(foreground);
+      if (foreground) setPending(true);
+    });
+  }, [watching]);
+
+  useEffect(() => {
+    if (!watching || !visible || paused) return;
+    if (pending) {
+      setPending(false);
+      reload();
+      return;
+    }
+    const timer = window.setTimeout(() => setPending(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, [watching, visible, paused, pending, reload]);
+
+  return () => setPending(true);
+}
+
+function PairedClients({ api, pairStatus }: { api: Api; pairStatus: PairingState["status"] }) {
   const t = useT();
   const date = useDate();
   const clients = usePage<PairedClient>(api, "/auth/paired-clients");
@@ -113,32 +156,14 @@ function PairedClients({ api, awaitingPair }: { api: Api; awaitingPair: boolean 
   const [editing, setEditing] = useState<PairedClient>();
   const [revoking, setRevoking] = useState<PairedClient>();
   const revoke = useMutation();
-  const reload = clients.reload;
-  const polling = awaitingPair && !clients.fetching && !clients.busy && !editing && !revoking && !group;
-  useEffect(() => {
-    if (!polling) return;
-    let timer: number | undefined;
-    function schedule() {
-      window.clearTimeout(timer);
-      if (document.visibilityState === "visible") timer = window.setTimeout(reload, 5000);
-    }
-    function resume() {
-      if (document.visibilityState === "visible") reload();
-      schedule();
-    }
-    schedule();
-    document.addEventListener("visibilitychange", resume);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", resume);
-    };
-  }, [polling, reload]);
+  const paused = Boolean(clients.fetching || clients.busy || editing || revoking || group || deleting);
+  const refreshClients = usePairingRefresh(pairStatus, paused, clients.reload);
   const heading = useId();
   return <section className="stack paired-clients" aria-labelledby={heading}>
     <div className="section-header"><h2 id={heading}>{t("已配对客户端")}</h2>
-      <EuiButtonEmpty size="s" iconType="refresh" onClick={clients.reload}>{t("刷新")}</EuiButtonEmpty>
+      <EuiButtonEmpty size="s" iconType="refresh" onClick={refreshClients}>{t("刷新")}</EuiButtonEmpty>
     </div>
-    <Failure message={clients.error} retry={clients.reload} />
+    <Failure message={clients.error} retry={refreshClients} />
     {clients.loading ? <Progress /> : clients.items.length > 0 ? <div className="data-surface">
       <EuiBasicTable<PairedClient> items={clients.items} itemId="id" rowHeader="name" tableCaption={t("已配对客户端")} columns={[
         { field: "name", name: t("设备备注"), render: (name: string) => name || t("未命名设备") },
@@ -156,7 +181,7 @@ function PairedClients({ api, awaitingPair }: { api: Api; awaitingPair: boolean 
         </div> },
       ]} />
       <More next={clients.next} busy={clients.busy} load={() => void clients.loadMore()} />
-    </div> : !clients.error && <Empty title={t("暂无已配对客户端")} description={t("客户端扫码登录后，可在这里查看设备和管理访问权限。")} />}
+    </div> : !clients.error && <Empty title={t("暂无已配对客户端")} description={t("使用配对码登录后，设备才会出现在这里。仅保存服务器地址不会配对。")} />}
     <div className="section-header"><h2>{t("设备组")}</h2>
       <EuiButtonEmpty size="s" iconType="plusCircle" onClick={() => setGroup({ id: "", name: "", clients: [], revision: 0, active: 0 })}>{t("创建设备组")}</EuiButtonEmpty>
     </div>
@@ -175,12 +200,12 @@ function PairedClients({ api, awaitingPair }: { api: Api; awaitingPair: boolean 
       setDeleting(undefined);
       groups.reload();
     })}><p>{t("删除设备组不会撤销配对。请先解除路由引用。")}</p><Failure message={remove.error} /></Confirm>}
-    {editing && <RenameClient api={api} item={editing} close={() => setEditing(undefined)} done={clients.reload} />}
+    {editing && <RenameClient api={api} item={editing} close={() => setEditing(undefined)} done={refreshClients} />}
     {revoking && <Confirm title={t("撤销与「{name}」的配对？", { name: revoking.name || t("未命名设备") })} label={t("撤销配对")}
       busy={revoke.busy} close={() => { if (!revoke.busy) setRevoking(undefined); }} confirm={() => void revoke.run(async () => {
         await api.write(`/auth/paired-clients/${segment(revoking.id)}`, "DELETE");
         setRevoking(undefined);
-        clients.reload();
+        refreshClients();
         groups.reload();
       })}>
       <p>{t("该设备需要重新登录才能访问此服务器。")}</p><Failure message={revoke.error} />

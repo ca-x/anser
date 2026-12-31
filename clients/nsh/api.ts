@@ -77,6 +77,19 @@ export function messageFor(error: unknown): string {
     : t("api.the_request_could_not_be_completed");
 }
 
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isSignIn(value: unknown): value is SignIn {
+  if (!isObject(value) || !isObject(value.user)) return false;
+  const { token, user } = value;
+  return typeof token === "string" && /^[A-Za-z0-9._~+/-]+=*$/.test(token) &&
+    typeof user.id === "string" && user.id.trim() !== "" &&
+    typeof user.username === "string" && user.username.trim() !== "" &&
+    typeof user.admin === "boolean";
+}
+
 function segment(value: string) {
   return encodeURIComponent(value);
 }
@@ -205,6 +218,9 @@ export class AnserApi {
           payload?.message ?? t("api.http_status", { status: response.status }),
           response.status,
         );
+      }
+      if ((path === "/auth/login" || path === "/auth/pair/exchange") && !isSignIn(data)) {
+        throw new ApiError("invalid_session", t("api.invalid_session"));
       }
       if (data === undefined && response.status !== 204) {
         throw new ApiError(

@@ -34,8 +34,7 @@ import { ServerProfiles } from "./components/ServerProfiles";
 import { createPreferences, type Preferences } from "./preferences";
 import type { Account, Channel, NamedRoute, ProxyProfile, Topic, User } from "./contracts";
 import { decodeInboxNoticeId, inboxState, systemNotifications, type InboxState, type SystemNotifications } from "./inbox";
-import type { Pairing } from "./pairing";
-import { parsePairing } from "./pairing";
+import { pairingHint, parsePairing, type Pairing, type PairingAttempt } from "./pairing";
 import { AccountEditor, Accounts } from "./pages/Accounts";
 import { AboutContent } from "./pages/About";
 import { Compose, composeDraft } from "./pages/Compose";
@@ -73,11 +72,11 @@ type Route =
   | { name: "topic-editor"; topic?: Topic }
   | { name: "routes" }
   | { name: "route-editor"; item?: NamedRoute }
-  | { name: "preferences" }
+  | { name: "preferences"; pairing: () => string | undefined }
   | { name: "notifications" }
   | { name: "more" }
   | { name: "servers" }
-  | { name: "connect-server"; origin: string; activate: boolean; invitation?: Pairing }
+  | { name: "connect-server"; origin: string; activate: boolean; attempt: Signal<PairingAttempt | undefined> }
   | { name: "security" }
   | { name: "accounts" }
   | { name: "account-editor"; account?: Account; presetChannel?: string }
@@ -338,7 +337,7 @@ export function AnserApp() {
             <Connection
               preferences={preferences}
               servers={servers}
-              pairing={pairing()}
+              incomingLink={pairing()}
               linkError={linkError()}
               onPairingHandled={handlePairing}
               onConnect={(api, channels, user, missingCatalog, method) => connected(api, channels, user, true, missingCatalog, method)}
@@ -448,11 +447,21 @@ function Workspace(props: {
   };
   const accountAdmin = globalAdmin;
   const open = (page: Route) => nav.push(page);
+  const openConnection = (origin: string, activate: boolean, invitation?: Pairing) => open({
+    name: "connect-server", origin, activate,
+    attempt: signal<PairingAttempt | undefined>(invitation?.code ? { invitation } : undefined),
+  });
   const back = () => nav.pop();
   const preferenceTab = signal("general");
   const openPreferences = () => {
-    const current = nav.routes().at(-1)?.name;
-    if (current !== "preferences") open({ name: "preferences" });
+    const current = nav.routes().at(-1);
+    if (current?.name === "preferences") return;
+    const attempt = current?.name === "connect-server" ? current.attempt : undefined;
+    open({
+      name: "preferences",
+      pairing: () => pairingHint(attempt?.(),
+        props.session.authMethod === "pairing" && !props.session.expired() ? api.origin : undefined),
+    });
   };
   const finishAccountEdit = () => {
     accountsRevision.update((revision) => revision + 1);
@@ -465,7 +474,7 @@ function Workspace(props: {
   function selectServer(origin: string) {
     if (origin === api.origin && !props.session.expired()) return;
     if (isConnected(origin)) props.onSwitch(origin);
-    else open({ name: "connect-server", origin, activate: true });
+    else openConnection(origin, true);
   }
   const go = (tab: Section) => {
     if (selection() !== tab || nav.routes().length !== 1) {
@@ -561,7 +570,7 @@ function Workspace(props: {
               label={t("shell.review_invitation")}
               onPress={() => {
                 const invitation = invite();
-                open({ name: "connect-server", origin: invitation.origin, activate: true, invitation });
+                openConnection(invitation.origin, true, invitation);
                 props.onDismissPairing(invitation);
               }}
             />
@@ -681,7 +690,7 @@ function Workspace(props: {
                     draft={draftFor(route.topic?.name)}
                     servers={props.servers}
                     connections={props.sessions.filter((item) => !item.expired()).map((item) => item.api)}
-                    onConnectServer={(origin) => open({ name: "connect-server", origin, activate: false })}
+                    onConnectServer={(origin) => openConnection(origin, false)}
                     onServerDelivery={(origin, id) => {
                       if (origin === api.origin) open({ name: "message", id });
                       else open({ name: "remote-message", origin, id });
@@ -820,6 +829,7 @@ function Workspace(props: {
               case "preferences":
                 return (
                   <WorkspacePage title={t("preferences.title")} back={back}>
+                    <If when={route.pairing()}>{(message) => <Hint>{message()}</Hint>}</If>
                     <Scroll horizontal>
                       <FilterGroup label={t("preferences.title")} value={preferenceTab()} onChange={preferenceTab.set}>
                         <TabsTrigger value="general">{t("preferences.general")}</TabsTrigger>
@@ -872,9 +882,8 @@ function Workspace(props: {
                       preferences={props.preferences}
                       servers={props.servers}
                       initialOrigin={route.origin}
-                      pairing={route.invitation}
+                      attempt={route.attempt}
                       isConnected={isConnected}
-                      onPairingHandled={props.onDismissPairing}
                       embedded
                       onConnect={(next, nextChannels, nextUser, missingCatalog, method) => {
                         props.onConnect(next, nextChannels, nextUser, route.activate, missingCatalog, method);

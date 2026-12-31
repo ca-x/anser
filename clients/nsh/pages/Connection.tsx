@@ -3,12 +3,11 @@ import { t } from "nsh/i18n";
 import { AboutContent } from "./About";
 import { Camera } from "nsh-extra";
 import { PairingQr } from "anser-native";
-import { cleanup, effect, platform, Scroll, signal, Text, View } from "nsh";
+import { cleanup, effect, platform, Scroll, signal, type Signal, Text, untracked, View } from "nsh";
 import { Tabs, TabsList, TabsTrigger } from "nsh-ui";
 import { AnserApi, ApiError, validateOrigin } from "../api";
 import type { Channel, User } from "../contracts";
-import type { Pairing } from "../pairing";
-import { parsePairing } from "../pairing";
+import { pairingHint, parsePairing, type Pairing, type PairingAttempt } from "../pairing";
 import {
   Action,
   Choice,
@@ -40,7 +39,8 @@ export function Connection(props: {
   servers: Servers;
   initialOrigin?: string;
   embedded?: boolean;
-  pairing?: Pairing;
+  incomingLink?: Pairing;
+  attempt?: Signal<PairingAttempt | undefined>;
   isConnected?: (origin: string) => boolean;
   linkError?: string;
   onPairingHandled?: (invitation: Pairing) => void;
@@ -60,7 +60,9 @@ export function Connection(props: {
   const challenge = signal(false);
   const link = signal("");
   const deviceName = signal("");
-  const pair = signal<Pairing | undefined>(undefined);
+  const attempt = props.attempt ?? signal<PairingAttempt | undefined>(undefined);
+  const pair = () => attempt()?.invitation;
+  const exchangeUnconfirmed = () => attempt()?.unconfirmed === true;
   const showAbout = signal(false);
   const connect = operation();
   const canSubmit = () => Boolean(address().trim() && (
@@ -71,18 +73,25 @@ export function Connection(props: {
   let seenPairing: Pairing | undefined;
   cleanup(() => pending?.close());
   effect(() => {
-    const imported = props.pairing;
-    if (!imported || imported === seenPairing || connect.busy()) return;
+    const imported = props.incomingLink;
+    if (imported === seenPairing || connect.busy()) return;
     seenPairing = imported;
-    usePairing(imported);
+    if (!imported) return;
+    untracked(() => usePairing(imported));
     if (!imported.code) props.onPairingHandled?.(imported);
   });
 
   function usePairing(imported: Pairing) {
+    const previous = pair();
+    const sameLink = previous?.origin === imported.origin && previous.code === imported.code;
+    if (!sameLink) {
+      deviceName.set("");
+      connect.problem.set("");
+    }
     changeAddress(imported.origin);
     chosenOrigin.set(imported.origin);
     if (imported.code) resetCredentials();
-    pair.set(imported.code ? imported : undefined);
+    attempt.set(imported.code ? { invitation: imported, unconfirmed: sameLink && exchangeUnconfirmed() } : undefined);
     link.set("");
     screen.set("login");
   }
@@ -135,6 +144,7 @@ export function Connection(props: {
   }
 
   function submit(source: "credentials" | "link" | "camera" = "credentials") {
+    if (source === "link" && exchangeUnconfirmed()) return;
     void connect.run(async () => {
       const withCode = source !== "credentials";
       const invitation = source === "camera" ? await scanPairing() : withCode ? pair() : undefined;
@@ -171,9 +181,19 @@ export function Connection(props: {
             : publicApi.login(loginName, loginPassword, loginCode)
         )
           .catch((error: unknown) => {
+            if (!connect.live()) throw error;
+            if (invitation && error instanceof ApiError && error.status === 401) {
+              dismissPairing();
+              throw new ApiError("pairing_rejected", t("pairing.rejected"), 401);
+            }
+            // A lost or malformed reply can follow a committed one-time exchange.
+            if (invitation && (!(error instanceof ApiError) ||
+              (error.status === undefined ? error.code !== "network_denied" : error.status >= 500))) {
+              attempt.set({ invitation, unconfirmed: true });
+              throw new ApiError("pairing_unconfirmed", t("pairing.unconfirmed"));
+            }
             if (
               !withCode &&
-              connect.live() &&
               error instanceof ApiError &&
               error.code === "totp_required"
             ) {
@@ -197,10 +217,13 @@ export function Connection(props: {
       try {
         let catalogUnavailable = false;
         const channels = await api.channels().catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 401) {
+            if (invitation && connect.live()) dismissPairing();
+            throw error;
+          }
+          if (loginMethod === "key") throw error;
           // The successful exchange consumed a one-time code. Keep the session
           // and retry the catalog independently when it could not load.
-          if (loginMethod === "key" || (error instanceof ApiError && error.status === 401))
-            throw error;
           catalogUnavailable = true;
           return [];
         });
@@ -209,7 +232,7 @@ export function Connection(props: {
         if (!connect.live()) return;
         pending = undefined;
         resetCredentials();
-        pair.set(undefined);
+        attempt.set(undefined);
         if (invitation) props.onPairingHandled?.(invitation);
         props.onConnect(api, channels, user, catalogUnavailable, loginMethod);
       } finally {
@@ -228,7 +251,7 @@ export function Connection(props: {
   function dismissPairing() {
     const invitation = pair();
     if (invitation) props.onPairingHandled?.(invitation);
-    pair.set(undefined);
+    attempt.set(undefined);
     connect.problem.set("");
   }
 
@@ -252,6 +275,7 @@ export function Connection(props: {
         </View>
       </If>
       <If when={screen() === "preferences"}>
+        <If when={pairingHint(attempt())}>{(message) => <Hint>{message()}</Hint>}</If>
         <PreferenceControls preferences={props.preferences} />
         <Action label={t("about.title")} kind="quiet" class="self-start" onPress={() => showAbout.update((value) => !value)} />
         <If when={showAbout()}><AboutContent /></If>
@@ -287,7 +311,7 @@ export function Connection(props: {
           <Text role="header" class="text-xl font-semibold text-foreground">
             {t("connection.connect_to_an_anser_server")}
           </Text>
-          <Problem message={connect.problem() || props.linkError || ""} />
+          <Problem message={exchangeUnconfirmed() ? t("pairing.unconfirmed") : connect.problem() || props.linkError || ""} />
           <If when={(platform.os === "android" || platform.os === "ios") && !pair()?.code}>
             <Action label={t("connection.scan_login")} disabled={connect.busy()} onPress={() => submit("camera")} />
             <Hint>{t("connection.scan_hint")}</Hint>
@@ -415,13 +439,13 @@ export function Connection(props: {
                   <Hint>{props.servers.label(pair()!.origin)}</Hint>
                 </If>
               </View>
-              <Field label={t("connection.device_name")} value={deviceName()} onChange={deviceName.set} disabled={connect.busy()} />
-              <Hint>{t("connection.confirm_that_you_trust_this_server")}</Hint>
+              <Field label={t("connection.device_name")} value={deviceName()} onChange={deviceName.set} disabled={connect.busy() || exchangeUnconfirmed()} />
+              <If when={!exchangeUnconfirmed()}><Hint>{t("connection.confirm_that_you_trust_this_server")}</Hint></If>
               <Action
                 label={t("connection.connect_using_pairing_code")}
                 kind="primary"
                 onPress={() => submit("link")}
-                disabled={connect.busy()}
+                disabled={connect.busy() || exchangeUnconfirmed()}
               />
               <Action
                 label={t("connection.use_another_sign_in_method")}

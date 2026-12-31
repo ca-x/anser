@@ -79,6 +79,79 @@ test("open the native app with the generated one-time sign-in link", async (t) =
   await cdp.detach();
 });
 
+test("returning from the app refreshes paired clients without waiting for the next poll", async (t) => {
+  const { page, state } = await pairingPage(t);
+  await generateLink(page);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+  state.paired = true;
+  // Switching desktop windows need not change document.visibilityState.
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByText("Office Mac").waitFor({ timeout: 2000 });
+});
+
+test("returning after the link expired still shows a device paired while the browser was hidden", async (t) => {
+  const { page, state } = await pairingPage(t);
+  await generateLink(page);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const before = state.listRequests;
+  state.paired = true;
+  await page.clock.fastForward(65_000);
+  await page.locator("canvas").waitFor({ state: "detached" });
+  assert.equal(state.listRequests, before);
+  await page.evaluate(() => {
+    delete document.visibilityState;
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("pageshow"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await page.getByText("Office Mac").waitFor({ timeout: 2000 });
+  await page.clock.fastForward(11_000);
+  assert.equal(state.listRequests, before + 1, "catch up once, without restarting the expired poll");
+});
+
+test("a stale poll in flight at expiry cannot hide a last-minute pairing", async (t) => {
+  const { page, origin, state } = await pairingPage(t);
+  await generateLink(page);
+  const endpoint = origin + "/v1/auth/paired-clients";
+  const release = Promise.withResolvers();
+  await page.route(endpoint, async (route) => {
+    await release.promise;
+    await route.fulfill({ json: { items: [] } });
+  }, { times: 1 });
+  const poll = page.waitForRequest(endpoint);
+  await page.clock.fastForward(5100);
+  await poll;
+  state.paired = true;
+  await page.clock.fastForward(60_000);
+  await page.locator("canvas").waitFor({ state: "detached" });
+  release.resolve();
+  await page.getByText("Office Mac").waitFor({ timeout: 2000 });
+  await page.getByText("This link has expired. Paired devices don’t need to reconnect.").waitFor();
+});
+
+test("a final refresh waits for the open device editor, including on cancel", async (t) => {
+  const { page, state } = await pairingPage(t);
+  await generateLink(page);
+  state.paired = true;
+  await page.clock.fastForward(5100);
+  await page.getByRole("button", { name: "Rename device" }).click();
+  const editor = page.getByRole("dialog");
+  await editor.getByLabel("Device name").fill("Unsaved");
+  const before = state.listRequests;
+  await page.clock.fastForward(60_000);
+  await page.locator("canvas").waitFor({ state: "detached" });
+  assert.equal(state.listRequests, before);
+  assert.equal(await editor.getByLabel("Device name").inputValue(), "Unsaved");
+  const refreshed = page.waitForResponse(response => response.url().endsWith("/auth/paired-clients"));
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await refreshed;
+  await page.getByText("Office Mac").waitFor();
+  assert.equal(state.listRequests, before + 1);
+});
+
 test("name a pairing code and manage the paired session from desktop and mobile", async (t) => {
   const { page, state } = await pairingPage(t);
   for (const width of [375, 1280]) {
@@ -108,11 +181,13 @@ test("name a pairing code and manage the paired session from desktop and mobile"
   const editor = page.getByRole("dialog");
   await editor.waitFor();
   const requestsBeforeEdit = state.listRequests;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.clock.fastForward(5100);
   assert.equal(state.listRequests, requestsBeforeEdit, "leave the list in place while editing a client");
   await editor.getByLabel("Device name").fill(" Home Mac ");
   await editor.getByRole("button", { name: "Save", exact: true }).click();
   await table.getByText("Home Mac").waitFor();
+  assert.equal(state.listRequests, requestsBeforeEdit + 1, "saving also satisfies the pending refresh");
   await page.setViewportSize({ width: 375, height: 800 });
   const revoke = table.getByRole("button", { name: "Revoke pairing" });
   await revoke.click();

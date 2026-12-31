@@ -4417,7 +4417,7 @@ async fn administrators_manage_paired_clients_independently_of_password_sessions
     let exchange = |code: String| {
         server
             .request(Method::POST, "/v1/auth/pair/exchange", None)
-            .json(&json!({"code":code}))
+            .json(&json!({"code":code, "name":"Client name"}))
             .send()
     };
 
@@ -4428,8 +4428,21 @@ async fn administrators_manage_paired_clients_independently_of_password_sessions
     .await;
     let before: Value = server.get(CLIENTS, Some(BOOTSTRAP_KEY)).await;
     assert_eq!(before["items"], json!([]));
-    let session: Value = checked_json(exchange(code(&issued)).await.unwrap(), StatusCode::OK).await;
+    let (a, b) = tokio::join!(exchange(code(&issued)), exchange(code(&issued)));
+    let mut responses = [a.unwrap(), b.unwrap()];
+    responses.sort_by_key(Response::status);
+    let [accepted, duplicate] = responses;
+    assert_eq!(duplicate.status(), StatusCode::UNAUTHORIZED);
+    let session: Value = checked_json(accepted, StatusCode::OK).await;
     let paired = json_string(&session, "token");
+    // Registration is committed before the client loads any workspace data.
+    let registered: Value = server.get(CLIENTS, Some(BOOTSTRAP_KEY)).await;
+    let entries = registered["items"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["id"], paired.split_once('.').unwrap().0);
+    assert_eq!(entries[0]["name"], "Desk");
+    assert_eq!(entries[0]["last_used_at"], Value::Null);
+
     let _: Value = server.get("/v1/auth/me", Some(paired)).await;
     let outstanding: Value =
         checked_json(issue(paired, "Phone").await.unwrap(), StatusCode::OK).await;

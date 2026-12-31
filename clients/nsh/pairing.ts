@@ -2,6 +2,13 @@ import { t } from "nsh/i18n";
 import { ApiError, validateOrigin } from "./api";
 
 export type Pairing = { origin: string; code?: string };
+export type PairingAttempt = { invitation: Pairing; unconfirmed?: boolean };
+
+export function pairingHint(attempt?: PairingAttempt, signedInOrigin?: string) {
+  if (attempt?.unconfirmed) return t("pairing.unconfirmed");
+  if (attempt) return t("pairing.pending", { origin: attempt.invitation.origin });
+  if (signedInOrigin) return t("pairing.signed_in", { origin: signedInOrigin });
+}
 
 export function parsePairing(value: string): Pairing {
   let url: URL;
@@ -25,9 +32,9 @@ export function parsePairing(value: string): Pairing {
     throw new ApiError("invalid_qr", t("pairing.this_is_not_a_valid_anser"));
   }
   const origin = validateOrigin(url.searchParams.get("server") ?? "");
-  const code = url.searchParams.get("code") || undefined;
+  const code = url.searchParams.get("code") ?? undefined;
   if (
-    code &&
+    code !== undefined &&
     (!origin.startsWith("https:") || !/^[A-Za-z0-9_-]{43}$/.test(code))
   ) {
     throw new ApiError(

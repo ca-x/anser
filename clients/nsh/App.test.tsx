@@ -160,6 +160,202 @@ for (const method of ["deep link", "pasted link"] as const) {
   });
 }
 
+test("a scheme invitation survives preferences and registers only once after confirmation", async () => {
+  const app = await open("./App.tsx", {
+    platform: "linux", width: 1120, height: 860, storage: chinesePreferences,
+    urlScheme: `anser://connect?server=${encodeURIComponent(origin + "/")}&code=${pairingCode}`,
+    network: {
+      ...baseNetwork(),
+      [`POST ${endpoints}/auth/pair/exchange`]: ({ body }) => {
+        expect(JSON.parse(body ?? "{}")).toEqual({ code: pairingCode, name: "Desk" });
+        return { body: { token: "fixture-token", user } };
+      },
+    },
+  });
+  await app.waitFor("使用配对码连接");
+  await app.type("label:设备备注（可选）", "Desk");
+  await app.press("偏好设置");
+  await app.waitFor(`配对待确认：${origin}`);
+  expect(app.texts().join(" ").includes(pairingCode)).toBe(false);
+  await app.press("返回");
+  expect(app.value("label:设备备注（可选）")).toBe("Desk");
+  expect(app.requests()).toEqual([]);
+  app.onDialog(() => "连接此服务器");
+  await app.press("使用配对码连接");
+  await app.waitFor("role:button[发送通知]");
+  await app.press("偏好设置");
+  await app.waitFor("label:语言");
+  await app.waitFor(`已通过配对码登录：${origin}`);
+  expect(app.shows(`配对待确认：${origin}`)).toBe(false);
+  expect(app.dialogs().length).toBe(1);
+  expect(app.requests().filter(r => r.url.endsWith("/auth/pair/exchange")).length).toBe(1);
+  expect(app.requests().some(r => r.url.endsWith("/auth/logout"))).toBe(false);
+  expect(JSON.stringify(app.storage()).includes(pairingCode)).toBe(false);
+  expect(JSON.stringify(app.storage()).includes("fixture-token")).toBe(false);
+});
+
+test("preferences follow the new invitation, not the previous sign-in on the same server", async () => {
+  const link = `anser://connect?server=${encodeURIComponent(origin)}&code=`;
+  let exchanges = 0;
+  const app = await open("./App.tsx", {
+    platform: "linux", width: 1120, height: 860, storage: chinesePreferences,
+    urlScheme: link + pairingCode,
+    network: {
+      ...baseNetwork(),
+      [`POST ${endpoints}/auth/pair/exchange`]: () => ++exchanges === 1
+        ? { body: { token: "fixture-token", user } }
+        : { status: 503 },
+    },
+  });
+  app.onDialog(() => "连接此服务器");
+  await app.press("使用配对码连接");
+  await app.waitFor("role:button[发送通知]");
+  await app.openWithUrl(link + "b".repeat(43));
+  await app.press("查看连接邀请");
+  await app.type("label:设备备注（可选）", "Studio");
+  await app.press("偏好设置");
+  await app.waitFor("label:语言");
+  expect(app.shows(`已通过配对码登录：${origin}`)).toBe(false);
+  expect(app.shows(`配对待确认：${origin}`)).toBe(true);
+  await app.press("返回");
+  expect(app.value("label:设备备注（可选）")).toBe("Studio");
+  expect(exchanges).toBe(1);
+  app.onDialog(() => "替换登录");
+  await app.press("使用配对码连接");
+  await app.waitFor("role:alert");
+  await app.press("偏好设置");
+  await app.waitFor("无法确认配对结果。请在管理台查看已配对客户端。");
+  await app.press("返回");
+  await app.press("改用其他登录方式");
+  await app.press("偏好设置");
+  await app.waitFor(`已通过配对码登录：${origin}`);
+  expect(app.shows(`配对待确认：${origin}`)).toBe(false);
+  expect(exchanges).toBe(2);
+  expect(app.requests().some(r => r.url.endsWith("/auth/logout"))).toBe(false);
+});
+
+test("an expired or consumed invitation is no longer pending or reusable", async () => {
+  const app = await open("./App.tsx", {
+    locale: "zh-CN", urlScheme: `anser://connect?server=${encodeURIComponent(origin)}&code=${pairingCode}`,
+    network: { [`POST ${endpoints}/auth/pair/exchange`]: { status: 401 } },
+  });
+  app.onDialog(() => "连接此服务器");
+  await app.press("使用配对码连接");
+  await app.waitFor("role:alert");
+  expect(app.shows("使用配对码连接")).toBe(false);
+  await app.waitFor("配对码无效、已过期或已使用。请在管理台生成新链接。");
+  await app.press("偏好设置");
+  expect(app.shows(`配对待确认：${origin}`)).toBe(false);
+  expect(app.requests().length).toBe(1);
+  expect(app.storage()["anser.servers"]).toBe(undefined);
+});
+
+test("a successful HTTP response without a session must not complete pairing", async () => {
+  const app = await open("./App.tsx", {
+    platform: "android", locale: "zh-CN", width: 390, height: 844,
+    urlScheme: `anser://connect?server=${encodeURIComponent(origin)}&code=${pairingCode}`,
+    network: {
+      [`POST ${endpoints}/auth/pair/exchange`]: { body: { ok: true } },
+      [`${endpoints}/channels`]: { body: page([channel]) },
+    },
+  });
+  await app.waitFor("使用配对码连接");
+  app.onDialog(() => "连接此服务器");
+  await app.press("使用配对码连接");
+  await app.waitUntil(() => app.shows("role:alert") || !app.shows("使用配对码连接"));
+  expect(app.requests().length).toBe(1);
+  expect(app.storage()["anser.servers"]).toBe(undefined);
+  expect(app.shows("使用配对码连接")).toBe(true);
+  await app.waitFor("无法确认配对结果。请在管理台查看已配对客户端。");
+  expect(app.enabled("使用配对码连接")).toBe(false);
+  await app.press("偏好设置");
+  await app.waitFor("无法确认配对结果。请在管理台查看已配对客户端。");
+  expect(app.shows(`配对待确认：${origin}`)).toBe(false);
+  expect(app.shows(`已通过配对码登录：${origin}`)).toBe(false);
+  await app.press("label:语言");
+  await app.press("英文");
+  await app.waitFor("Pairing status unknown. Check paired clients in the console.");
+  await app.press("Back");
+  expect(app.shows("role:alert")).toBe(true);
+  expect(app.shows("Pairing status unknown. Check paired clients in the console.")).toBe(true);
+  expect(app.enabled("Connect using pairing code")).toBe(false);
+  expect(app.requests().length).toBe(1);
+});
+
+for (const [reason, body] of [
+  ["missing token", { user }],
+  ["invalid bearer", { token: "two words", user }],
+  ["missing user", { token: "fixture-token" }],
+  ["empty id", { token: "fixture-token", user: { ...user, id: " " } }],
+  ["non-string username", { token: "fixture-token", user: { ...user, username: 1 } }],
+  ["non-boolean admin", { token: "fixture-token", user: { ...user, admin: "false" } }],
+] as const) {
+  test(`a successful HTTP response cannot sign in with an invalid session: ${reason}`, async () => {
+    const app = await open("./App.tsx", {
+      locale: "en", network: { [`POST ${endpoints}/auth/login`]: { body } },
+    });
+    await app.type("id:server-address", origin);
+    await app.type("id:username", "alice");
+    await app.type("id:password", "local-only");
+    await app.press("role:button[Connect]");
+    await app.waitFor("The server did not return a valid session.");
+    expect(app.requests().length).toBe(1);
+    expect(app.storage()["anser.servers"]).toBe(undefined);
+  });
+}
+
+test("a new scheme invitation does not reuse the last device name or error", async () => {
+  const other = "https://other.example.test";
+  const link = `anser://connect?server=${encodeURIComponent(origin)}&code=${pairingCode}`;
+  const app = await open("./App.tsx", {
+    locale: "en", urlScheme: link,
+    network: { [`POST ${endpoints}/auth/pair/exchange`]: { error: "connection reset" } },
+  });
+  await app.type("label:Device name (optional)", "Home laptop");
+  app.onDialog(() => "Connect to this server");
+  await app.press("Connect using pairing code");
+  await app.waitFor("Pairing status unknown. Check paired clients in the console.");
+  await app.openWithUrl(link);
+  expect(app.enabled("Connect using pairing code")).toBe(false);
+  await app.openWithUrl(`anser://connect?server=${encodeURIComponent(other)}&code=${"b".repeat(43)}`);
+  await app.waitFor(`text:${other}`);
+  expect(app.value("label:Device name (optional)")).toBe("");
+  expect(app.shows("role:alert")).toBe(false);
+  expect(app.enabled("Connect using pairing code")).toBe(true);
+  await app.press("Preferences");
+  await app.waitFor(`Pairing pending: ${other}`);
+  expect(app.requests().length).toBe(1);
+});
+
+test("pairing cannot reuse an exchanged code if the catalog rejects the session", async () => {
+  const app = await open("./App.tsx", {
+    locale: "zh-CN", urlScheme: `anser://connect?server=${encodeURIComponent(origin)}&code=${pairingCode}`,
+    network: {
+      [`POST ${endpoints}/auth/pair/exchange`]: { body: { token: "fixture-token", user } },
+      [`${endpoints}/channels`]: { status: 401 },
+    },
+  });
+  app.onDialog(() => "连接此服务器");
+  await app.press("使用配对码连接");
+  await app.waitFor("登录凭据无效或已到期，请重新连接。");
+  expect(app.shows("使用配对码连接")).toBe(false);
+  expect(app.shows("id:username")).toBe(true);
+  expect(app.requests().length).toBe(2);
+  expect(app.storage()["anser.servers"]).toBe(undefined);
+});
+
+test("a pairing link with an empty code is not a legacy address-only link", async () => {
+  const link = `anser://connect?server=${encodeURIComponent(origin + "/")}`;
+  const app = await open("./App.tsx", { locale: "zh-CN", urlScheme: `${link}&code=` });
+  await app.waitFor("配对码无效，或服务器未使用 HTTPS。请重新生成配对链接。");
+  expect(app.value("id:server-address")).toBe("");
+  await app.openWithUrl(link);
+  expect(app.value("id:server-address")).toBe(origin);
+  expect(app.shows("使用配对码连接")).toBe(false);
+  expect(app.shows("role:alert")).toBe(false);
+  expect(app.requests()).toEqual([]);
+});
+
 test("link import replaces login, and switching methods clears secrets without losing the address", async () => {
   const app = await open("./App.tsx", { locale: "zh-CN", width: 390, network: baseNetwork() });
   await app.type("id:server-address", origin);
