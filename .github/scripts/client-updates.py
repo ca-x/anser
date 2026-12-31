@@ -22,4 +22,7 @@ for target, archive in {
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     platforms[target] = dict(url=f'{base}/{path.name}', size=path.stat().st_size, sha256=digest)
 manifest = dict(id=app['id'], version=app['version'], platforms=platforms)
+notes = Path('docs/releases') / f'{tag}.md'
+if notes.is_file():
+    manifest['notes'] = notes.read_text(encoding='utf-8').strip()
 Path('dist/latest.json').write_text(json.dumps(manifest, indent=2) + '\n')

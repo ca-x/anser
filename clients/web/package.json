@@ -1,6 +1,6 @@
 {
   "name": "anser-admin",
-  "version": "0.16.6",
+  "version": "0.20.0",
   "private": true,
   "type": "module",
   "scripts": {

@@ -112,6 +112,7 @@
   "speech.paused": "Paused",
   "speech.next": "Next (%{count})",
   "inbox.all_servers": "All connected servers",
+  "inbox.forward": "Forward",
   "inbox.mute_server": "Mute alerts, lights and autoplay for this server",
   "speech.stop": "Stop playback",
   "speech.dismiss": "Dismiss",

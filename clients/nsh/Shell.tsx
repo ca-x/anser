@@ -89,7 +89,7 @@ type Route =
   | { name: "remote-message"; id: string; origin: string }
   | { name: "inbox" }
   | { name: "inbox-detail"; id: number }
-  | { name: "inbox-send"; recipient?: string };
+  | { name: "inbox-send"; recipient?: string; forward?: ReturnType<typeof inboxDraft> };
 
 const sections: {
   id: Section;
@@ -941,13 +941,15 @@ function Workspace(props: {
               case "inbox-detail":
                 return <If when={inbox()}>{(state) =>
                   <InboxDetail api={api} state={state()} speech={speech} id={route.id} onBack={back}
+                    onSelect={id => nav.setRoutes([{ name: "inbox" }, { name: "inbox-detail", id }])}
+                    onForward={forward => open({ name: "inbox-send", forward })}
                     onReply={(recipient) => open({ name: "inbox-send", recipient })} />
                 }</If>;
               case "inbox-send":
                 return (
                   <InboxSend
                     api={api}
-                    draft={inboxDraftFor(route.recipient)}
+                    draft={route.forward ?? inboxDraftFor(route.recipient)}
                     canSendSpeech={globalAdmin()}
                     onBack={back}
                     onDelivery={(id) => open({ name: "message", id })}

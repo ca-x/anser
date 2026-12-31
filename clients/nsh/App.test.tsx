@@ -619,6 +619,11 @@ test("unread filter follows read receipts and survives returning from detail", a
   await app.waitUntil(() => !app.shows("id:inbox-item-2"));
   await app.press("id:inbox-item-1");
   await app.waitFor("Hello Alice");
+  await app.waitFor("id:inbox-sidebar");
+  await app.press("role:button[转发]");
+  await app.waitFor("role:button[发送消息]");
+  await app.press("返回");
+  await app.waitFor("Hello Alice");
   await app.press("返回");
   await app.waitFor("已加载的通知都读完了。");
   await app.press("id:filter-all");

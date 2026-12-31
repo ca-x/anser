@@ -2,7 +2,7 @@ import { MessageBody, DraftTools } from "../components/MessageBody";
 import { Play, Reply } from "nsh-icon-kubai";
 import { t } from "nsh/i18n";
 import { Share } from "nsh-extra";
-import { announce, cleanup, computed, List, signal, Text, View } from "nsh";
+import { announce, cleanup, computed, List, signal, Text, View, windowSize } from "nsh";
 import { Input, InputGroup, InputGroupAddon, InputGroupButton, TabsTrigger } from "nsh-ui";
 import { messageFor, type AnserApi } from "../api";
 import type { Format, InboxInteraction, InboxItem, InteractionReply } from "../contracts";
@@ -162,6 +162,8 @@ export function InboxDetail(props: {
   id: number;
   onBack: () => void;
   onReply: (recipient: string) => void;
+  onForward: (draft: ReturnType<typeof inboxDraft>) => void;
+  onSelect: (id: number) => void;
 }) {
   const item = () => props.state.items().find((entry) => entry.id === props.id);
   const action = operation();
@@ -171,7 +173,22 @@ export function InboxDetail(props: {
     void action.run(() => props.state.markRead(props.id));
 
   return (
-    <WorkspacePage title={t("inbox.received_notification")} back={props.onBack}>
+    <WorkspacePage title={t("inbox.received_notification")} back={props.onBack} sidebar={windowSize().width >= 1100 ? (
+      <View class="flex-1" testID="inbox-sidebar">
+        <Text class="px-4 py-3 font-semibold text-foreground">{t("common.inbox")}</Text>
+        <List each={props.state.visible()} estimatedItemSize={72} keyExtractor={row => String(row.id)}>
+          {(row, index) => {
+            const title = () => messagePreview(row()) ?? t("history.notification");
+            return <View class={row().id === props.id ? "bg-accent" : "bg-card"}>
+              <MessageRow title={title()} subtitle={sender(row())} time={listTime(row().created_at)}
+                unread={row().read_at == null} divider={index() + 1 < props.state.visible().length}
+                testID={`inbox-side-${row().id}`} accessibilityLabel={t("inbox.open_message", { title: title() })}
+                onPress={() => { if (row().id !== props.id) props.onSelect(row().id); }} />
+            </View>;
+          }}
+        </List>
+      </View>
+    ) : undefined}>
       <Problem message={action.problem()} />
       <If
         when={item()}
@@ -198,6 +215,13 @@ export function InboxDetail(props: {
             <If when={canPlaySpeech(message().audio_path)}>
               <Action icon={Play} label={t("speech.play")} onPress={() => props.speech.replay(props.api.origin, message())} class="self-start" />
             </If>
+            <Action kind="quiet" label={t("inbox.forward")} onPress={() => {
+              const draft = inboxDraft();
+              draft.title.set(message().title);
+              draft.body.set(speechBody(message().body, message().audio_path));
+              draft.format.set(message().format === "markdown" ? "markdown" : "text");
+              props.onForward(draft);
+            }} />
             <If when={message().from_username}>
               {(username) => (
                 <Action

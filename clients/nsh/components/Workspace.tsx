@@ -40,6 +40,7 @@ export function WorkspacePage(props: {
   children?: JSX.Element;
   footer?: JSX.Element;
   headerAction?: JSX.Element;
+  sidebar?: JSX.Element;
 }) {
   return (
     <NavPage
@@ -67,7 +68,9 @@ export function WorkspacePage(props: {
         </View>
       }
     >
-      <View class="flex-1 bg-background">
+      <View class="flex-1 flex-row bg-background">
+        <If when={props.sidebar}>{(panel) => <View class="w-80 border-r border-border bg-card">{panel()}</View>}</If>
+        <View class="min-w-0 flex-1">
         <Scroll class="flex-1" keyboardDismissMode="on-drag">
           <View class="w-full max-w-4xl self-center gap-5 px-4 pt-5 pb-8 md:gap-6 md:px-8 md:pt-7">
             {props.children}
@@ -78,6 +81,7 @@ export function WorkspacePage(props: {
             <View class="w-full max-w-4xl self-center">{props.footer}</View>
           </View>
         </If>
+        </View>
       </View>
     </NavPage>
   );
