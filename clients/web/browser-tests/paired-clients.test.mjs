@@ -129,7 +129,7 @@ test("a stale poll in flight at expiry cannot hide a last-minute pairing", async
   await page.locator("canvas").waitFor({ state: "detached" });
   release.resolve();
   await page.getByText("Office Mac").waitFor({ timeout: 2000 });
-  await page.getByText("This link has expired. Paired devices don’t need to reconnect.").waitFor();
+  await page.getByRole("paragraph").filter({ hasText: "This link has expired. Paired devices don’t need to reconnect." }).waitFor();
 });
 
 test("a final refresh waits for the open device editor, including on cancel", async (t) => {
