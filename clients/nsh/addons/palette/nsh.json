@@ -1,7 +1,0 @@
-{
-  "name": "Anser Color Palette",
-  "id": "io.github.cax.anser.palette",
-  "version": "1.0.0",
-  "build": 1,
-  "entry": "Palette.tsx"
-}

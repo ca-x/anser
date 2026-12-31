@@ -39,3 +39,8 @@ dist/
 *.secret
 *.nshpkg
 __pycache__/
+
+# Pinned NSH add-ons and integration entries, staged in disposable checkouts only
+/clients/nsh/addons/*/
+/clients/nsh/WithExtensions.tsx
+/clients/nsh/Extensions.test.tsx

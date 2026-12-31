@@ -6,9 +6,10 @@ import type { Channel, JsonObject, PluginFeature, PluginChoice, SavedTransformCo
 import { parseObject } from "../forms";
 import { Action, Choice, Field, Hint, Panel, Problem, Toggle } from "./Controls";
 import { slot, ui as addonUI } from "../addons/views";
-import * as palette from "../addons/palette/Palette";
+import { AddonContext } from "../addons/registry";
 
-const ServerPalette = slot("palette", p => p.ColorPaletteField, palette.ColorPaletteField);
+const ColorPaletteField = slot("palette", p => p.ColorPaletteField, props =>
+  <Field label={props.label} value={props.value} hint={props.hint} onChange={props.onChange} />);
 
 type ConfigSchema = Pick<Channel, "id" | "config_schema" | "protocol_version" | "features">;
 
@@ -320,7 +321,7 @@ export function ChannelConfig(props: {
   builtInOnly?: boolean;
   choices?: Record<string, { items?: PluginChoice[]; loading?: boolean; failed?: boolean }>;
 }) {
-  const ColorPaletteField = props.builtInOnly ? palette.ColorPaletteField : ServerPalette;
+  const addons = AddonContext();
   const linkError = signal("");
   function write(name: string, value: string) {
     props.draft.values.update((previous) => ({ ...previous, [name]: value }));
@@ -354,7 +355,7 @@ export function ChannelConfig(props: {
               {(field) => {
                 const property = () => field().schema;
                 const masked = () => secretField(field().name, property());
-                const palette = () => field().type === "string" && !masked() && property()["x-anser-ui"]?.widget === "color";
+                const palette = () => !props.builtInOnly && !!addons?.get("palette") && field().type === "string" && !masked() && property()["x-anser-ui"]?.widget === "color";
                 const remote = () => props.choices?.[field().name];
                 const chosen = () => props.draft.values()[field().name] ?? "";
                 const canChoose = () => (remote()?.items?.length ?? 0) > 0;

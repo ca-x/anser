@@ -1,6 +1,8 @@
-import { AudioPlayer, cleanup, platform, signal } from "nsh";
+import { AudioPlayer, cleanup, platform, signal, Text, View } from "nsh";
 import { slot, ui } from "../addons/views";
-import * as player from "../addons/player/Player";
+import type { PlayerControls } from "../addons/api";
+import { t } from "nsh/i18n";
+import { Action } from "./Controls";
 import { LinuxAudio } from "anser-native";
 import type { InboxItem } from "../contracts";
 import type { Preferences } from "../preferences";
@@ -248,10 +250,16 @@ export function speechPlayback(preferences: Preferences) {
 
 export type SpeechPlayback = ReturnType<typeof speechPlayback>;
 
-const Player = slot("player", p => p.SpeechPlayer, player.SpeechPlayer);
+const Player = slot("player", p => p.SpeechPlayer, props =>
+  <If when={props.state.active()}>{item =>
+    <View class="flex-row items-center gap-2">
+      <Text class="flex-1 text-foreground">{item().title}</Text>
+      <Action label={t("speech.stop")} onPress={props.state.stop} />
+    </View>}
+  </If>);
 export function SpeechPlayer(props: { state: SpeechPlayback }) {
   const { active, controls, queuedCount, rate, elapsed, failure, toggle, cycleRate, next, stop, retry, dismiss } = props.state;
-  const state: player.PlayerControls = {
+  const state: PlayerControls = {
     active() {
       const current = active();
       if (!current) return;

@@ -1,16 +1,7 @@
 import { expect, open, test, type OpenOptions } from "nsh/test";
-import { catalog, createRegistry, addonId } from "./addons/registry";
-import activate from "./addons/statistics/Statistics";
-
+import { addonId } from "./addons/registry";
 import { createAddons } from "./addons/manager";
 import type { AnserExtensions } from "./addons/api";
-import blink1 from "./addons/blink1/Blink1";
-import lazycat from "./addons/lazycat/Lazycat";
-import palette from "./addons/palette/Palette";
-import reader from "./addons/reader/Reader";
-import draft from "./addons/draft/Draft";
-import questions from "./addons/questions/Questions";
-import player from "./addons/player/Player";
 
 const statisticsId = addonId("statistics");
 const host = { version: "1.2.3", build: 50, nshVersion: "0.12.0", packages: true };
@@ -108,56 +99,6 @@ test("OTA extension checks use a separate official feed and surface unavailable 
   expect(requested).toBe(`${addonId("blink1")}:${plugins}/blink1/latest.json`);
 });
 
-test("Blink(1) extension exposes server fields only, never the local USB controls", () => {
-  const registry = createRegistry();
-  const remove = blink1(registry.api);
-  const fields = registry.get("blink1")!;
-  expect(Object.keys(fields)).toEqual(["Blink1Fields"]);
-  remove();
-  const withLocal = { ...fields, LocalBlink1: () => null };
-  expect(() => registry.api.register("blink1", withLocal)).toThrow();
-  expect(!!registry.get("blink1")).toBe(false);
-});
-
-test("OTA statistics registers once, only sees flags and unregisters cleanly", () => {
-  const registry = createRegistry();
-  const message = { id: 1, created_at: 1, title: "private", body: "private", format: "text" as const,
-    audio_path: "private", interaction_status: "pending" as const };
-  const remove = activate(registry.api);
-  expect(!!registry.get("statistics")).toBe(true);
-  let duplicate = false;
-  try { activate(registry.api); } catch { duplicate = true; }
-  expect(duplicate).toBe(true);
-  expect(registry.summarize([message, { ...message, read_at: 1, starred: true }])).toEqual({
-    unread: 1, pending: 2, starred: 1, voice: 2,
-  });
-  remove();
-  expect(!!registry.get("statistics")).toBe(false);
-  let seen = "";
-  registry.api.register("statistics", { summarize(flags) { seen = Object.keys(flags[0]).sort().join(); throw new Error("broken"); } });
-  remove();
-  expect(registry.summarize([message]) == null).toBe(true);
-  expect(seen).toBe("pending,starred,unread,voice");
-});
-
-test("OTA all official extension entries register independently and release only their own slot", () => {
-  const registry = createRegistry();
-  const entries = { statistics: activate, blink1, lazycat, palette, reader, draft, questions, player };
-  expect(Object.keys(entries).sort()).toEqual([...catalog].sort());
-  const disposers = catalog.map(key => entries[key](registry.api));
-  expect(catalog.every(key => !!registry.get(key))).toBe(true);
-  let rejected = 0;
-  for (const name of ["unknown", "__proto__", "toString"]) {
-    try { registry.api.register(name as "statistics", { summarize: () => { throw new Error(); } }); }
-    catch { rejected++; }
-  }
-  expect(rejected).toBe(3);
-  for (const [i, dispose] of disposers.entries()) {
-    dispose();
-    expect(catalog.filter(key => !!registry.get(key))).toEqual(catalog.slice(i + 1));
-  }
-});
-
 test("OTA extension manager checks the requested id and build, serializes installs and releases on uninstall", async () => {
   const id = addonId("reader");
   let next = { id: statisticsId, version: "1.0.0", build: 1 };
@@ -166,7 +107,7 @@ test("OTA extension manager checks the requested id and build, serializes instal
   const service = createAddons(host, {
     Extensions: {
       async activate(value) { api = value as AnserExtensions; return []; },
-      async install() { close = reader(api); return { ok: true, id }; },
+      async install() { close = api.register("reader", { MessageBody: () => null, ShareButton: () => null }); return { ok: true, id }; },
       async uninstall() { close?.(); close = undefined; },
       list: () => close ? [{ ...next, api: "1.0", state: "running" }] : [],
     },
@@ -187,6 +128,27 @@ test("OTA extension manager checks the requested id and build, serializes instal
   await service.remove("reader");
   expect(service.active("reader")).toBe(false);
   expect(!!service.installed("reader")).toBe(false);
+});
+
+test("packaged extensions activate even without runtime installation support", async () => {
+  const service = createAddons(undefined, {
+    Extensions: {
+      async activate(api) {
+        (api as AnserExtensions).register("reader", { MessageBody: () => null, ShareButton: () => null });
+        return [];
+      },
+      async install() { throw new Error("unexpected install"); },
+      async uninstall() { throw new Error("unexpected removal"); },
+      list: () => [],
+    },
+    async checkForExtension() { throw new Error("unexpected check"); },
+    async downloadExtension() { throw new Error("unexpected download"); },
+  });
+  await service.ready;
+  expect(service.active("reader")).toBe(true);
+  await service.install("reader");
+  await service.remove("reader");
+  expect(service.status("reader") === undefined).toBe(true);
 });
 
 test("OTA recovery avoids automatically downloading the failed build but allows a manual retry", async () => {

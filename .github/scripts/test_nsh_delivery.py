@@ -1,5 +1,6 @@
 """Local policy tests: no real keys, signing, network, or GitHub writes."""
 from base64 import b64encode
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import nsh_delivery as delivery
-from nsh_plugins import snapshot
+from nsh_plugins import TESTS, materialize, sources, verify
 
 
 PUBLISH = Path(__file__).resolve().with_name('publish-feeds.sh')
@@ -25,7 +26,8 @@ class DeliveryTests(unittest.TestCase):
         code = dict(host, build=42)
         paths = ['clients/nsh/nsh.json', 'clients/nsh/pages/Inbox.tsx', 'clients/nsh/locales/en.json']
         self.assertEqual(delivery.classify(paths, host, code), 'ota')
-        self.assertEqual(delivery.classify(['clients/nsh/addons/statistics/Statistics.ts'], host, host), 'statistics')
+        self.assertEqual(delivery.classify([str(delivery.PIN)], host, host), 'extensions')
+        self.assertEqual(delivery.classify(['clients/nsh/addons/statistics/Statistics.ts'], host, host), 'full')
         for path in ('clients/nsh/native/src/lib.rs', 'clients/nsh/nsh.lock', 'clients/nsh/addons/api.ts',
                      'crates/anser-blink1/src/lib.rs', 'clients/nsh/assets/logo.png', 'Cargo.lock',
                      '.github/workflows/client.yml', 'unknown'):
@@ -56,9 +58,12 @@ class DeliveryTests(unittest.TestCase):
         for name in delivery.ADDONS:
             folder = delivery.ADDON_DIR / name
             folder.mkdir(parents=True)
-            config = delivery.read(ROOT / folder / 'nsh.json')
+            config = dict(id=f'{delivery.APP_ID}.{name}', entry=name.title() + '.ts')
+            if name == 'draft':
+                config['capabilities'] = {'speech': True}
             delivery.write(folder / 'nsh.json', dict(config, build=1, version='1.0.0'))
             (folder / config['entry']).write_text('// fixture')
+        (delivery.ADDON_DIR / '.gitignore').write_text('*/\n')
         delivery.PIN.write_text('a' * 40)
         self.app = delivery.APP / 'nsh.json'
         self.addon = delivery.ADDON_DIR / 'statistics/nsh.json'
@@ -70,7 +75,7 @@ class DeliveryTests(unittest.TestCase):
 
     def commit(self):
         delivery.git('add', 'clients')
-        delivery.git('commit', '-qm', 'test')
+        delivery.git('commit', '--allow-empty', '-qm', 'test')
 
     def stage_fake(self, mode):
         delivery.plan(mode, self.plan)
@@ -139,23 +144,53 @@ class DeliveryTests(unittest.TestCase):
 
     def test_verify_source_pin_and_fail_on_local_drift(self):
         repo = Path('plugin-source')
-        shutil.copytree(delivery.ADDON_DIR, repo / 'addons')
-        (repo / 'addons/plugins.lock').unlink()
+        for name in delivery.ADDONS:
+            shutil.move(delivery.ADDON_DIR / name, repo / 'addons' / name)
+        (repo / 'keys').mkdir()
+        (repo / 'keys/manifest.pub').write_text(POLICY['manifest'])
+        (repo / 'tests').mkdir()
+        for filename in TESTS:
+            (repo / 'tests' / filename).write_text('// fixtures')
         delivery.git('init', '-q', '-b', 'main', str(repo))
-        delivery.git('-C', str(repo), 'add', 'addons')
+        delivery.git('-C', str(repo), 'add', '.')
         delivery.git('-C', str(repo), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
                      'commit', '-qm', 'add extensions')
-        snapshot(repo, True)
-        snapshot(repo, False)
+        sources(repo, pin=True)
+        self.assertFalse(self.addon.exists())
+        files = sources(repo, check_key=True)
+        materialize(files)
+        with self.assertRaisesRegex(ValueError, 'disposable'):
+            materialize(files)
         self.commit()
         state = self.publish_fake('full')['state']
         self.assertEqual(state['addons']['player']['source'], delivery.PIN.read_text().strip())
         (self.addon.parent / 'Statistics.ts').write_text('// unreviewed change')
         with self.assertRaisesRegex(ValueError, 'differs'):
-            snapshot(repo, False)
+            verify(files)
         delivery.PIN.write_text('main')
         with self.assertRaisesRegex(ValueError, 'pinned'):
-            snapshot(repo, False)
+            sources(repo)
+
+    def test_only_preinstall_seven_current_packages_without_source(self):
+        plan = self.stage_fake('full')
+        for name in delivery.ADDONS:
+            shutil.rmtree(delivery.ADDON_DIR / name)
+            folder = self.out / 'host-41' / name
+            path = folder / f'{delivery.APP_ID}.{name}-1.nshpkg'
+            path.write_text(name)
+            delivery.write(folder / 'latest.json', dict(package=dict(sha256=hashlib.sha256(path.read_bytes()).hexdigest())))
+        delivery.write(self.plan, dict(plan, head='0' * 40))
+        with self.assertRaisesRegex(ValueError, 'different host'):
+            delivery.preinstall(self.out)
+        delivery.write(self.plan, plan)
+        path.write_text('other')
+        with self.assertRaisesRegex(ValueError, 'Unexpected preinstalled'):
+            delivery.preinstall(self.out)
+        path.write_text(name)
+        delivery.preinstall(self.out)
+        installed = {file.read_text() for file in (delivery.APP / 'extensions').iterdir()}
+        self.assertEqual(installed, set(delivery.ADDONS) - {'statistics'})
+        self.assertEqual(delivery.read(self.app)['extensions']['roots'], [POLICY['extensionRoot']])
 
     def test_independent_builds_and_feeds(self):
         initial = self.publish_fake('full')
@@ -195,8 +230,9 @@ class DeliveryTests(unittest.TestCase):
         self.commit()
         with self.assertRaisesRegex(ValueError, 'higher build: statistics'):
             delivery.plan('statistics', self.plan)
+        original = delivery.read(self.addon)
         for field in [dict(capabilities={'audio': True}), dict(id='other'), dict(rust={}), dict(entry='../api.ts')]:
-            delivery.write(self.addon, dict(delivery.read(ROOT / self.addon), build=2, **field))
+            delivery.write(self.addon, dict(original, build=2, **field))
             with self.assertRaisesRegex(ValueError, 'Invalid extension manifest'):
                 delivery.plan('statistics', self.plan)
 
@@ -228,4 +264,6 @@ class DeliveryTests(unittest.TestCase):
     def test_workflow_catalog(self):
         workflow = (ROOT / '.github/workflows/nsh-ota.yml').read_text()
         self.assertIn('options: [beta, stable, extensions, ' + ', '.join(delivery.ADDONS) + ']', workflow)
-        self.assertEqual({p.parent.name for p in (ROOT / delivery.ADDON_DIR).glob('*/nsh.json')}, set(delivery.ADDONS))
+        # Detect accidental re-vendoring, including ignored or generated sources staged via git add -f.
+        tracked = delivery.git('-C', str(ROOT), 'ls-files', '--', str(delivery.ADDON_DIR)).splitlines()
+        self.assertFalse([path for path in tracked if Path(path).parent != delivery.ADDON_DIR])

@@ -1,6 +1,7 @@
 import { Blink1Light } from "anser-native";
 import { resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { ColorSwatch } from "nsh/base";
 import type { Blink1Notifications } from "../blink1";
 import { messageFor } from "../api";
 import { Action, Hint, Problem, Section, Toggle } from "./Controls";
@@ -13,6 +14,7 @@ export function LocalBlink1(props: { light: Blink1Notifications }) {
   const saved = light.settings();
   const enabled = signal(saved?.enabled === true);
   const plugin = { id: "blink1", config_schema: JSON.parse(Blink1Light.schema()) };
+  const colors: string[] = plugin.config_schema.properties.color.examples ?? [];
   const draft = channelConfigDraft(() => plugin);
   draft.values.set(Object.fromEntries(Object.entries(saved?.config ?? {}).map(([key, value]) => [key, String(value)])));
   const problem = signal("");
@@ -38,6 +40,15 @@ export function LocalBlink1(props: { light: Blink1Notifications }) {
     <Action kind="quiet" class="self-start" label={t(devices.loading() ? "blink1.scanning" : "blink1.refresh_local")}
       disabled={devices.loading()} onPress={() => devices.refetch()} />
     <Problem message={devices.error() ? messageFor(devices.error()) : ""} />
+    <If when={draft.values().effect !== "off"}>
+      <View class="flex-row flex-wrap gap-2">
+        <Each of={colors} key={color => color}>
+          {color => <ColorSwatch color={color()} accessibilityLabel={color()}
+            class="size-8 rounded-(--radius) border border-input focus-visible:ring-2 focus-visible:ring-ring"
+            onPress={() => draft.values.update(values => ({ ...values, color: color() }))} />}
+        </Each>
+      </View>
+    </If>
     <ChannelConfig draft={draft} guided builtInOnly choices={{ serial: {
       items: devices()?.map(serial => ({ label: serial, value: serial })),
       loading: devices.loading(), failed: !!devices.error(),

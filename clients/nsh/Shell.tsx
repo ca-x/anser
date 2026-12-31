@@ -154,7 +154,10 @@ const sections: {
 ];
 
 export function AnserApp() {
-  const preferences = createPreferences();
+  return appWithPreferences(createPreferences());
+}
+
+export function appWithPreferences(preferences: Preferences) {
   const servers = createServers();
   let restoreWindow = () => {};
   if (desktopAvailable && platform.os !== "web") {

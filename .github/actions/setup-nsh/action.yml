@@ -1,0 +1,51 @@
+name: Build pinned NSH toolchain
+description: Install native dependencies, Rust and the NSH CLI for packaging or signing
+inputs:
+  target:
+    description: Additional rustup target for cross compilation
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
+      with:
+        node-version: 24
+    - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+      with:
+        repository: longbridge/nsh
+        ref: 7b4d3a743925613d6b709ed111032741c7f49383
+        path: .nsh-upstream
+        persist-credentials: false
+    - name: Install Linux build dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y clang llvm libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev \
+          libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libasound2-dev libudev-dev libdbus-1-dev
+    - name: Configure Windows bindgen
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        printf '%s\n' 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
+        echo 'RUST_MIN_STACK=268435456' >> "$GITHUB_ENV"
+    - name: Install Rust for the NSH toolchain
+      env:
+        TARGET: ${{ inputs.target }}
+      shell: bash
+      run: |
+        rustup toolchain install 1.100.0 --profile minimal
+        if [[ -n "$TARGET" ]]; then
+          rustup target add "$TARGET" --toolchain 1.100.0
+        fi
+        echo 'RUSTUP_TOOLCHAIN=1.100.0' >> "$GITHUB_ENV"
+    - name: Build pinned NSH
+      shell: bash
+      run: |
+        set -euo pipefail
+        (
+          cd "$GITHUB_WORKSPACE/.nsh-upstream"
+          cargo build --locked --target-dir target -p nsh-cli
+        )
+        echo "$GITHUB_WORKSPACE/.nsh-upstream/target/debug" >> "$GITHUB_PATH"

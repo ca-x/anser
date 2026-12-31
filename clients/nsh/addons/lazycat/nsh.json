@@ -1,7 +1,0 @@
-{
-  "name": "Anser Lazycat Devices",
-  "id": "io.github.cax.anser.lazycat",
-  "version": "1.0.0",
-  "build": 1,
-  "entry": "Lazycat.tsx"
-}

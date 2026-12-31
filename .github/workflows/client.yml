@@ -2,7 +2,7 @@ name: NSH client
 
 on:
   pull_request:
-    paths: ["clients/nsh/**", "crates/anser-blink1/**", "vendor/blink1rs/**", "anser-plugins/blink1/schema.json", ".github/workflows/client.yml", ".github/actions/setup-macos/**", ".github/scripts/**", ".github/workflows/nsh-ota.yml"]
+    paths: ["clients/nsh/**", "crates/anser-blink1/**", "vendor/blink1rs/**", "anser-plugins/blink1/schema.json", ".github/workflows/client.yml", ".github/actions/setup-macos/**", ".github/actions/setup-nsh/**", ".github/scripts/**", ".github/workflows/nsh-ota.yml"]
   workflow_call:
     inputs:
       delivery:
@@ -28,11 +28,14 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+
 jobs:
-  plan:
+  sign:
     runs-on: ubuntu-24.04
-    outputs:
-      targets: ${{ steps.targets.outputs.targets }}
+    timeout-minutes: 90
     env:
       MODE: ${{ inputs.delivery || 'check' }}
     steps:
@@ -61,116 +64,30 @@ jobs:
             exit 1
           fi
       - run: python3 -m unittest discover -s .github/scripts -p 'test_nsh*.py'
-      - name: Verify offline sources against the pinned official plugin commit
+      - uses: ./.github/actions/setup-nsh
+      - name: Test the standalone host without extensions
+        run: |
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/nsh-ts" typescript@5.9.3
+          nsh check clients/nsh --tsc "$RUNNER_TEMP/nsh-ts/node_modules/.bin/tsc"
+          nsh test clients/nsh
+      - name: Stage pinned official extensions and run their integration suite
         run: |
           git clone --bare --single-branch --branch main --no-tags https://github.com/ca-x/anser-plugins.git "$RUNNER_TEMP/anser-plugins.git"
-          python3 .github/scripts/nsh_plugins.py "$RUNNER_TEMP/anser-plugins.git"
+          python3 .github/scripts/nsh_plugins.py "$RUNNER_TEMP/anser-plugins.git" --materialize
+          nsh check clients/nsh --tsc "$RUNNER_TEMP/nsh-ts/node_modules/.bin/tsc"
+          nsh test clients/nsh
+          git diff --exit-code -- clients/nsh
       - name: Determine compatible delivery
         env:
           ANSER_NSH_TRUST: ${{ vars.ANSER_NSH_TRUST }}
-        run: python3 .github/scripts/nsh_delivery.py plan --mode "$MODE"
-      - id: targets
         run: |
-          targets='[
-            {"runner":"ubuntu-24.04","platform":"linux","arch":"x86_64","target":"wasm32-unknown-unknown"},
-            {"runner":"ubuntu-24.04","platform":"macos","arch":"arm64","target":"aarch64-apple-darwin"},
-            {"runner":"ubuntu-24.04","platform":"macos","arch":"x86_64","target":"x86_64-apple-darwin"},
-            {"runner":"windows-2025","platform":"windows","arch":"x86_64","target":""}
-          ]'
-          if [[ "$MODE" != check && "$MODE" != full ]]; then targets=$(jq '.[0:1]' <<< "$targets"); fi
-          echo "targets=$(jq -c . <<< "$targets")" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: env.MODE != 'check'
-        with:
-          name: nsh-plan
-          path: delivery-plan.json
-          if-no-files-found: error
-
-  package:
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.targets) }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
-    defaults:
-      run:
-        shell: bash
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_INCREMENTAL: "0"
-      MODE: ${{ inputs.delivery || 'check' }}
-      NATIVE: ${{ !inputs.delivery || inputs.delivery == 'check' || inputs.delivery == 'full' }}
-    steps:
-      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
-        with:
-          persist-credentials: false
-      - name: Embed public verification keys before packaging
-        if: env.MODE != 'check'
-        env:
-          ANSER_NSH_TRUST: ${{ vars.ANSER_NSH_TRUST }}
-        run: python .github/scripts/nsh_delivery.py prepare
-      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
-        with:
-          node-version: 24
-      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
-        with:
-          repository: longbridge/nsh
-          ref: 7b4d3a743925613d6b709ed111032741c7f49383
-          path: .nsh-upstream
-          persist-credentials: false
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y clang llvm libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libasound2-dev libudev-dev libdbus-1-dev
-      - name: Configure Windows bindgen
-        if: runner.os == 'Windows'
-        run: |
-          printf '%s\n' 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
-          echo 'RUST_MIN_STACK=268435456' >> "$GITHUB_ENV"
-      - name: Install Rust for the NSH toolchain
-        env:
-          TARGET: ${{ matrix.target }}
-        run: |
-          rustup toolchain install 1.100.0 --profile minimal
-          if [[ -n "$TARGET" ]]; then
-            rustup target add "$TARGET" --toolchain 1.100.0
+          if [[ "$MODE" != check ]]; then
+            python3 .github/scripts/nsh_plugins.py "$RUNNER_TEMP/anser-plugins.git" --verify
           fi
-          echo 'RUSTUP_TOOLCHAIN=1.100.0' >> "$GITHUB_ENV"
-      - name: Test USB light selection and cross-process access
-        if: matrix.platform != 'macos'
-        run: cargo test --locked -p anser-blink1 -p blink1rs --lib
-      - name: Build pinned NSH
-        run: |
-          set -euo pipefail
-          (
-            cd "$GITHUB_WORKSPACE/.nsh-upstream"
-            cargo build --locked --target-dir target -p nsh-cli
-          )
-          echo "$GITHUB_WORKSPACE/.nsh-upstream/target/debug" >> "$GITHUB_PATH"
-      - name: Install TypeScript and browser tests
-        if: matrix.platform == 'linux'
-        run: npm install --ignore-scripts --prefix "$RUNNER_TEMP/nsh-ts" typescript@5.9.3 playwright-core@1.65.1
-      - name: Install matching wasm-bindgen CLI for the NSH web runtime
-        if: matrix.platform == 'linux' && env.NATIVE == 'true'
-        run: cargo install wasm-bindgen-cli --version '=0.2.132' --locked --bin wasm-bindgen --debug
-      - name: Test client before packaging
-        if: matrix.platform == 'linux'
-        run: |
-          set -euo pipefail
-          nsh check clients/nsh --tsc "$RUNNER_TEMP/nsh-ts/node_modules/.bin/tsc"
-          nsh test clients/nsh
-          git diff --exit-code -- clients/nsh/nsh.lock
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        if: matrix.platform == 'linux' && env.MODE != 'check'
-        with:
-          name: nsh-plan
+          python3 .github/scripts/nsh_delivery.py plan --mode "$MODE"
+          if [[ "$MODE" != check ]]; then python3 .github/scripts/nsh_delivery.py prepare; fi
       - name: Sign packages and verify with pinned roots
-        if: matrix.platform == 'linux' && env.MODE != 'check'
+        if: env.MODE != 'check'
         env:
           ANSER_NSH_TRUST: ${{ vars.ANSER_NSH_TRUST }}
           NSH_MANIFEST_KEY: ${{ secrets.NSH_MANIFEST_KEY }}
@@ -180,13 +97,56 @@ jobs:
           NSH_EXTENSION_CERT: ${{ secrets.NSH_EXTENSION_CERT }}
         run: python3 .github/scripts/nsh_delivery.py stage
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: matrix.platform == 'linux' && env.MODE != 'check'
+        if: env.MODE != 'check'
         with:
           name: signed-nsh-feeds
           path: signed-feeds/
           if-no-files-found: error
+
+  package:
+    needs: sign
+    if: ${{ !inputs.delivery || inputs.delivery == 'check' || inputs.delivery == 'full' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, platform: linux, arch: x86_64, target: wasm32-unknown-unknown }
+          - { runner: ubuntu-24.04, platform: macos, arch: arm64, target: aarch64-apple-darwin }
+          - { runner: ubuntu-24.04, platform: macos, arch: x86_64, target: x86_64-apple-darwin }
+          - { runner: windows-2025, platform: windows, arch: x86_64, target: '' }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: inputs.delivery == 'full'
+        with:
+          name: signed-nsh-feeds
+          path: signed-feeds
+      - name: Preinstall independent signed packages in the clean host
+        if: inputs.delivery == 'full'
+        env:
+          ANSER_NSH_TRUST: ${{ vars.ANSER_NSH_TRUST }}
+        run: python .github/scripts/nsh_delivery.py preinstall
+      - uses: ./.github/actions/setup-nsh
+        with:
+          target: ${{ matrix.target }}
+      - name: Test USB light selection and cross-process access
+        if: matrix.platform != 'macos'
+        run: cargo test --locked -p anser-blink1 -p blink1rs --lib
+      - name: Install browser tests
+        if: matrix.platform == 'linux'
+        run: npm install --ignore-scripts --prefix "$RUNNER_TEMP/nsh-ts" playwright-core@1.65.1
+      - name: Install matching wasm-bindgen CLI for the NSH web runtime
+        if: matrix.platform == 'linux'
+        run: cargo install wasm-bindgen-cli --version '=0.2.132' --locked --bin wasm-bindgen --debug
       - name: Package Linux and Web
-        if: matrix.platform == 'linux' && env.NATIVE == 'true'
+        if: matrix.platform == 'linux'
         run: |
           set -euo pipefail
           nsh package clients/nsh --target linux --out "$RUNNER_TEMP/client-linux"
@@ -283,7 +243,6 @@ jobs:
           cp clients/nsh/LICENSE-Kubai.txt "$out/"
           (cd "$out" && 7z a "$GITHUB_WORKSPACE/client-dist/anser-client-windows-x86_64.zip" LICENSE-blink1rs.txt LICENSE-Kubai.txt)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: env.NATIVE == 'true'
         with:
           name: anser-native-client-${{ matrix.platform }}-${{ matrix.arch }}
           path: client-dist/anser-client-*

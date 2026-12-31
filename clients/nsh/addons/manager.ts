@@ -19,7 +19,7 @@ export function createAddons(host?: ShellInfo, runtime = { Extensions, checkForE
   const report = (name: Addon, result?: Status) => status.update(all => ({ ...all, [name]: result }));
 
   async function run(action: "activate" | "install" | "remove", name?: Addon) {
-    if (!host || busy() || (name && !catalog.includes(name))) return;
+    if (busy() || (name && (!host || !catalog.includes(name)))) return;
     busy.set(true);
     if (name) report(name, "working");
     try {
@@ -30,11 +30,12 @@ export function createAddons(host?: ShellInfo, runtime = { Extensions, checkForE
         }
         return;
       }
+      // Web can activate packaged modules but cannot modify the installation.
       const id = addonId(name);
       if (action === "remove") {
         await runtime.Extensions.uninstall(id);
       } else {
-        const url = feed(host, name);
+        const url = host && feed(host, name);
         if (!url) throw new Error("No official feed");
         const item = await runtime.checkForExtension(id, { url });
         if (!item) return report(name, active(name) ? "current" : "unavailable");

@@ -1,7 +1,0 @@
-{
-  "name": "Anser Inbox Statistics",
-  "id": "io.github.cax.anser.statistics",
-  "version": "1.0.0",
-  "build": 1,
-  "entry": "Statistics.ts"
-}

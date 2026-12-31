@@ -108,7 +108,7 @@ function ExtensionPanel(props: { addons: Addons }) {
   const title = (key: Addon) => t(`addons.${key}` as const);
   const remove = async () => {
     const name = selected();
-    if (await confirm(title(name), t(name === "statistics" ? "addons.confirm" : "addons.restore_hint"), t("addons.remove"))) {
+    if (await confirm(title(name), t("addons.confirm"), t("addons.remove"))) {
       addons.remove(name);
     }
   };
@@ -118,8 +118,8 @@ function ExtensionPanel(props: { addons: Addons }) {
       items={catalog.map(value => ({ value, title: title(value) }))}
       onChange={key => { const next = catalog.find(item => item === key); if (next) selected.set(next); }} />
     <Version label={t("addons.version")} value={info() ? `${info()!.version} · ${info()!.build}`
-      : t(selected() === "statistics" ? "addons.absent" : "addons.bundled")} />
-    <Hint>{t(selected() === "statistics" ? "addons.description" : "addons.fallback")}</Hint>
+      : t("addons.absent")} />
+    <If when={selected() === "statistics"}><Hint>{t("addons.description")}</Hint></If>
     <If when={info() && !addons.active(selected()) && !addons.busy()}><Hint>{t("addons.inactive")}</Hint></If>
     <Problem message={status() === "failed" ? t("addons.failed") : ""} />
     <If when={status() === "unavailable"}><Hint>{t("addons.unavailable")}</Hint></If>

@@ -1,7 +1,0 @@
-{
-  "name": "Anser Question Forms",
-  "id": "io.github.cax.anser.questions",
-  "version": "1.0.0",
-  "build": 1,
-  "entry": "Questions.tsx"
-}

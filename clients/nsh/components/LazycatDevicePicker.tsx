@@ -4,7 +4,8 @@ import { Check } from "nsh-icon-kubai";
 import type { AnserApi } from "../api";
 import type { LazycatTarget } from "../contracts";
 import { slot, ui } from "../addons/views";
-import * as lazycat from "../addons/lazycat/Lazycat";
+import { t } from "nsh/i18n";
+import { Hint } from "./Controls";
 
 export function serializeDeviceTarget({ user_id, device_ids }: LazycatTarget) {
   return device_ids.length === 1 ? { user_id, device_id: device_ids[0] } : { user_id, device_ids };
@@ -17,7 +18,8 @@ function Status(props: { online: boolean }) {
   return <View class={props.online ? "size-2 rounded-full bg-success" : "size-2 rounded-full bg-muted-foreground"} />;
 }
 
-const Picker = slot("lazycat", p => p.LazycatDevicePicker, lazycat.LazycatDevicePicker);
+const Picker = slot("lazycat", p => p.LazycatDevicePicker, () =>
+  <Hint>{t("addons.required", { name: t("addons.lazycat") })}</Hint>);
 export function LazycatDevicePicker(props: {
   api: AnserApi;
   accountId?: string;

@@ -8,7 +8,7 @@
 | 服务端 Blink(1) 或懒猫设备的选择界面 | 对应官方扩展 `.nshpkg`，不改变服务端的设备发现逻辑。 |
 | 设备发现、渠道投递、任务或语音引擎的 Rust 实现 | 随服务端编译发布，按插件独立递增版本。HTTP 契约兼容时无需更新客户端。 |
 | 客户端通用 TS/TSX、语言包、主题 | 当前宿主的业务代码 `.nshpkg`（OTA）。 |
-| NSH、Rust、nshm、原生权限、锁文件、扩展 API 或宿主配置 | 完整客户端。Web 为静态产物，修改后重新部署。 |
+| NSH、Rust、nshm、原生权限、原生依赖锁文件、扩展 API 或宿主配置 | 完整客户端。Web 为静态产物，修改后重新部署。 |
 
 `.nshpkg` 不是原生动态库。**本机灯**由 [`LocalBlink1`](../clients/nsh/components/LocalBlink1.tsx) 直接使用客户端的 [`Blink1Light`](../clients/nsh/blink1.ts)，使用内置颜色控件；不向扩展传递本机扫描、保存或播放函数，客户端不引入 Rutis。系统凭据库、配对二维码、托盘、系统主题和音频后端同样编入宿主。
 
@@ -36,14 +36,14 @@
 | `questions` | AI 问题表单和字段交互，提交由宿主负责。 |
 | `player` | 语音播放控件，音频地址、下载、播放和计次保留在宿主。 |
 
-除统计外，七项原有功能都随宿主提供同源内置实现。未安装、卸载或扩展未能加载时仍可使用内置版；只发布扩展不会改变未安装用户的内置版。要更新内置版，另发业务代码包或完整包。不要把可卸载包复制到宿主 `extensions/` 目录。
+完整客户端预装七个独立签名扩展，统计按需安装。原生端可独立更新、卸载。卸载后不再提供对应扩展功能，宿主仍能显示纯文本、编辑通用字段、停止播放。Web 在打包时验签并生成独立模块，更新需重新部署。普通开发构建不含扩展，也无需检出插件仓库即可编译和运行宿主测试。
 
-扩展源码由 [ca-x/anser-plugins](https://github.com/ca-x/anser-plugins) 维护。主仓库 [`clients/nsh/addons`](../clients/nsh/addons) 保留宿主 API、注册表和按 [`plugins.lock`](../clients/nsh/addons/plugins.lock) 锁定的源码快照，用于离线构建、回退和集成测试。ID 为 `io.github.cax.anser.<后缀>`。每项自带 `nsh.json` 和 TS/TSX 入口，默认导出 `activate(api)`，调用 [`api.register`](../clients/nsh/addons/api.ts) 并返回清理函数。宿主每个 VM 只激活一次，注册表校验名称和接口，拒绝重复注册。扩展通过 `import type` 使用类型，运行时由宿主传入主题控件、当前数据和回调。扩展和应用共用运行环境，**不是隔离沙箱**，只签发经过审查的官方代码。
+[ca-x/anser-plugins](https://github.com/ca-x/anser-plugins) 是八项扩展源码及集成测试的唯一来源。主仓库 [`clients/nsh/addons`](../clients/nsh/addons) 只维护接口、注册和加载逻辑，[`plugins.lock`](../clients/nsh/addons/plugins.lock) 只记录审查过的 Git 提交。ID 为 `io.github.cax.anser.<后缀>`。每项自带 `nsh.json` 和 TS/TSX 入口，默认导出 `activate(api)`，调用 [`api.register`](../clients/nsh/addons/api.ts) 并返回清理函数。宿主每个 VM 只激活一次，注册表校验名称和接口，拒绝重复注册。扩展通过 `import type` 使用类型，运行时由宿主传入主题控件、当前数据和回调。扩展和应用共用运行环境，**不是隔离沙箱**，只签发经过审查的官方代码。
 
-### 同步扩展源码
+### 锁定与签发扩展
 
 1. 在 `ca-x/anser-plugins` 修改对应 `addons/<名称>/` 及该项的 `version`、`build`，完成审查后合入 `main`。
-2. 两仓库并排检出，在 `anser` 执行 `python3 .github/scripts/nsh_plugins.py ../anser-plugins --sync`，审查并提交快照与 `plugins.lock`；省略 `--sync` 只做核对。NSH CI 从公开仓库读取指定提交并逐文件比对，拒绝浮动分支和未同步的本地改动。
+2. 两仓库并排检出，在 `anser` 执行 `python3 .github/scripts/nsh_plugins.py ../anser-plugins --pin`，只提交 `plugins.lock`。在一次性检出中使用 `--materialize` 提取锁定源码与集成用例。CI 先测试纯宿主，再运行插件集成测试，签发前逐文件核对锁定提交和清单公钥。每项独立记录源码摘要，源码改变必须提高 build。各平台在不含扩展源码的干净检出中从本次签发产物预装七个 `.nshpkg`，由 NSH 验签。
 3. 在主仓库签发后，从 [插件仓库工作流](https://github.com/ca-x/anser-plugins/actions/workflows/publish.yml) 立即分发，或者等定时同步。主仓库的 `nsh-updates` 是签发记录和业务包源，插件仓库同名分支只发布验签通过的扩展。两边都不需要对方仓库的写令牌。插件仓库验签公钥 `keys/manifest.pub` 和 `ANSER_NSH_TRUST.manifest` 保持一致。
 
 ## 首次启用签名
@@ -80,12 +80,12 @@ GitHub Actions **Variable** `ANSER_NSH_TRUST` 是一个 JSON 对象，三个值�
 | `NSH_OTA_KEY`、`NSH_OTA_CERT` | `ota.secret` 和 `ota.cert`（完整 JSON） |
 | `NSH_EXTENSION_KEY`、`NSH_EXTENSION_CERT` | `extension.secret` 和 `extension.cert`（完整 JSON） |
 
-这些配置不替代 Android 应用签名。CI 固定首发公钥集合的摘要，禁止直接替换变量换根。需要更换根或清单公钥时，先设计旧宿主迁移并审查发布策略，再发布完整客户端。
+证书以 `jq -c .` 生成的紧凑单行 JSON 存入 Secret，避免多行内容触发 GitHub Actions 的输出屏蔽。这些配置不替代 Android 应用签名。CI 固定首发公钥集合的摘要，禁止直接替换变量换根。需要更换根或清单公钥时，先设计旧宿主迁移并审查发布策略，再发布完整客户端。
 
 ## 发布与恢复
 
 - **完整包**：三端 SemVer 一致，使用 `vX.Y.Z` 标签。推送指向 `main` 历史内提交的版本标签触发 [release.yml](../.github/workflows/release.yml)。先按仓库要求完成格式、Clippy、测试和 cargo-deny。CI 构建各平台，签名 GitHub Release 的 `latest.json`，初始化本宿主的稳定版、测试版和八个扩展源。
-- **业务包**：在 `main` 手动运行 [Deliver NSH code or extension](../.github/workflows/nsh-ota.yml)，选 `beta` 或 `stable`。不改变宿主 SemVer，只提高 `clients/nsh/nsh.json` 的 `build`。稳定版同步到测试通道，反向不同步。两通道和完整宿主共用递增序列，例如完整包 42 → beta 43 → stable 44 → 下一完整包 45。切回稳定版不降级。
+- **业务包**：在 `main` 手动运行 [Deliver NSH code or extension](../.github/workflows/nsh-ota.yml)，选 `beta` 或 `stable`。不改变宿主 SemVer，只提高 `clients/nsh/nsh.json` 的 `build`。稳定版同步到测试通道，反向不同步。两通道和完整宿主共用递增序列，例如完整包 43 → beta 44 → stable 45 → 下一完整包 46。切回稳定版不降级。
 - **扩展**：按项维护三段式版本与独立递增 `build`。同一工作流选单项，或选 `extensions` 发布所有更高 build 的扩展。不会替换 GitHub Latest。改动已有扩展源码时必须提高它的 build，即使这次准备发布完整包。
 - **检查**：[发布策略](../.github/scripts/nsh_delivery.py) 从上次完整宿主提交开始比较，非允许列表中的变更按完整包处理。业务包来自 `ca-x/anser` 的 `nsh-updates` 分支 `host-<宿主 build>/<stable|beta>/latest.json`，扩展来自 `ca-x/anser-plugins` 的 `nsh-updates` 分支 `host-<宿主 build>/<扩展后缀>/latest.json`。CI 验包后以单次非强制推送更新清单、签名、包及 `state.json`，保留旧包。若分支已前进，重新规划；若只是推送后创建 Release 失败，重跑失败任务，复用相同产物。
 - **客户端**：先检查完整包，再检查同一宿主的业务包。下载后用户可主动重启，或下次冷启动生效。NSH 检查签名、ID、build、运行时和 API 兼容性。新业务包首帧后正常响应约 10 秒或正常退出即通过试运行；试运行中崩溃等情况在下次启动恢复旧版。客户端提示上次未启动的 build 并暂停对它的自动下载，可手动重试。试运行通过后的业务错误不会自动回滚，修复要发布更高 build。扩展独立试运行，卸载后仍有防降级记录，重新安装可能需要更高 build。

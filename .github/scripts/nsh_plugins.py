@@ -1,54 +1,79 @@
-"""Synchronize or verify the offline NSH snapshot against ca-x/anser-plugins."""
+"""Pin or stage official extensions in a disposable host checkout (never vendor them)."""
 import argparse
 from pathlib import Path
 import re
 import subprocess
 
-from nsh_delivery import ADDONS, ADDON_DIR, PIN, catalog
+from nsh_delivery import ADDONS, ADDON_DIR, APP, PIN, catalog, trust_policy
+
+TESTS = ('Extensions.test.tsx', 'WithExtensions.tsx')
 
 
-def snapshot(repo: Path, sync: bool):
+def sources(repo: Path, *, pin=False, check_key=False):
     def git(*args):
         return subprocess.check_output(['git', '-C', repo, *args])
 
-    source = git('rev-parse', 'HEAD').decode().strip() if sync else PIN.read_text().strip()
+    source = git('rev-parse', 'HEAD').decode().strip() if pin else PIN.read_text().strip()
     if not re.fullmatch('[0-9a-f]{40}', source):
         raise ValueError('Expected a pinned anser-plugins commit')
-    git('merge-base', '--is-ancestor', source, 'HEAD')
+    git('merge-base', '--is-ancestor', source, 'refs/heads/main')
+    if check_key and git('show', source + ':keys/manifest.pub').decode().strip() != trust_policy()['manifest']:
+        raise ValueError('Plugin publisher uses a different manifest key')
     files = {}
-    for record in git('ls-tree', '-rz', source, '--', 'addons').split(b'\0')[:-1]:
+    for record in git('ls-tree', '-rz', source, '--', 'addons', 'tests').split(b'\0')[:-1]:
         meta, path = record.decode().split('\t', 1)
         match = re.fullmatch(r'addons/([a-z0-9]+)/(nsh\.json|[A-Za-z0-9_-]+\.tsx?)', path)
-        if not match or match[1] not in ADDONS or not meta.startswith('100644 blob '):
+        if not meta.startswith('100644 blob ') or not (
+            (match and match[1] in ADDONS) or path in {f'tests/{name}' for name in TESTS}
+        ):
             raise ValueError(f'Unexpected plugin source: {path}')
-        files[ADDON_DIR / match[1] / match[2]] = git('cat-file', 'blob', meta.split()[2])
-    if any(ADDON_DIR / name / 'nsh.json' not in files for name in ADDONS):
-        raise ValueError('Incomplete plugin catalog')
-    if sync:
-        for name in ADDONS:
-            folder = ADDON_DIR / name
-            if folder.is_symlink():
-                raise ValueError('Linked plugin directory')
-            folder.mkdir(exist_ok=True)
-            for old in folder.iterdir():
-                if old.is_symlink():
-                    raise ValueError('Linked plugin file')
-                if old not in files and old.suffix in ('.ts', '.tsx'):
-                    old.unlink()
-        for path, data in files.items():
-            path.write_bytes(data)
+        dest = ADDON_DIR / match[1] / match[2] if match else APP / Path(path).name
+        files[dest] = git('cat-file', 'blob', meta.split()[2])
+    if (any(ADDON_DIR / name / 'nsh.json' not in files for name in ADDONS)
+            or any(APP / name not in files for name in TESTS)):
+        raise ValueError('Incomplete plugin catalog or integration suite')
+    if pin:
         PIN.write_text(source + '\n')
+    return files
+
+
+def materialize(files):
+    # Refuse to merge with stale files, even if they are ignored by Git.
+    if ADDON_DIR.is_symlink() or any(p.is_symlink() or p.exists() for p in (
+        *(ADDON_DIR / name for name in ADDONS), *(APP / name for name in TESTS)
+    )):
+        raise ValueError('Stage plugins only in a clean, disposable checkout')
+    for path, data in files.items():
+        path.parent.mkdir(exist_ok=True)
+        with path.open('xb') as file:
+            file.write(data)
+    verify(files)
+
+
+def verify(files):
     catalog()
     local = {path: path.read_bytes() for name in ADDONS for path in (ADDON_DIR / name).iterdir()
              if path.is_file()}
+    for name in TESTS:
+        path = APP / name
+        if path.is_symlink():
+            raise ValueError('Linked integration entry')
+        local[path] = path.read_bytes()
     if files != local:
-        raise ValueError('NSH snapshot differs from ca-x/anser-plugins at ' + source)
-    print(f'Checked {len(ADDONS)} NSH extensions at ca-x/anser-plugins@{source}')
+        raise ValueError('Staged source differs from pinned anser-plugins commit')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('repo', type=Path, help='Local checkout of ca-x/anser-plugins')
-    parser.add_argument('--sync', action='store_true', help='Replace the vendored snapshot with committed HEAD')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--pin', action='store_true', help='Update only plugins.lock to committed HEAD')
+    mode.add_argument('--materialize', action='store_true', help='Extract pinned files in a temporary checkout')
+    mode.add_argument('--verify', action='store_true', help='Check staged sources before signing')
     args = parser.parse_args()
-    snapshot(args.repo, args.sync)
+    files = sources(args.repo, pin=args.pin, check_key=args.verify)
+    if args.materialize:
+        materialize(files)
+    elif args.verify:
+        verify(files)
+    print(f'{len(ADDONS)} NSH extensions at ca-x/anser-plugins@{PIN.read_text().strip()}')

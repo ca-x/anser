@@ -1,12 +1,12 @@
 import { Speech } from "nsh-extra";
 import type { Format } from "../contracts";
 import { slot, ui } from "../addons/views";
-import * as reader from "../addons/reader/Reader";
-import * as draft from "../addons/draft/Draft";
+import { Text, View } from "nsh";
 
-const Body = slot("reader", p => p.MessageBody, reader.MessageBody);
-const Share = slot("reader", p => p.ShareButton, reader.ShareButton);
-const Tools = slot("draft", p => p.DraftTools, draft.DraftTools);
+const Body = slot("reader", p => p.MessageBody, props =>
+  <View selectable><Text class="text-base leading-7 text-foreground">{props.body}</Text></View>);
+const Share = slot("reader", p => p.ShareButton);
+const Tools = slot("draft", p => p.DraftTools);
 
 export function MessageBody(props: { body: string; format: Format }) {
   return <Body ui={ui} {...props} />;

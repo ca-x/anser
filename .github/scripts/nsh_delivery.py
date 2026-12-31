@@ -72,9 +72,16 @@ def catalog():
     return configs
 
 
-def prepare(policy):
+def source_digest(name):
+    # Hash original bytes, not CI-injected trust settings or NSH caches.
+    files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+             for p in (ADDON_DIR / name).iterdir() if p.is_file()}
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
+def prepare(policy, *, host_only=False):
     # Only in disposable CI checkouts. The paired server cannot set any of these keys.
-    entries = {ADDON_DIR / name: config for name, config in catalog().items()}
+    entries = {} if host_only else {ADDON_DIR / name: config for name, config in catalog().items()}
     entries[APP] = read(APP / 'nsh.json')
     for entry, config in entries.items():
         root = 'otaRoot' if entry == APP else 'extensionRoot'
@@ -85,17 +92,43 @@ def prepare(policy):
         write(entry / 'nsh.json', config)
 
 
+def preinstall(output):
+    # Native/Web jobs receive only signed packages, never the plugin sources or signing keys.
+    release = read(output / 'plan.json')
+    state = release['state']
+    build = read(APP / 'nsh.json')['build']
+    if (release['mode'] != 'full' or state['hostBuild'] != build
+            or release['head'] != git('rev-parse', 'HEAD')):
+        raise ValueError('Signed packages are for a different host')
+    packages = []
+    for name in ADDONS:
+        if name == 'statistics':
+            continue  # Optional, installed from the official feed on demand.
+        folder = output / f'host-{build}' / name
+        entry = state['addons'][name]
+        path = folder / f"{APP_ID}.{name}-{entry['build']}.nshpkg"
+        if (entry['source'] != PIN.read_text().strip() or path.is_symlink()
+                or read(folder / 'latest.json')['package']['sha256'] != hashlib.sha256(path.read_bytes()).hexdigest()):
+            raise ValueError(f'Unexpected preinstalled extension: {name}')
+        packages.append(path)
+    prepare(trust_policy(), host_only=True)
+    destination = APP / 'extensions'
+    destination.mkdir()
+    for path in packages:
+        # nsh package checks the signature, host id and API under the embedded roots.
+        shutil.copyfile(path, destination / path.name)
+
+
 def classify(paths, before, after):
     """Fail closed: a code-only build may not change any other host setting."""
     if {**before, 'build': after['build']} != after:
         return 'full'
     changes = set()
     for path in paths:
-        if path == str(PIN) or path.startswith(('docs/', 'clients/nsh/tests/')) or path.endswith(('.md', '.test.ts', '.test.tsx')):
+        if path.startswith(('docs/', 'clients/nsh/tests/')) or path.endswith(('.md', '.test.ts', '.test.tsx')):
             continue
-        match = re.fullmatch(r'clients/nsh/addons/([a-z0-9]+)/(?:nsh\.json|[\w-]+\.tsx?)', path)
-        if match and match[1] in ADDONS:
-            changes.add(match[1])
+        if path == str(PIN):
+            changes.add('extensions')
         elif path in (f'{APP}/nsh.json', f'{APP}/theme.json') or re.fullmatch(
             r'clients/nsh/(?:locales/[\w-]+\.json|(?:components/|pages/)?[\w-]+\.tsx?)', path
         ):
@@ -180,6 +213,7 @@ def plan(mode, output):
     selected = []
     previous_addons = state['addons'] if parent else {}
     for name, config in addons.items():
+        fingerprint = source_digest(name)
         if parent:
             old = previous_addons[name]
             check_commit(old['commit'], head)
@@ -187,13 +221,13 @@ def plan(mode, output):
             if config['build'] < old['build']:
                 raise ValueError(f'Extension build decreased: {name}')
             if config['build'] == old['build']:
-                if git('diff', '--name-only', old['commit'], head, '--', str(ADDON_DIR / name)):
+                if fingerprint != old['digest']:
                     raise ValueError(f'Changed extension requires a higher build: {name}')
                 if mode != 'full':
                     continue
         if mode in ('full', 'extensions', name):
             selected.append(name)
-            previous_addons[name] = dict(build=config['build'], commit=head, source=source)
+            previous_addons[name] = dict(build=config['build'], commit=head, source=source, digest=fingerprint)
     if mode not in OTA_MODES and not selected:
         raise ValueError('No newer extension builds selected')
     state.update(commit=head, addons=previous_addons)
@@ -267,13 +301,15 @@ def stage(plan_file, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('command', choices=('plan', 'prepare', 'stage'))
+    parser.add_argument('command', choices=('plan', 'prepare', 'stage', 'preinstall'))
     parser.add_argument('--mode', choices=('check', *OTA_MODES, 'extensions', *ADDONS), default='check')
     parser.add_argument('--plan', type=Path, default=Path('delivery-plan.json'))
     parser.add_argument('--out', type=Path, default=Path('signed-feeds'))
     args = parser.parse_args()
     if args.command == 'prepare':
         prepare(trust_policy())
+    elif args.command == 'preinstall':
+        preinstall(args.out)
     elif args.command == 'plan':
         plan(args.mode, args.plan)
     else:

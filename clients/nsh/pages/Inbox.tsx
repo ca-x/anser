@@ -1,6 +1,5 @@
 import type { Addons } from "../addons/manager";
 import { slot, ui } from "../addons/views";
-import * as questions from "../addons/questions/Questions";
 import { MessageBody, DraftTools, ShareButton } from "../components/MessageBody";
 import { Play, Reply } from "nsh-icon-kubai";
 import { t } from "nsh/i18n";
@@ -34,7 +33,8 @@ import {
 import { InboxRecipients } from "../components/InboxRecipients";
 import { operation, paged } from "../state";
 
-const QuestionFields = slot("questions", p => p.QuestionFields, questions.QuestionFields);
+const QuestionFields = slot("questions", p => p.QuestionFields, () =>
+  <Hint>{t("addons.required", { name: t("addons.questions") })}</Hint>);
 
 function sender(item: InboxItem) {
   return item.from_username
