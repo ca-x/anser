@@ -10,7 +10,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: ShintoKosei/macos-cross-action/actions/setup@845666621efb6f2cf168188a1424e96c8bad1c7c # v1.0.1
+    - uses: ShintoKosei/apple-cross-action/actions/setup@75c99e41b35b3e8ba1f0885b0a02afebf6f58c27 # v2.0.1
       id: sdk
       with:
         accept-apple-sdk-license: ${{ inputs.accept-apple-sdk-license }}

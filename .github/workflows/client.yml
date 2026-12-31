@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
         with:
           repository: longbridge/nsh
-          ref: 9b9260cd8ce04e797729e424c6188f79715bce85
+          ref: 7b4d3a743925613d6b709ed111032741c7f49383
           path: .nsh-upstream
           persist-credentials: false
       - name: Install Linux build dependencies

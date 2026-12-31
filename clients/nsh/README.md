@@ -28,13 +28,13 @@ Linux 检测到有效的 Omarchy 配色时，外观菜单会额外显示「Omarc
 
 ## 开发与打包
 
-客户端使用 [NSH 0.11.1](https://github.com/longbridge/nsh/releases/tag/v0.11.1)、`nsh-ui 0.2.0` 和 `nsh-omarchy 0.6.0`。CI 从固定标签对应的提交构建 CLI 和客户端宿主。Linux 开发需要 GTK、WebKitGTK 6.0、GStreamer、GStreamer Base、ALSA 和 libudev 的开发包。打包 Web 还需要 Clang、LLVM 和 Rust 的 `wasm32-unknown-unknown` 目标。
+客户端使用 [NSH 0.12.0](https://github.com/longbridge/nsh/releases/tag/v0.12.0)、[nsh-ui 0.3.0](https://github.com/native-shell/nsh-ui/tree/v0.3.0)、`nsh-icon / Kubai 0.2.6` 和 `nsh-omarchy 0.7.0`。CI 从固定标签对应的提交构建 CLI 和客户端宿主。Linux 开发需要 GTK、WebKitGTK 6.0、GStreamer、GStreamer Base、ALSA 和 libudev 的开发包。打包 Web 还需要 Clang、LLVM 和 Rust 的 `wasm32-unknown-unknown` 目标。
 
 从 Anser 仓库根目录执行以下命令。保留 NSH 源码和 `target` 目录，CLI 会从同一份源码构建宿主。
 
 ```sh
 git init ../nsh-anser
-git -C ../nsh-anser fetch --depth 1 https://github.com/longbridge/nsh.git 9b9260cd8ce04e797729e424c6188f79715bce85
+git -C ../nsh-anser fetch --depth 1 https://github.com/longbridge/nsh.git 7b4d3a743925613d6b709ed111032741c7f49383
 git -C ../nsh-anser checkout --detach FETCH_HEAD
 rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown
 export RUSTUP_TOOLCHAIN=1.100.0
