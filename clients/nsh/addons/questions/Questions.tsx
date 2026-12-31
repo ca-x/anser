@@ -1,9 +1,15 @@
+import type { AnserExtensions, UI } from "../api";
 import { signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
-import { Action, Choice, Field, Hint, Toggle } from "./Controls";
-import type { QuestionSchema, InteractionReply } from "../contracts";
+import type { QuestionSchema } from "../../contracts";
 
-export function QuestionFields(props: { schema: QuestionSchema; busy: boolean; submit: (reply: InteractionReply) => void }) {
+export function QuestionFields(props: {
+  ui: UI;
+  schema: QuestionSchema;
+  busy: boolean;
+  submit: (data: Record<string, unknown>) => void;
+}) {
+  const { Action, Choice, Field, Hint, Toggle } = props.ui;
   const schema = props.schema;
   const keys = Object.keys(schema.properties);
   const state = signal<Record<string, unknown>>({});
@@ -53,6 +59,10 @@ export function QuestionFields(props: { schema: QuestionSchema; busy: boolean; s
         <If when={field.description}><Hint>{field.description}</Hint></If>
       </View>}</If>;
     }}</Each>
-    <Action kind="primary" label={t("inbox.submit_form")} disabled={props.busy || !valid()} onPress={() => props.submit({kind:"form",data:data()})} />
+    <Action kind="primary" label={t("inbox.submit_form")} disabled={props.busy || !valid()} onPress={() => props.submit(data())} />
   </View>;
+}
+
+export default function activate(api: AnserExtensions) {
+  return api.register("questions", { QuestionFields });
 }

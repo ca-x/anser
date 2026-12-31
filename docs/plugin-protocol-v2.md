@@ -2,6 +2,8 @@
 
 从 `v0.12.0` 起，渠道、任务和内容转换共用 [`PluginManifest`](../crates/anser-plugin-api/src/manifest.rs)。清单描述插件能做什么，服务 trait 实现具体行为。**插件是随服务端编译的可信 Rust 代码，不是沙箱脚本。** 插件市场和 Topic 公告只用于发现项目，不会安装、下载执行或启用代码。
 
+客户端的 [NSH 官方扩展](nsh-delivery.md) 只分发 JS/TSX，可通过宿主调用已有的服务端 API。它们不分发 Rust 插件，也不能直接调用 Rutis。桌面客户端的本机 USB 灯不属于渠道插件。
+
 ## 查看当前构建
 
 ```sh

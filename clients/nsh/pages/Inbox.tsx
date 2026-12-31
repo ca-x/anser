@@ -1,5 +1,7 @@
-import { QuestionFields } from "../components/QuestionFields";
-import { MessageBody, DraftTools } from "../components/MessageBody";
+import type { Addons } from "../addons/manager";
+import { slot, ui } from "../addons/views";
+import * as questions from "../addons/questions/Questions";
+import { MessageBody, DraftTools, ShareButton } from "../components/MessageBody";
 import { Play, Reply } from "nsh-icon-kubai";
 import { t } from "nsh/i18n";
 import { Share } from "nsh-extra";
@@ -32,6 +34,8 @@ import {
 import { InboxRecipients } from "../components/InboxRecipients";
 import { operation, paged } from "../state";
 
+const QuestionFields = slot("questions", p => p.QuestionFields, questions.QuestionFields);
+
 function sender(item: InboxItem) {
   return item.from_username
     ? t("inbox.from_user", { username: item.from_username })
@@ -42,6 +46,7 @@ function sender(item: InboxItem) {
 
 export function Inbox(props: {
   state: InboxState;
+  addons: Addons;
   notifications: SystemNotifications;
   onNotificationSettings: () => void;
   sources: { id: number; label: string; state: InboxState }[];
@@ -62,6 +67,7 @@ export function Inbox(props: {
   const pendingCount = computed(() => questions().filter(item => item.interaction_status === "pending").length);
   const unreadRows = computed(() => matches().filter(row => row.read_at == null));
   const visible = computed(() => state.unreadOnly() ? unreadRows() : matches());
+  const statistics = computed(() => props.addons.active("statistics") ? props.addons.summarize(visible()) : undefined);
   const batch = operation();
   const batchIds = computed(() => visible().filter(item => item.read_at == null).slice(0, 100).map(item => item.id));
   const notifications = props.notifications;
@@ -113,6 +119,9 @@ export function Inbox(props: {
             </InputGroupAddon>
           </If>
         </InputGroup>
+        <If when={statistics()}>{counts =>
+          <Hint>{t("addons.summary", { ...counts(), total: visible().length })}</Hint>
+        }</If>
       </View>
       <Problem message={batch.problem()} />
       <If when={!unified() && state.supportsState() && state.unreadOnly() && batchIds().length > 0}>
@@ -242,7 +251,7 @@ export function InboxDetail(props: {
             </If>
             </View>
             <If when={canShare()}>
-              <Action kind="quiet" class="self-start" label={t("inbox.share")} onPress={() => void action.run(async () => {
+              <ShareButton share={() => void action.run(async () => {
                 await Share.show({ text: [message().title, speechBody(message().body, message().audio_path)].filter(Boolean).join("\n\n") });
               })} />
             </If>
@@ -341,7 +350,7 @@ function InteractionControls(props: { api: AnserApi; id: number; status?: string
       }>
         <If when={value().task_id}><Hint>{t("inbox.ai_task")} · {value().task_id?.slice(-8)}</Hint></If>
         <Hint>{t("inbox.interaction_expires", { time: localTime(value().expires_at) })}</Hint>
-        <If when={value().form.jsonforms}>{fields => <QuestionFields schema={fields().schema} busy={action.busy()} submit={submit} />}</If>
+        <If when={value().form.jsonforms}>{fields => <QuestionFields ui={ui} schema={fields().schema} busy={action.busy()} submit={data => submit({ kind: "form", data })} />}</If>
         <Each of={value().form.buttons} key={(button) => button.value}>
           {(button) => <Action label={button().label} disabled={action.busy()}
             onPress={() => submit({ kind: "action", value: button().value })} />}

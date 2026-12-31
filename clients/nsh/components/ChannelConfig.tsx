@@ -5,7 +5,10 @@ import { builtInChannel } from "../channelNames";
 import type { Channel, JsonObject, PluginFeature, PluginChoice, SavedTransformConfig } from "../contracts";
 import { parseObject } from "../forms";
 import { Action, Choice, Field, Hint, Panel, Problem, Toggle } from "./Controls";
-import { ColorPaletteField } from "./ColorPaletteField";
+import { slot, ui as addonUI } from "../addons/views";
+import * as palette from "../addons/palette/Palette";
+
+const ServerPalette = slot("palette", p => p.ColorPaletteField, palette.ColorPaletteField);
 
 type ConfigSchema = Pick<Channel, "id" | "config_schema" | "protocol_version" | "features">;
 
@@ -314,8 +317,10 @@ export function channelConfigDraft(channel: () => ConfigSchema | undefined, save
 export function ChannelConfig(props: {
   draft: ReturnType<typeof channelConfigDraft>;
   guided?: boolean;
+  builtInOnly?: boolean;
   choices?: Record<string, { items?: PluginChoice[]; loading?: boolean; failed?: boolean }>;
 }) {
+  const ColorPaletteField = props.builtInOnly ? palette.ColorPaletteField : ServerPalette;
   const linkError = signal("");
   function write(name: string, value: string) {
     props.draft.values.update((previous) => ({ ...previous, [name]: value }));
@@ -375,7 +380,7 @@ export function ChannelConfig(props: {
                   <If when={remote()?.failed}><Hint>{t("channel_config.options_failed")}</Hint></If>
                   <If when={remote()?.items?.length === 0}><Hint>{t("channel_config.no_options")}</Hint></If>
                   <If when={palette()}>
-                    <ColorPaletteField label={label()} hint={field().hint} examples={property().examples}
+                    <ColorPaletteField ui={addonUI} label={label()} hint={field().hint} examples={property().examples}
                       value={chosen() || String(property().default ?? "#000000")}
                       onChange={(color) => write(field().name, color)} />
                   </If>

@@ -1,0 +1,46 @@
+name: Deliver NSH code or extension
+
+on:
+  workflow_dispatch:
+    inputs:
+      delivery:
+        description: 'Publish from main to the current native host only'
+        required: true
+        default: beta
+        type: choice
+        options: [beta, stable, extensions, statistics, blink1, lazycat, palette, reader, draft, questions, player]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nsh-delivery
+  cancel-in-progress: false
+
+jobs:
+  client:
+    if: github.ref == 'refs/heads/main' && github.repository == 'ca-x/anser'
+    uses: ./.github/workflows/client.yml
+    with:
+      delivery: ${{ inputs.delivery }}
+    secrets:
+      NSH_MANIFEST_KEY: ${{ secrets.NSH_MANIFEST_KEY }}
+      NSH_OTA_KEY: ${{ (inputs.delivery == 'beta' || inputs.delivery == 'stable') && secrets.NSH_OTA_KEY || '' }}
+      NSH_OTA_CERT: ${{ (inputs.delivery == 'beta' || inputs.delivery == 'stable') && secrets.NSH_OTA_CERT || '' }}
+      NSH_EXTENSION_KEY: ${{ (inputs.delivery != 'beta' && inputs.delivery != 'stable') && secrets.NSH_EXTENSION_KEY || '' }}
+      NSH_EXTENSION_CERT: ${{ (inputs.delivery != 'beta' && inputs.delivery != 'stable') && secrets.NSH_EXTENSION_CERT || '' }}
+
+  publish:
+    needs: client
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: signed-nsh-feeds
+          path: signed-feeds
+      - run: bash .github/scripts/publish-feeds.sh

@@ -1,0 +1,7 @@
+{
+  "name": "Anser Voice Player",
+  "id": "io.github.cax.anser.player",
+  "version": "1.0.0",
+  "build": 1,
+  "entry": "Player.tsx"
+}

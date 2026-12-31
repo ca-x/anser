@@ -1,0 +1,280 @@
+"""Prepare Anser's native trust policy and stage signed NSH feeds in CI."""
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+APP = Path('clients/nsh')
+ADDON_DIR = APP / 'addons'
+PIN = ADDON_DIR / 'plugins.lock'
+ADDONS = ('statistics', 'blink1', 'lazycat', 'palette', 'reader', 'draft', 'questions', 'player')
+OTA_MODES = ('full', 'stable', 'beta')
+APP_ID = 'io.github.cax.anser'
+REPO = 'ca-x/anser'
+PLUGINS = 'ca-x/anser-plugins'
+BRANCH = 'nsh-updates'
+ORIGIN = f'refs/remotes/origin/{BRANCH}'
+API = '1.0'
+
+
+def git(*args, **kwargs):
+    return subprocess.check_output(['git', *args], text=True, **kwargs).strip()
+
+
+def read(path):
+    return json.loads(path.read_text(encoding='utf8'))
+
+
+def write(path, value):
+    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + '\n', encoding='utf8')
+
+
+def trust_policy():
+    policy = json.loads(os.environ.get('ANSER_NSH_TRUST') or '{}')
+    if not isinstance(policy, dict) or set(policy) != {'manifest', 'otaRoot', 'extensionRoot'}:
+        raise ValueError('Set ANSER_NSH_TRUST with manifest, otaRoot and extensionRoot public keys')
+    keys = {base64.b64decode(key, validate=True) for key in policy.values()}
+    if len(keys) != 3 or any(len(key) != 32 or not any(key) for key in keys):
+        raise ValueError('Require three distinct NSH public keys')
+    return policy
+
+
+def catalog():
+    if {p.parent.name for p in ADDON_DIR.glob('*/nsh.json')} != set(ADDONS):
+        raise ValueError('Unexpected extension catalog')
+    configs = {}
+    for name in ADDONS:
+        entry = ADDON_DIR / name
+        # These are UI packages, not a place for native crates, binaries or
+        # links to a host source tree. NSH may create its own local cache.
+        if entry.is_symlink() or any(
+            path.is_symlink() or not (
+                (path.is_dir() and path.name == '.nsh') or
+                (path.is_file() and re.fullmatch(r'nsh\.json|[A-Za-z0-9_-]+\.tsx?', path.name))
+            ) for path in entry.iterdir()
+        ):
+            raise ValueError(f'Unexpected extension source: {name}')
+        config = read(entry / 'nsh.json')
+        allowed = {'name', 'id', 'version', 'build', 'entry', 'capabilities'}
+        capabilities = {'speech': True} if name == 'draft' else {}
+        if (config['id'] != f'{APP_ID}.{name}' or set(config) - allowed
+                or config.get('capabilities', {}) != capabilities
+                or not re.fullmatch(r'[A-Za-z0-9_-]+\.tsx?', config['entry'])
+                or not (entry / config['entry']).is_file()):
+            raise ValueError(f'Invalid extension manifest: {name}')
+        configs[name] = config
+    return configs
+
+
+def prepare(policy):
+    # Only in disposable CI checkouts. The paired server cannot set any of these keys.
+    entries = {ADDON_DIR / name: config for name, config in catalog().items()}
+    entries[APP] = read(APP / 'nsh.json')
+    for entry, config in entries.items():
+        root = 'otaRoot' if entry == APP else 'extensionRoot'
+        config['updater'] = dict(github=REPO, publicKey=policy['manifest'],
+                                 packages=dict(roots=[policy[root]], source='runtime'))
+        if entry == APP:
+            config['extensions'] = dict(api=API, roots=[policy['extensionRoot']], source='runtime')
+        write(entry / 'nsh.json', config)
+
+
+def classify(paths, before, after):
+    """Fail closed: a code-only build may not change any other host setting."""
+    if {**before, 'build': after['build']} != after:
+        return 'full'
+    changes = set()
+    for path in paths:
+        if path == str(PIN) or path.startswith(('docs/', 'clients/nsh/tests/')) or path.endswith(('.md', '.test.ts', '.test.tsx')):
+            continue
+        match = re.fullmatch(r'clients/nsh/addons/([a-z0-9]+)/(?:nsh\.json|[\w-]+\.tsx?)', path)
+        if match and match[1] in ADDONS:
+            changes.add(match[1])
+        elif path in (f'{APP}/nsh.json', f'{APP}/theme.json') or re.fullmatch(
+            r'clients/nsh/(?:locales/[\w-]+\.json|(?:components/|pages/)?[\w-]+\.tsx?)', path
+        ):
+            changes.add('ota')
+        else:
+            return 'full'
+    return '+'.join(sorted(changes)) or 'none'
+
+
+def previous():
+    ref = subprocess.run(['git', 'rev-parse', '--verify', '--quiet', ORIGIN],
+                         text=True, stdout=subprocess.PIPE)
+    if ref.returncode == 1:
+        return '', {}
+    ref.check_returncode()
+    return ref.stdout.strip(), json.loads(git('show', f'{ORIGIN}:state.json'))
+
+
+def check_commit(commit, head):
+    if not re.fullmatch('[0-9a-f]{40}', commit):
+        raise ValueError('Invalid delivery commit')
+    git('merge-base', '--is-ancestor', commit, head)
+
+
+def check_build(number):
+    if type(number) is not int or not 0 < number < 2**31:
+        raise ValueError('Invalid build number')
+
+
+def plan(mode, output):
+    app, addons = read(APP / 'nsh.json'), catalog()
+    source = PIN.read_text().strip()
+    if not re.fullmatch('[0-9a-f]{40}', source):
+        raise ValueError('Invalid anser-plugins commit')
+    if app['id'] != APP_ID:
+        raise ValueError('Unexpected app id')
+    for config in (app, *addons.values()):
+        check_build(config['build'])
+        if not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', config['version']):
+            raise ValueError('Invalid release version')
+    parent, state = previous()
+    head = git('rev-parse', 'HEAD')
+    kind = 'full'
+    if parent:
+        host = state['host']
+        check_build(state['hostBuild'])
+        check_build(state['highestBuild'])
+        if state['highestBuild'] < state['hostBuild']:
+            raise ValueError('Invalid build floor')
+        if not re.fullmatch('[0-9a-f]{40}', host):
+            raise ValueError('Invalid host commit')
+        before = json.loads(git('show', f'{host}:{APP}/nsh.json'))
+        if before['build'] != state['hostBuild']:
+            raise ValueError('Invalid host build')
+        paths = git('diff', '--no-renames', '--name-only', '-z', host, head).split('\0')[:-1]
+        kind = classify(paths, before, app)
+    print(f'NSH delivery: {kind} (requested: {mode})')
+    if summary := os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(summary, 'a') as file:
+            print(f'NSH delivery: **{kind}**, requested **{mode}**', file=file)
+    if mode == 'check':
+        return
+    policy = trust_policy()
+    digest = hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()
+    if parent:
+        check_commit(state['commit'], head)
+        if state['trust'] != digest:
+            raise ValueError('Trust policy changed. Plan a separate key migration before signing.')
+    if mode == 'full':
+        if os.environ['GITHUB_REF_NAME'] != 'v' + app['version']:
+            raise ValueError('Full releases require a matching version tag')
+        state.update(host=head, hostBuild=app['build'], trust=digest)
+    elif kind == 'full':
+        raise ValueError('Requires a full native release. Do not publish a package to old hosts.')
+    if mode in OTA_MODES:
+        if app['build'] <= state.get('highestBuild', 0):
+            raise ValueError('Increase app build above all previous native and OTA builds')
+        state['highestBuild'] = app['build']
+
+    # Each extension is a separate rollback domain. Full hosts reissue unchanged
+    # extensions under a new host URL, but cannot change code at the same build.
+    selected = []
+    previous_addons = state['addons'] if parent else {}
+    for name, config in addons.items():
+        if parent:
+            old = previous_addons[name]
+            check_commit(old['commit'], head)
+            check_build(old['build'])
+            if config['build'] < old['build']:
+                raise ValueError(f'Extension build decreased: {name}')
+            if config['build'] == old['build']:
+                if git('diff', '--name-only', old['commit'], head, '--', str(ADDON_DIR / name)):
+                    raise ValueError(f'Changed extension requires a higher build: {name}')
+                if mode != 'full':
+                    continue
+        if mode in ('full', 'extensions', name):
+            selected.append(name)
+            previous_addons[name] = dict(build=config['build'], commit=head, source=source)
+    if mode not in OTA_MODES and not selected:
+        raise ValueError('No newer extension builds selected')
+    state.update(commit=head, addons=previous_addons)
+    write(output, dict(mode=mode, selected=selected, parent=parent, head=head, state=state))
+
+
+def package(entry, name, directory, keys, root):
+    config = read(entry / 'nsh.json')
+    out = directory / name
+    out.mkdir(parents=True)
+    path = out / f"{config['id']}-{config['build']}.nshpkg"
+    extra = ['--extension', '--app', APP] if entry != APP else []
+    subprocess.run(['nsh', 'publish', entry, *extra, '--source-map', 'none', '--strip-debug',
+                    '--cert', keys / f'{root}.cert', '--key', keys / f'{root}.secret', '--out', path], check=True)
+    subprocess.run(['nsh', 'verify', path, '--root', keys / f'{root}.pub'], check=True)
+    repository = REPO if entry == APP else PLUGINS
+    base = f'https://raw.githubusercontent.com/{repository}/{BRANCH}/{directory.name}/{name}'
+    subprocess.run(['nsh', 'update-manifest', '--entry', entry, '--package', path,
+                    '--base-url', base, '--key', keys / 'manifest.secret', '--out', out], check=True)
+    manifest = read(out / 'latest.json')
+    asset = manifest['package']
+    if (asset['url'] != f'{base}/{path.name}' or asset['sha256'] != hashlib.sha256(path.read_bytes()).hexdigest()
+            or manifest['id'] != config['id'] or asset['build'] != config['build']
+            or asset['version'] != config['version'] or not (out / 'latest.json.sig').stat().st_size):
+        raise ValueError('Unexpected NSH manifest')
+
+
+def stage(plan_file, output):
+    release = read(plan_file)
+    mode, state = release['mode'], release['state']
+    policy = trust_policy()
+    directory = output / f"host-{state['hostBuild']}"
+    # Never pass signing credentials to subprocesses as environment variables.
+    secrets = {key: os.environ.pop('NSH_' + key, '').strip() for key in
+               ('MANIFEST_KEY', 'OTA_KEY', 'OTA_CERT', 'EXTENSION_KEY', 'EXTENSION_CERT')}
+    if git('rev-parse', 'HEAD') != release['head']:
+        raise ValueError('Plan is for a different commit')
+    if hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest() != state['trust']:
+        raise ValueError('Trust policy changed after planning')
+    required = ['MANIFEST_KEY']
+    if mode in OTA_MODES:
+        required.extend(['OTA_KEY', 'OTA_CERT'])
+    if release['selected']:
+        required.extend(['EXTENSION_KEY', 'EXTENSION_CERT'])
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory() as temp:
+        keys = Path(temp)
+        for name in required:
+            value = secrets[name]
+            if not value:
+                raise ValueError(f'Missing NSH_{name}')
+            stem, field = name.lower().split('_')
+            (keys / (stem + ('.secret' if field == 'key' else '.cert'))).write_text(value)
+        for root in ('ota', 'extension'):
+            (keys / f'{root}.pub').write_text(policy[root + 'Root'])
+        if mode in OTA_MODES:
+            channel = 'beta' if mode == 'beta' else 'stable'
+            package(APP, channel, directory, keys, 'ota')
+            if channel == 'stable':
+                # Stable supersedes the previous beta. Both refer to the same immutable package.
+                (directory / 'beta').mkdir()
+                for file in ['latest.json', 'latest.json.sig']:
+                    shutil.copyfile(directory / 'stable' / file, directory / 'beta' / file)
+        for name in release['selected']:
+            if name not in ADDONS:
+                raise ValueError('Unknown extension')
+            package(ADDON_DIR / name, name, directory, keys, 'extension')
+    write(output / 'state.json', state)
+    write(output / 'plan.json', release)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('command', choices=('plan', 'prepare', 'stage'))
+    parser.add_argument('--mode', choices=('check', *OTA_MODES, 'extensions', *ADDONS), default='check')
+    parser.add_argument('--plan', type=Path, default=Path('delivery-plan.json'))
+    parser.add_argument('--out', type=Path, default=Path('signed-feeds'))
+    args = parser.parse_args()
+    if args.command == 'prepare':
+        prepare(trust_policy())
+    elif args.command == 'plan':
+        plan(args.mode, args.plan)
+    else:
+        stage(args.plan, args.out)

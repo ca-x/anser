@@ -2,9 +2,23 @@ name: NSH client
 
 on:
   pull_request:
-    paths: ["clients/nsh/**", "crates/anser-blink1/**", "vendor/blink1rs/**", "anser-plugins/blink1/schema.json", ".github/workflows/client.yml", ".github/actions/setup-macos/**", ".github/scripts/nsh-icon.py"]
+    paths: ["clients/nsh/**", "crates/anser-blink1/**", "vendor/blink1rs/**", "anser-plugins/blink1/schema.json", ".github/workflows/client.yml", ".github/actions/setup-macos/**", ".github/scripts/**", ".github/workflows/nsh-ota.yml"]
   workflow_call:
+    inputs:
+      delivery:
+        type: string
+        default: check
     secrets:
+      NSH_MANIFEST_KEY:
+        required: false
+      NSH_OTA_KEY:
+        required: false
+      NSH_OTA_CERT:
+        required: false
+      NSH_EXTENSION_KEY:
+        required: false
+      NSH_EXTENSION_CERT:
+        required: false
       ANDROID_KEYSTORE_BASE64:
         required: false
       ANDROID_KEYSTORE_PASSWORD:
@@ -15,15 +29,69 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      targets: ${{ steps.targets.outputs.targets }}
+    env:
+      MODE: ${{ inputs.delivery || 'check' }}
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify release policy
+        if: env.MODE != 'check'
+        env:
+          MANIFEST: ${{ secrets.NSH_MANIFEST_KEY != '' }}
+          OTA: ${{ secrets.NSH_OTA_KEY != '' && secrets.NSH_OTA_CERT != '' }}
+          EXTENSIONS: ${{ secrets.NSH_EXTENSION_KEY != '' && secrets.NSH_EXTENSION_CERT != '' }}
+        run: |
+          test "$GITHUB_REPOSITORY" = ca-x/anser
+          if [[ "$MODE" == full ]]; then
+            [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]
+            git merge-base --is-ancestor HEAD origin/main
+          else
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main ]]
+          fi
+          if [[ "$MANIFEST" != true ||
+                ( "$MODE" =~ ^(full|stable|beta)$ && "$OTA" != true ) ||
+                ( ! "$MODE" =~ ^(stable|beta)$ && "$EXTENSIONS" != true ) ]]; then
+            echo '::error::Missing NSH signing credentials'
+            exit 1
+          fi
+      - run: python3 -m unittest discover -s .github/scripts -p 'test_nsh*.py'
+      - name: Verify offline sources against the pinned official plugin commit
+        run: |
+          git clone --bare --single-branch --branch main --no-tags https://github.com/ca-x/anser-plugins.git "$RUNNER_TEMP/anser-plugins.git"
+          python3 .github/scripts/nsh_plugins.py "$RUNNER_TEMP/anser-plugins.git"
+      - name: Determine compatible delivery
+        env:
+          ANSER_NSH_TRUST: ${{ vars.ANSER_NSH_TRUST }}
+        run: python3 .github/scripts/nsh_delivery.py plan --mode "$MODE"
+      - id: targets
+        run: |
+          targets='[
+            {"runner":"ubuntu-24.04","platform":"linux","arch":"x86_64","target":"wasm32-unknown-unknown"},
+            {"runner":"ubuntu-24.04","platform":"macos","arch":"arm64","target":"aarch64-apple-darwin"},
+            {"runner":"ubuntu-24.04","platform":"macos","arch":"x86_64","target":"x86_64-apple-darwin"},
+            {"runner":"windows-2025","platform":"windows","arch":"x86_64","target":""}
+          ]'
+          if [[ "$MODE" != check && "$MODE" != full ]]; then targets=$(jq '.[0:1]' <<< "$targets"); fi
+          echo "targets=$(jq -c . <<< "$targets")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: env.MODE != 'check'
+        with:
+          name: nsh-plan
+          path: delivery-plan.json
+          if-no-files-found: error
+
   package:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {runner: ubuntu-24.04, platform: linux, arch: x86_64, target: wasm32-unknown-unknown}
-          - {runner: ubuntu-24.04, platform: macos, arch: arm64, target: aarch64-apple-darwin}
-          - {runner: ubuntu-24.04, platform: macos, arch: x86_64, target: x86_64-apple-darwin}
-          - {runner: windows-2025, platform: windows, arch: x86_64, target: ""}
+        include: ${{ fromJSON(needs.plan.outputs.targets) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     defaults:
@@ -32,10 +100,17 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
+      MODE: ${{ inputs.delivery || 'check' }}
+      NATIVE: ${{ !inputs.delivery || inputs.delivery == 'check' || inputs.delivery == 'full' }}
     steps:
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
         with:
           persist-credentials: false
+      - name: Embed public verification keys before packaging
+        if: env.MODE != 'check'
+        env:
+          ANSER_NSH_TRUST: ${{ vars.ANSER_NSH_TRUST }}
+        run: python .github/scripts/nsh_delivery.py prepare
       - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903
         with:
           node-version: 24
@@ -81,14 +156,39 @@ jobs:
         if: matrix.platform == 'linux'
         run: npm install --ignore-scripts --prefix "$RUNNER_TEMP/nsh-ts" typescript@5.9.3 playwright-core@1.65.1
       - name: Install matching wasm-bindgen CLI for the NSH web runtime
-        if: matrix.platform == 'linux'
+        if: matrix.platform == 'linux' && env.NATIVE == 'true'
         run: cargo install wasm-bindgen-cli --version '=0.2.132' --locked --bin wasm-bindgen --debug
-      - name: Verify and package Linux and Web
+      - name: Test client before packaging
         if: matrix.platform == 'linux'
         run: |
           set -euo pipefail
           nsh check clients/nsh --tsc "$RUNNER_TEMP/nsh-ts/node_modules/.bin/tsc"
           nsh test clients/nsh
+          git diff --exit-code -- clients/nsh/nsh.lock
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: matrix.platform == 'linux' && env.MODE != 'check'
+        with:
+          name: nsh-plan
+      - name: Sign packages and verify with pinned roots
+        if: matrix.platform == 'linux' && env.MODE != 'check'
+        env:
+          ANSER_NSH_TRUST: ${{ vars.ANSER_NSH_TRUST }}
+          NSH_MANIFEST_KEY: ${{ secrets.NSH_MANIFEST_KEY }}
+          NSH_OTA_KEY: ${{ secrets.NSH_OTA_KEY }}
+          NSH_OTA_CERT: ${{ secrets.NSH_OTA_CERT }}
+          NSH_EXTENSION_KEY: ${{ secrets.NSH_EXTENSION_KEY }}
+          NSH_EXTENSION_CERT: ${{ secrets.NSH_EXTENSION_CERT }}
+        run: python3 .github/scripts/nsh_delivery.py stage
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.platform == 'linux' && env.MODE != 'check'
+        with:
+          name: signed-nsh-feeds
+          path: signed-feeds/
+          if-no-files-found: error
+      - name: Package Linux and Web
+        if: matrix.platform == 'linux' && env.NATIVE == 'true'
+        run: |
+          set -euo pipefail
           nsh package clients/nsh --target linux --out "$RUNNER_TEMP/client-linux"
           nsh package clients/nsh --target web --out "$RUNNER_TEMP/client-web"
           mkdir -p client-dist
@@ -183,6 +283,7 @@ jobs:
           cp clients/nsh/LICENSE-Kubai.txt "$out/"
           (cd "$out" && 7z a "$GITHUB_WORKSPACE/client-dist/anser-client-windows-x86_64.zip" LICENSE-blink1rs.txt LICENSE-Kubai.txt)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: env.NATIVE == 'true'
         with:
           name: anser-native-client-${{ matrix.platform }}-${{ matrix.arch }}
           path: client-dist/anser-client-*

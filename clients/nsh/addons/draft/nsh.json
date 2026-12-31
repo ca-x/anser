@@ -1,0 +1,10 @@
+{
+  "name": "Anser Draft Tools",
+  "id": "io.github.cax.anser.draft",
+  "version": "1.0.0",
+  "build": 1,
+  "entry": "Draft.tsx",
+  "capabilities": {
+    "speech": true
+  }
+}

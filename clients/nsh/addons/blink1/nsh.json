@@ -1,0 +1,7 @@
+{
+  "name": "Anser Blink(1) Server Devices",
+  "id": "io.github.cax.anser.blink1",
+  "version": "1.0.0",
+  "build": 1,
+  "entry": "Blink1.tsx"
+}

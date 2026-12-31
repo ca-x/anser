@@ -463,7 +463,7 @@ test("continues receiving speech from a connected server in another workspace", 
   await app.waitUntil(() => app.requests().some((request) => request.url.startsWith(other + "/v1/inbox")));
   sent = true;
   await app.waitFor("Background server voice");
-  expect(app.audio().some((call) => call.command === "open" && call.src === origin + speechPath)).toBe(true);
+  await app.waitUntil(() => app.audio().some((call) => call.command === "open" && call.src === origin + speechPath));
   await app.press("收件箱 (1)");
   await app.waitFor("Other server");
   await app.press("所有已连接服务器");
@@ -2508,14 +2508,21 @@ test("hands only newly received, same-server voice notifications to playback", a
 });
 
 test("desktop inbox light settings are local and independent of system notifications", async () => {
+  let scans = 0;
   const app = await open("./App.tsx", {
     platform: "linux", locale: "zh-CN", width: 1000, height: 1100,
     storage: chinesePreferences, network: baseNetwork(),
+    modules: { "anser-native": { "Blink1Light.devices": () => { scans++; return ["LOCAL-USB"]; } } },
   });
   await login(app);
   await app.press("role:button[收件箱]");
   await app.press("通知已关闭");
   await app.waitFor("本机 blink(1) 指示灯");
+  await app.waitFor("刷新本机 USB 设备");
+  expect(app.shows("刷新服务器 USB 设备")).toBe(false);
+  expect(scans).toBe(1);
+  await app.press("刷新本机 USB 设备");
+  await app.waitUntil(() => scans === 2);
   await app.press("role:switch[收到新收件箱通知时启用灯效]");
   await app.press("label:#29C97E");
   await app.type("label:持续时长（毫秒）", "1700");

@@ -9,6 +9,8 @@ import {
 } from "nsh";
 import { setLocale } from "nsh/i18n";
 import type { JsonObject } from "./contracts";
+import type { UpdateChannel } from "./delivery";
+import { createAddons } from "./addons/manager";
 import { createUpdates } from "./components/Updates";
 import { SystemTheme } from "anser-native";
 
@@ -20,6 +22,7 @@ type Settings = {
   language: Language;
   appearance: Appearance;
   autoUpdate?: boolean;
+  channel?: UpdateChannel;
   skippedVersion?: string;
   sidebarCollapsed?: boolean;
   closeBehavior?: "tray";
@@ -41,10 +44,11 @@ function parseSettings(raw: string | null, omarchyAvailable: boolean): Settings 
   try {
     const value: unknown = JSON.parse(raw);
     if (typeof value !== "object" || value === null) return undefined;
-    const { language, appearance, autoUpdate, skippedVersion, sidebarCollapsed, closeBehavior, systemNotifications, notificationPreview, muted, speechAutoplay, blink1 } = value as Partial<Settings>;
+    const { language, appearance, autoUpdate, channel, skippedVersion, sidebarCollapsed, closeBehavior, systemNotifications, notificationPreview, muted, speechAutoplay, blink1 } = value as Partial<Settings>;
     return {
       language: language === "en" || language === "zh-CN" ? language : "system",
       appearance: resolveAppearance(appearance, omarchyAvailable),
+      ...(channel === "beta" ? { channel } : {}),
       ...(autoUpdate === true ? { autoUpdate: true } : {}),
       ...(typeof skippedVersion === "string" ? { skippedVersion } : {}),
       ...(sidebarCollapsed === true ? { sidebarCollapsed: true } : {}),
@@ -120,12 +124,19 @@ export function createPreferences() {
     );
   }
 
+  const channel = () => settings().channel ?? "stable";
+  const updates = createUpdates(channel);
   return {
     settings,
     ready,
     saved,
     omarchyAvailable,
-    updates: createUpdates(),
+    updates, channel,
+    addons: createAddons(updates.supported ? updates.host : undefined),
+    changeChannel(value: string | null) {
+      if (updates.phase() !== "idle" || !updates.supported || (value !== "stable" && value !== "beta") || channel() === value) return;
+      update({ ...settings(), channel: value, skippedVersion: undefined });
+    },
     automatic(enabled: boolean) { update({ ...settings(), autoUpdate: enabled || undefined }); },
     skipVersion(version?: string) { update({ ...settings(), skippedVersion: version }); },
     muted: (origin: string) => settings().muted?.includes(origin) ?? false,

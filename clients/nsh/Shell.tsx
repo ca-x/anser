@@ -1,3 +1,4 @@
+import { AddonContext } from "./addons/registry";
 import { TabsTrigger } from "nsh-ui";
 import { UpdateDialog } from "./components/Updates";
 import { t } from "nsh/i18n";
@@ -408,6 +409,7 @@ export function AnserApp() {
   }
 
   return (
+    <AddonContext.Provider value={preferences.addons.registry}>
     <View class="flex-1 bg-background" testID="app-background">
       {platform.os === "web" && <Head title={t("workspace.anser")} />}
       <Each of={sessions()} key={(connection) => connection.id}>
@@ -455,6 +457,7 @@ export function AnserApp() {
         </If>
       </If>
     </View>
+    </AddonContext.Provider>
   );
 }
 
@@ -1020,7 +1023,7 @@ function Workspace(props: {
               }
               case "inbox":
                 return <If when={inbox()}>{(state) =>
-                  <Inbox state={state()} notifications={props.notifications}
+                  <Inbox state={state()} notifications={props.notifications} addons={props.preferences.addons}
                     onNotificationSettings={() => open({ name: "notifications" })}
                     sources={props.sessions.flatMap(connection => {
                       const current = connection.inbox();

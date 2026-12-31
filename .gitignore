@@ -34,3 +34,8 @@ rustc-ice-*.txt
 node_modules/
 dist/
 .nsh/
+
+# NSH release signing material and generated packages
+*.secret
+*.nshpkg
+__pycache__/

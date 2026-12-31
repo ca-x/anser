@@ -1,14 +1,15 @@
 import { Blink1Light } from "anser-native";
-import { signal, View } from "nsh";
+import { resource, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import type { Blink1Notifications } from "../blink1";
 import { messageFor } from "../api";
 import { Action, Hint, Problem, Section, Toggle } from "./Controls";
-import { channelConfigDraft } from "./ChannelConfig";
-import { Blink1Fields } from "./Blink1Fields";
+import { ChannelConfig, channelConfigDraft } from "./ChannelConfig";
 
 export function LocalBlink1(props: { light: Blink1Notifications }) {
   const light = props.light;
+  // Local USB discovery and settings stay in the client, even with server extensions installed.
+  const devices = resource(true, () => light.devices());
   const saved = light.settings();
   const enabled = signal(saved?.enabled === true);
   const plugin = { id: "blink1", config_schema: JSON.parse(Blink1Light.schema()) };
@@ -34,7 +35,13 @@ export function LocalBlink1(props: { light: Blink1Notifications }) {
 
   return <Section title={t("blink1.local_light")}>
     <Toggle label={t("blink1.on_new_message")} checked={enabled()} onChange={enabled.set} />
-    <Blink1Fields draft={draft} scan={light.devices} refreshLabel={t("blink1.refresh_local")} />
+    <Action kind="quiet" class="self-start" label={t(devices.loading() ? "blink1.scanning" : "blink1.refresh_local")}
+      disabled={devices.loading()} onPress={() => devices.refetch()} />
+    <Problem message={devices.error() ? messageFor(devices.error()) : ""} />
+    <ChannelConfig draft={draft} guided builtInOnly choices={{ serial: {
+      items: devices()?.map(serial => ({ label: serial, value: serial })),
+      loading: devices.loading(), failed: !!devices.error(),
+    } }} />
     <View class="flex-row flex-wrap gap-2">
       <Action label={t("blink1.save")} kind="primary" onPress={() => void apply("save")} />
       <Action label={t("blink1.test")} disabled={light.busy()} onPress={() => void apply("test")} />

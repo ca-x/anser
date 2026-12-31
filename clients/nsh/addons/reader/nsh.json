@@ -1,0 +1,7 @@
+{
+  "name": "Anser Message Reader",
+  "id": "io.github.cax.anser.reader",
+  "version": "1.0.0",
+  "build": 1,
+  "entry": "Reader.tsx"
+}
