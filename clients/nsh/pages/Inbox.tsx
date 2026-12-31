@@ -7,7 +7,7 @@ import { Input, InputGroup, InputGroupAddon, InputGroupButton, TabsTrigger } fro
 import { messageFor, type AnserApi } from "../api";
 import type { Format, InboxInteraction, InboxItem, InteractionReply } from "../contracts";
 import { canPlaySpeech, speechBody, type SpeechPlayback } from "../components/Speech";
-import type { InboxState, SystemNotifications } from "../inbox";
+import { filterInbox, type InboxState, type SystemNotifications } from "../inbox";
 import {
   Action,
   Choice,
@@ -43,12 +43,24 @@ export function Inbox(props: {
   state: InboxState;
   notifications: SystemNotifications;
   onNotificationSettings: () => void;
-  onOpen: (id: number) => void;
+  sources: { id: number; label: string; state: InboxState }[];
+  onOpen: (id: number, server?: number) => void;
   onSend: () => void;
 }) {
   const state = props.state;
+  const all = signal(false);
+  const unified = () => props.sources.length > 1 && all();
+  type Row = InboxItem & { source?: number; serverLabel?: string };
+  const matches = computed<Row[]>(() => {
+    if (!unified()) return state.matches();
+    const rows = props.sources.flatMap(source => source.state.items().map(item => ({ ...item, source: source.id, serverLabel: source.label })));
+    rows.sort((a, b) => b.created_at - a.created_at || b.id - a.id);
+    return filterInbox(rows, state.folder(), state.search());
+  });
+  const unreadRows = computed(() => matches().filter(row => row.read_at == null));
+  const visible = computed(() => state.unreadOnly() ? unreadRows() : matches());
   const batch = operation();
-  const batchIds = computed(() => state.visible().filter(item => item.read_at == null).slice(0, 100).map(item => item.id));
+  const batchIds = computed(() => visible().filter(item => item.read_at == null).slice(0, 100).map(item => item.id));
   const notifications = props.notifications;
   const notificationLabel = () => {
     const serviceUnavailable = notifications.enabled() &&
@@ -67,7 +79,7 @@ export function Inbox(props: {
           <FilterGroup label={t("common.inbox")} value={state.folder()}
             onChange={(value) => state.folder.set(value)}>
             <TabsTrigger value="all" testID="filter-all">{t("common.all")}</TabsTrigger>
-            <TabsTrigger value="unread" testID="filter-only" count={String(state.matchedUnread().length)}>{t("inbox.unread")}</TabsTrigger>
+            <TabsTrigger value="unread" testID="filter-only" count={String(unreadRows().length)}>{t("inbox.unread")}</TabsTrigger>
             <If when={state.supportsState()}>
               <TabsTrigger value="starred" testID="filter-starred">{t("inbox.starred")}</TabsTrigger>
               <TabsTrigger value="archived" testID="filter-archived">{t("inbox.archive_folder")}</TabsTrigger>
@@ -75,9 +87,12 @@ export function Inbox(props: {
           </FilterGroup>
           <View class="flex-row items-center">
             <Action label={notificationLabel()} kind="quiet" onPress={props.onNotificationSettings} />
-            <RefreshAction onPress={state.reload} loading={state.loading()} />
+            <RefreshAction onPress={() => { if (unified()) props.sources.forEach(s => void s.state.reload()); else void state.reload(); }} loading={state.loading()} />
           </View>
         </View>
+        <If when={props.sources.length > 1}>
+          <Toggle label={t("inbox.all_servers")} checked={unified()} onChange={value => all.set(value)} />
+        </If>
         <InputGroup size="lg" class="min-h-12 bg-card">
           <InputGroupAddon><Icon icon={Search} class="text-muted-foreground" /></InputGroupAddon>
           <Input testID="inbox-search" accessibilityLabel={t("inbox.search")} placeholder={t("inbox.search")}
@@ -91,22 +106,22 @@ export function Inbox(props: {
         </InputGroup>
       </View>
       <Problem message={batch.problem()} />
-      <If when={state.supportsState() && state.unreadOnly() && batchIds().length > 0}>
+      <If when={!unified() && state.supportsState() && state.unreadOnly() && batchIds().length > 0}>
         <Action kind="quiet" class="self-start" label={t("inbox.read_batch", { count: batchIds().length })}
           disabled={batch.busy()} onPress={() => void batch.run(() => state.patch(batchIds(), { read: true }))} />
       </If>
       <ReadState
         loading={state.loading()}
         problem={state.problem()}
-        empty={!state.visible().length}
+        empty={!visible().length}
         emptyLabel={t(state.search().trim() ? "inbox.no_match" : state.unreadOnly() ? "inbox.no_unread" : state.folder() === "all" ? "inbox.no_incoming_notifications" : "inbox.empty_folder")}
-        action={<If when={state.unreadOnly() && state.matches().length > 0}>
+        action={<If when={state.unreadOnly() && matches().length > 0}>
           <Action kind="quiet" label={t("inbox.show_all")} onPress={() => state.folder.set("all")} />
         </If>}
       />
-      <If when={state.visible().length > 0}>
+      <If when={visible().length > 0}>
         <View class="rounded-(--radius) border border-border bg-card">
-          <List viewport="parent" each={state.visible()} estimatedItemSize={72} keyExtractor={(item) => String(item.id)}>
+          <List viewport="parent" each={visible()} estimatedItemSize={72} keyExtractor={(item) => `${item.source ?? "local"}:${item.id}`}>
             {(item, index) => {
               const title = () => canPlaySpeech(item().audio_path)
                 ? item().title.trim() || t("speech.notification")
@@ -115,16 +130,16 @@ export function Inbox(props: {
               return (
                 <MessageRow
                   title={title()}
-                  subtitle={[item().pinned ? t("inbox.pin") : "", item().starred ? t("inbox.starred") : "", sender(item())].filter(Boolean).join(" · ")}
+                  subtitle={[item().serverLabel, item().pinned ? t("inbox.pin") : "", item().starred ? t("inbox.starred") : "", sender(item())].filter(Boolean).join(" · ")}
                   time={listTime(item().created_at)}
                   unread={unread()}
-                  divider={index() < state.visible().length - 1}
-                  testID={`inbox-item-${item().id}`}
+                  divider={index() < visible().length - 1}
+                  testID={`inbox-item-${item().source ? `${item().source}-` : ""}${item().id}`}
                   accessibilityLabel={[
                     t("inbox.open_message", { title: title() }), unread() ? t("inbox.unread") : "",
-                    sender(item()), localTime(item().created_at),
+                    item().serverLabel, sender(item()), localTime(item().created_at),
                   ].filter(Boolean).join(" · ")}
-                  onPress={() => props.onOpen(item().id)}
+                  onPress={() => props.onOpen(item().id, item().source)}
                   status={<If when={unread()}>
                     <View class="rounded-full bg-accent px-2 py-0.5">
                       <Text class="text-xs font-semibold text-accent-foreground">{t("inbox.unread")}</Text>

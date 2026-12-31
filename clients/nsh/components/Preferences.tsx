@@ -72,6 +72,8 @@ export function PreferenceControls(props: { preferences: Preferences }) {
 }
 
 export function NotificationControls(props: {
+  preferences: Preferences;
+  origin: string;
   notifications: SystemNotifications;
   speech: SpeechPlayback;
 }) {
@@ -86,6 +88,12 @@ export function NotificationControls(props: {
           onChange={system.changeNative}
           disabled={system.checkingPermission()}
         />
+        <Toggle label={t("inbox.mute_server")} checked={props.preferences.muted(props.origin)}
+          onChange={(quiet) => {
+            props.preferences.mute(props.origin, quiet);
+            if (quiet) props.speech.forget(props.origin);
+          }} />
+        <Hint>{props.origin}</Hint>
         <Toggle
           label={t("speech.autoplay")}
           checked={props.speech.auto()}

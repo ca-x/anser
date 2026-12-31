@@ -327,7 +327,7 @@ export function AnserApp() {
       {platform.os === "web" && <Head title={t("workspace.anser")} />}
       <Each of={sessions()} key={(connection) => connection.id}>
         {(connection) => <If when={!connection().expired()}>
-          <InboxConnection session={connection()} speech={speech} notifications={notifications} />
+          <InboxConnection preferences={preferences} session={connection()} speech={speech} notifications={notifications} />
         </If>}
       </Each>
       <SpeechPlayer state={speech} />
@@ -372,6 +372,7 @@ export function AnserApp() {
 }
 
 function InboxConnection(props: {
+  preferences: Preferences;
   session: Session;
   speech: SpeechPlayback;
   notifications: SystemNotifications;
@@ -380,6 +381,7 @@ function InboxConnection(props: {
   if (!session.user) return null;
   const { origin } = session.api;
   const inbox = inboxState(session.api, (items) => {
+    if (!props.preferences.ready() || props.preferences.muted(origin)) return;
     const queued = speech.received(origin, items);
     notifications.received(session.id, items, queued);
   }, notifications, session.id);
@@ -828,7 +830,7 @@ function Workspace(props: {
                       </FilterGroup>
                     </Scroll>
                     <If when={preferenceTab() === "general"}><PreferenceControls preferences={props.preferences} /></If>
-                    <If when={preferenceTab() === "notifications"}><NotificationControls notifications={props.notifications} speech={speech} /></If>
+                    <If when={preferenceTab() === "notifications"}><NotificationControls preferences={props.preferences} origin={api.origin} notifications={props.notifications} speech={speech} /></If>
                     <If when={preferenceTab() === "servers"}><ServerProfiles servers={props.servers} active={props.session.expired() ? undefined : api.origin} isConnected={isConnected} onChoose={selectServer} onConnect={selectServer} /></If>
                     <If when={globalAdmin() && preferenceTab() === "proxy"}>
                       <ProxyProfiles api={api} revision={proxyRevision()} onOpen={(profile) => open({ name: "proxy-editor", profile })} onCreate={() => open({ name: "proxy-editor" })} />
@@ -838,7 +840,7 @@ function Workspace(props: {
                 );
               case "notifications":
                 return <WorkspacePage title={t("inbox.notification_settings")} back={back}>
-                  <NotificationControls notifications={props.notifications} speech={speech} />
+                  <NotificationControls preferences={props.preferences} origin={api.origin} notifications={props.notifications} speech={speech} />
                 </WorkspacePage>;
               case "more":
                 return <WorkspacePage title={t("shell.more")}>
@@ -923,7 +925,17 @@ function Workspace(props: {
                 return <If when={inbox()}>{(state) =>
                   <Inbox state={state()} notifications={props.notifications}
                     onNotificationSettings={() => open({ name: "notifications" })}
-                    onOpen={(id) => open({ name: "inbox-detail", id })}
+                    sources={props.sessions.flatMap(connection => {
+                      const current = connection.inbox();
+                      return !connection.expired() && current ? [{ id: connection.id, label: props.servers.label(connection.api.origin), state: current }] : [];
+                    })}
+                    onOpen={(id, server) => {
+                      if (server === undefined || server === props.session.id) return open({ name: "inbox-detail", id });
+                      const connection = props.sessions.find(s => s.id === server && !s.expired());
+                      if (!connection?.inbox()?.items().some(item => item.id === id)) return;
+                      props.inboxRoute.set({ server, id });
+                      props.onSwitch(connection.api.origin);
+                    }}
                     onSend={() => open({ name: "inbox-send" })} />
                 }</If>;
               case "inbox-detail":

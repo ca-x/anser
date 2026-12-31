@@ -26,7 +26,7 @@ const playbackTimeout = 600_000;
 type LinuxFallback = { abort: AbortController; player?: LinuxAudio };
 
 type Recording = { origin: string; url: string; title: string; autoplay: boolean };
-type Playback = Recording & { sequence: number; phase: "loading" | "playing" };
+type Playback = Recording & { sequence: number; phase: "loading" | "playing" | "paused" };
 
 async function readSpeech(url: string, signal: AbortSignal) {
   const response = await fetch(url, { signal, redirect: "error" });
@@ -66,6 +66,10 @@ export function speechPlayback(preferences: Preferences) {
   const failure = signal<Recording | undefined>(undefined);
   const auto = () => preferences.settings().speechAutoplay !== false;
   const pending: Recording[] = [];
+  const queuedCount = signal(0);
+  const rate = signal(1);
+  const elapsed = signal("");
+  const controls = signal(false);
   let sequence = 0;
   let player: AudioPlayer | undefined;
   let fallback: LinuxFallback | undefined;
@@ -81,12 +85,16 @@ export function speechPlayback(preferences: Preferences) {
     if (current?.sequence !== id) return;
     clearTimeout(timer);
     timer = setTimeout(() => finish(id, true), playbackTimeout);
+    controls.set(!fallback);
     active.set({ ...current, phase: "playing" });
   }
 
   function start(next?: Recording) {
     clearTimeout(timer);
     const id = ++sequence;
+    queuedCount.set(pending.length);
+    elapsed.set("");
+    controls.set(false);
     active.set(next ? { ...next, sequence: id, phase: "loading" } : undefined);
     player?.dispose();
     player = undefined;
@@ -106,6 +114,8 @@ export function speechPlayback(preferences: Preferences) {
       }
       const state: LinuxFallback = { abort: new AbortController() };
       fallback = state;
+      controls.set(false);
+      elapsed.set("");
       player?.dispose();
       player = undefined;
       const current = active();
@@ -125,6 +135,12 @@ export function speechPlayback(preferences: Preferences) {
     try {
       const audio = new AudioPlayer(url);
       player = audio;
+      audio.rate = rate();
+      audio.on("progress", ({ currentTime, duration }) => {
+        if (sequence !== id || fallback) return;
+        const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+        elapsed.set(clock(currentTime) + (Number.isFinite(duration) ? ` / ${clock(duration)}` : ""));
+      });
       audio.on("end", () => { if (!fallback) finish(id); });
       audio.on("error", failed);
       void audio.play().then(() => {
@@ -160,7 +176,28 @@ export function speechPlayback(preferences: Preferences) {
 
   cleanup(stop);
   return {
-    active,
+    active, controls, queuedCount, rate, elapsed,
+    next() { if (pending.length) start(pending.shift()); },
+    cycleRate() {
+      if (!player || fallback) return;
+      const value = rate() >= 2 ? 1 : rate() + 0.25;
+      player.rate = value;
+      rate.set(value);
+    },
+    toggle() {
+      const current = active();
+      if (!player || !current || fallback || current.phase === "loading") return;
+      clearTimeout(timer);
+      if (current.phase === "playing") {
+        player.pause();
+        active.set({ ...current, phase: "paused" });
+      } else {
+        const id = current.sequence;
+        active.set({ ...current, phase: "loading" });
+        timer = setTimeout(() => finish(id, true), loadTimeout);
+        void player.play().then(() => { if (!fallback) playing(id); }, () => { if (!fallback) finish(id, true); });
+      }
+    },
     auto,
     failure,
     dismiss: () => failure.set(undefined),
@@ -175,6 +212,7 @@ export function speechPlayback(preferences: Preferences) {
       for (let index = pending.length - 1; index >= 0; index--) {
         if (pending[index].origin === origin) pending.splice(index, 1);
       }
+      queuedCount.set(pending.length);
       if (failure()?.origin === origin) failure.set(undefined);
       if (active()?.origin === origin) start(pending.shift());
     },
@@ -182,6 +220,7 @@ export function speechPlayback(preferences: Preferences) {
       preferences.changeSpeechAutoplay(enabled);
       if (enabled) return;
       pending.length = 0;
+      queuedCount.set(0);
       if (active()?.autoplay) start();
     },
     received(origin: string, items: InboxItem[]): ReadonlySet<number> {
@@ -194,6 +233,7 @@ export function speechPlayback(preferences: Preferences) {
         pending.push(next);
         queued.add(item.id);
       }
+      queuedCount.set(pending.length);
       if (!active() && pending.length) start(pending.shift());
       return queued;
     },
@@ -217,12 +257,21 @@ export function SpeechPlayer(props: { state: SpeechPlayback }) {
   return <>
     <Each of={active()} key={(playback) => playback.sequence}>
       {(playback) => (
-        <View class="flex-row items-center gap-2 border-b border-border bg-card px-4 py-1.5" testID={playback().phase === "playing" ? "speech-playing" : "speech-loading"}>
-          <View class="min-w-0 flex-1">
-            <Text class="text-xs text-muted-foreground">{t(playback().phase === "playing" ? "speech.playing" : "speech.loading")}</Text>
+        <View class="gap-1 border-b border-border bg-card px-4 py-1.5 md:flex-row md:items-center" testID={`speech-${playback().phase}`}>
+          <View class="min-w-0 md:flex-1">
+            <Text class="text-xs text-muted-foreground">{t(playback().phase === "paused" ? "speech.paused" : playback().phase === "playing" ? "speech.playing" : "speech.loading")} {state.elapsed()}</Text>
             <Text class="line-clamp-1 text-sm font-semibold text-foreground">{playback().title || t("speech.notification")}</Text>
           </View>
-          <Action label={t("speech.stop")} kind="quiet" onPress={state.stop} />
+          <View class="flex-row flex-wrap items-center gap-1">
+            <If when={state.controls()}>
+              <Action label={t(playback().phase === "paused" ? "speech.resume" : "speech.pause")} kind="quiet" disabled={playback().phase === "loading"} onPress={state.toggle} />
+              <Action label={`${state.rate()}×`} kind="quiet" onPress={state.cycleRate} />
+            </If>
+            <If when={state.queuedCount() > 0}>
+              <Action label={t("speech.next", { count: state.queuedCount() })} kind="quiet" onPress={state.next} />
+            </If>
+            <Action label={t("speech.stop")} kind="quiet" onPress={state.stop} />
+          </View>
         </View>
       )}
     </Each>

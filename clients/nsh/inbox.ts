@@ -200,16 +200,7 @@ export function inboxState(
   const unreadItems = computed(() => items().filter((item) => !item.archived && item.read_at == null));
   const unread = () => unreadItems().length;
   const search = signal("");
-  const matches = computed(() => {
-    const query = search().trim().toLowerCase();
-    const rows = items().filter(item => folder() === "archived" ? item.archived
-      : folder() === "starred" ? item.starred : !item.archived)
-      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
-    if (!query) return rows;
-    return rows.filter((item) =>
-      [item.title, item.body, item.from_username, item.topic].some((text) => text?.toLowerCase().includes(query)),
-    );
-  });
+  const matches = computed(() => filterInbox(items(), folder(), search()));
   // Keep the session badge independent of the search field.
   const matchedUnread = computed(() => matches().filter((item) => item.read_at == null));
   const visible = computed(() => unreadOnly() ? matchedUnread() : matches());
@@ -345,3 +336,10 @@ export function inboxState(
 }
 
 export type InboxState = ReturnType<typeof inboxState>;
+
+export function filterInbox<T extends InboxItem>(items: T[], folder: string, search: string): T[] {
+  const query = search.trim().toLowerCase();
+  return items.filter(item => folder === "archived" ? item.archived : folder === "starred" ? item.starred : !item.archived)
+    .filter(item => !query || [item.title, item.body, item.from_username, item.topic].some(text => text?.toLowerCase().includes(query)))
+    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+}

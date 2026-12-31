@@ -22,6 +22,7 @@ type Settings = {
   closeBehavior?: "tray";
   systemNotifications?: boolean;
   notificationPreview?: boolean;
+  muted?: string[];
   speechAutoplay?: false;
   blink1?: { enabled: boolean; config: JsonObject };
 };
@@ -37,7 +38,7 @@ function parseSettings(raw: string | null, omarchyAvailable: boolean): Settings 
   try {
     const value: unknown = JSON.parse(raw);
     if (typeof value !== "object" || value === null) return undefined;
-    const { language, appearance, sidebarCollapsed, closeBehavior, systemNotifications, notificationPreview, speechAutoplay, blink1 } = value as Partial<Settings>;
+    const { language, appearance, sidebarCollapsed, closeBehavior, systemNotifications, notificationPreview, muted, speechAutoplay, blink1 } = value as Partial<Settings>;
     return {
       language: language === "en" || language === "zh-CN" ? language : "system",
       appearance: resolveAppearance(appearance, omarchyAvailable),
@@ -48,6 +49,7 @@ function parseSettings(raw: string | null, omarchyAvailable: boolean): Settings 
       ...(blink1 && typeof blink1.enabled === "boolean" && blink1.config &&
         typeof blink1.config === "object" && !Array.isArray(blink1.config)
         ? { blink1: { enabled: blink1.enabled, config: blink1.config } } : {}),
+      ...(Array.isArray(muted) ? { muted: muted.filter(origin => typeof origin === "string") } : {}),
       ...(speechAutoplay === false ? { speechAutoplay } : {}),
     };
   } catch {
@@ -118,6 +120,12 @@ export function createPreferences() {
     ready,
     saved,
     omarchyAvailable,
+    muted: (origin: string) => settings().muted?.includes(origin) ?? false,
+    mute(origin: string, quiet: boolean) {
+      const muted = (settings().muted ?? []).filter(value => value !== origin);
+      if (quiet) muted.push(origin);
+      update({ ...settings(), muted });
+    },
     changeLanguage(language: string | null) {
       update({
         ...settings(),

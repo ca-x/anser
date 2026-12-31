@@ -250,7 +250,9 @@ test("continues receiving speech from a connected server in another workspace", 
       [`POST ${other}/v1/auth/pair/exchange`]: { body: { token: "other-fixture", user } },
       [`${other}/v1/channels`]: { body: page([channel]) },
       [`${other}/v1/auth/profile`]: { body: { nickname: null, avatar: null } },
-      [`${other}/v1/inbox*`]: { body: page([], "0") },
+      [`${other}/v1/inbox`]: { body: page([{ ...inboxItem, title: "Other server" }], "1") },
+      [`${other}/v1/inbox?*`]: { body: page([], "1") },
+      [`POST ${endpoints}/inbox/1/read`]: { status: 204 },
       [`${other}/v1/accounts`]: { body: page() },
       [`${other}/v1/topics`]: { body: page([topic]) },
     },
@@ -266,6 +268,12 @@ test("continues receiving speech from a connected server in another workspace", 
   sent = true;
   await app.waitFor("Background server voice");
   expect(app.audio().some((call) => call.command === "open" && call.src === origin + speechPath)).toBe(true);
+  await app.press("收件箱 (1)");
+  await app.waitFor("Other server");
+  await app.press("所有已连接服务器");
+  await app.press("id:inbox-item-1-1");
+  await app.waitUntil(() => app.requests().some(r => r.url === `${endpoints}/inbox/1/read`));
+  expect(app.requests().some(r => r.url === `${other}/v1/inbox/1/read`)).toBe(false);
 });
 
 test("continues a draft across tabs and safely retries the same notification", async () => {
@@ -2287,6 +2295,12 @@ test("hands only newly received, same-server voice notifications to playback", a
   await app.waitFor("New speech");
   const path = origin + audioPath("b");
   expect(app.audio().filter((call) => call.command === "open").map((call) => call.src)).toEqual([path]);
+  await app.press("role:button[暂停]");
+  await app.waitFor("id:speech-paused");
+  await app.press("role:button[1×]");
+  await app.waitFor("role:button[1.25×]");
+  await app.press("role:button[继续播放]");
+  await app.waitFor("id:speech-playing");
   await app.press("role:button[停止播放]");
   expect(app.audio().some((call) => call.command === "close" && call.src === path)).toBe(true);
 });
