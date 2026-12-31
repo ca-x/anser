@@ -2,6 +2,7 @@
   "downloads.title": "客户端下载",
   "downloads.close": "关闭",
   "connection.device_name": "设备备注（可选）",
+  "routes.device_group": "设备组 · %{name} (%{count})",
   "routes.devices": "已配对客户端",
   "routes.no_devices": "暂无可用客户端",
   "routes.more_devices": "加载更多客户端",

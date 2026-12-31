@@ -427,9 +427,12 @@ impl Store {
     }
 
     pub async fn enabled_inbox_clients(&self, ids: &[String]) -> Result<bool> {
-        let n:i64=sqlx::query_scalar("SELECT count(*) FROM paired_inbox_targets WHERE expires_at>? AND id IN (SELECT value FROM json_each(?))")
-            .bind(now_ms()).bind(serde_json::to_string(ids)?).fetch_one(&self.0).await?;
-        Ok(n > 0 && n == ids.len() as i64)
+        let mut conn = self.0.acquire().await?;
+        match crate::device_groups::expand(&mut conn, ids, now_ms()).await {
+            Ok(_) => Ok(true),
+            Err(DataError::Missing) => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     pub async fn enabled_inbox_users(&self, ids: &[String]) -> Result<bool> {
@@ -548,6 +551,16 @@ pub(crate) async fn enqueue_inbox(
         speech,
         devices,
     } = input;
+    let expanded;
+    let refs;
+    let recipient = if devices {
+        let selectors = recipient.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        expanded = crate::device_groups::expand(tx, &selectors, now).await?;
+        refs = expanded.iter().map(String::as_str).collect::<Vec<_>>();
+        refs.as_slice()
+    } else {
+        recipient
+    };
     let body = serde_json::to_string(message)?;
     let format = serde_json::to_value(message.format)?;
     let message_id = new_id();

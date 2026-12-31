@@ -21,6 +21,7 @@ test("retry settings stay aligned and reachable after opening, zooming, resizing
     if (path === "/admin/routing") return route.fulfill({ path: fileURLToPath(new URL("index.html", dist)) });
     if (path.startsWith("/assets/anser/")) return route.fulfill({ path: fileURLToPath(new URL(path.slice("/assets/anser/".length), dist)) });
     if (path === "/v1/auth/me") return route.fulfill({ json: { id: "user", username: "editor", admin: true, enabled: true } });
+    if (path === "/v1/auth/device-groups") return route.fulfill({ json: { items: [{ id: "group:office", name: "Office", active: 1 }] } });
     if (path === "/v1/auth/paired-clients") return route.fulfill({ json: { items: [
       { id: "device1", user_id: "u1", name: "Laptop", username: "alice", enabled: true, expires_at: Date.now() + 60000 },
     ] } });
@@ -53,10 +54,12 @@ test("retry settings stay aligned and reachable after opening, zooming, resizing
   await page.locator("select").filter({ has: page.locator('option[value="devices"]') }).selectOption("devices");
   await page.locator(".route-fields .euiComboBox input").first().fill("Laptop");
   await page.getByRole("option", { name: /Laptop/ }).click();
+  await page.locator(".route-fields .euiComboBox input").first().fill("Office");
+  await page.getByRole("option", { name: /Office/ }).click();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "保存路由" }).click();
   await page.getByRole("button", { name: "夜班", exact: true }).waitFor();
-  assert.deepEqual(named[0].policy.targets[1], { channel: "inbox", inbox_clients: ["device1"] });
+  assert.deepEqual(named[0].policy.targets[1], { channel: "inbox", inbox_clients: ["device1", "group:office"] });
   assert.equal(named[0].name, "夜班");
   assert.deepEqual(named[0].policy.targets[0].inbox_users, ["u1", "u2"]);
   assert.equal(named[0].policy.targets[0].inbox_speech, true);

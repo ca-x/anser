@@ -4887,18 +4887,14 @@ async fn agent_inbox_stream_poll_batch_and_fencing() {
     );
 }
 
-#[tokio::test]
-async fn paired_device_delivery_does_not_broadcast_to_sibling_sessions() {
-    let temp = tempfile::tempdir().unwrap();
-    let server = Server::start(&temp.path().join("anser.sqlite3"));
-    let admin = server.login(BOOTSTRAP_USER, BOOTSTRAP_PASSWORD).await;
+async fn paired_sessions(server: &Server, admin: &str) -> Vec<String> {
     let mut sessions = vec![];
     for name in ["Laptop", "Phone"] {
         let link: Value = server
             .json(
                 Method::POST,
                 "/v1/auth/pair",
-                Some(&admin),
+                Some(admin),
                 json!({"server":server.url("/")}),
                 StatusCode::OK,
             )
@@ -4919,6 +4915,157 @@ async fn paired_device_delivery_does_not_broadcast_to_sibling_sessions() {
             .await;
         sessions.push(json_string(&session, "token").to_owned());
     }
+    sessions
+}
+
+#[tokio::test]
+async fn device_groups_expand_once_and_follow_membership() {
+    let temp = tempfile::tempdir().unwrap();
+    let server = Server::start(&temp.path().join("anser.sqlite3"));
+    let admin = server.login(BOOTSTRAP_USER, BOOTSTRAP_PASSWORD).await;
+    let sessions = paired_sessions(&server, &admin).await;
+    let a = &sessions[0][..32];
+    let b = &sessions[1][..32];
+    let groups = "/v1/auth/device-groups";
+    let create = |name: &str| json!({"name":name,"clients":[a,b]});
+    let first: Value = server
+        .json(
+            Method::POST,
+            groups,
+            Some(&admin),
+            create("office"),
+            StatusCode::CREATED,
+        )
+        .await;
+    let second: Value = server
+        .json(
+            Method::POST,
+            groups,
+            Some(&admin),
+            create("on-call"),
+            StatusCode::CREATED,
+        )
+        .await;
+    let id = json_string(&first, "id");
+    let path = format!("{groups}/{id}");
+    let list: Value = server.get(groups, Some(&admin)).await;
+    assert_eq!(list["items"][0]["active"], 2);
+    let _: Value = server
+        .json(
+            Method::POST,
+            groups,
+            Some(&admin),
+            json!({"name":"nested","clients":[id]}),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+    let send = json!({"recipient":{"clients":[a,id,second["id"]]},"body":"only once"});
+    let receipt: Value = server
+        .json(
+            Method::POST,
+            "/v1/inbox/send",
+            Some(&admin),
+            send,
+            StatusCode::CREATED,
+        )
+        .await;
+    let detail: Value = server
+        .get(
+            &format!("/v1/messages/{}", json_string(&receipt, "message_id")),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(detail["inbox_deliveries"], 2);
+    let _:Value=server.json(Method::POST,"/v1/routes",Some(&admin),json!({"name":"office","policy":{"targets":[{"channel":"inbox","inbox_clients":[id]}]}}),StatusCode::CREATED).await;
+    assert_eq!(
+        server
+            .request(Method::DELETE, &format!("{path}?revision=1"), Some(&admin))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT
+    );
+    for status in [StatusCode::NO_CONTENT, StatusCode::CONFLICT] {
+        assert_eq!(
+            server
+                .request(Method::PUT, &path, Some(&admin))
+                .json(&json!({"name":"desk","clients":[b],"revision":1}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            status
+        );
+    }
+    let route: Value = server
+        .json(
+            Method::POST,
+            "/v1/routes/office/send?wait=true&timeout_ms=5000",
+            Some(&admin),
+            json!({"body":"new members"}),
+            StatusCode::OK,
+        )
+        .await;
+    assert_eq!(route["status"], "success");
+    for (token, count) in [(&sessions[0], 1), (&sessions[1], 2), (&admin, 0)] {
+        let inbox: Value = server.get("/v1/inbox", Some(token)).await;
+        assert_eq!(inbox["items"].as_array().unwrap().len(), count);
+    }
+    assert_eq!(
+        server
+            .request(
+                Method::DELETE,
+                &format!("/v1/auth/paired-clients/{b}"),
+                Some(&admin)
+            )
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/inbox/send",
+            Some(&admin),
+            json!({"recipient":{"clients":[id,a]},"body":"no partial delivery"}),
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+    let _: Value = server
+        .json(
+            Method::POST,
+            "/v1/inbox/send",
+            Some(&admin),
+            json!({"recipient":{"clients":[second["id"]]},"body":"remaining members"}),
+            StatusCode::CREATED,
+        )
+        .await;
+    let inbox: Value = server.get("/v1/inbox", Some(&sessions[0])).await;
+    assert_eq!(inbox["items"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        server
+            .request(
+                Method::DELETE,
+                &format!("{groups}/{}?revision=1", json_string(&second, "id")),
+                Some(&admin)
+            )
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+}
+
+#[tokio::test]
+async fn paired_device_delivery_does_not_broadcast_to_sibling_sessions() {
+    let temp = tempfile::tempdir().unwrap();
+    let server = Server::start(&temp.path().join("anser.sqlite3"));
+    let admin = server.login(BOOTSTRAP_USER, BOOTSTRAP_PASSWORD).await;
+    let sessions = paired_sessions(&server, &admin).await;
     let id = &sessions[0][..32];
     let clients: Value = server.get("/v1/auth/paired-clients", Some(&admin)).await;
     assert!(

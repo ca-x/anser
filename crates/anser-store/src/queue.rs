@@ -1024,7 +1024,21 @@ pub(crate) async fn enqueue_one(tx: &mut SqliteConnection, input: Submission) ->
                     let id = format!("inbox:{index}");
                     let snapshot = InboxTarget {
                         users: target.inbox_users.clone(),
-                        clients: target.inbox_clients.clone(),
+                        clients: if target
+                            .inbox_clients
+                            .iter()
+                            .any(|id| id.starts_with("group:"))
+                        {
+                            // Keep an unavailable target as a failed attempt so failover still works.
+                            match crate::device_groups::expand(tx, &target.inbox_clients, now).await
+                            {
+                                Ok(ids) => ids,
+                                Err(DataError::Missing) => Vec::new(),
+                                Err(e) => return Err(e),
+                            }
+                        } else {
+                            target.inbox_clients.clone()
+                        },
                         sender: input.sender.clone(),
                         speech: target.inbox_speech || input.speech.is_some(),
                     };

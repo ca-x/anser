@@ -1,4 +1,4 @@
-import { InboxUsers } from "../components/InboxUsers";
+import { InboxUsers, useDeviceTargets } from "../components/InboxUsers";
 import { useChannelName, useT } from "../preferences";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -237,7 +237,7 @@ export function Send({ api, session, navigate }: { api: Api; session: SendSessio
   const templateError = templates.error ?? (templatePath && templateLookup.path === templatePath ? templateLookup.error : undefined);
   const sourceManual = `${sourceControl}-manual`;
   const sourceTemplate = `${sourceControl}-template`;
-  const clients = usePage<import("../api").PairedClient>(api, devices ? "/auth/paired-clients" : undefined);
+  const clients = useDeviceTargets(api, devices);
   const users = usePage<User>(api, inbox && !devices ? "/users" : undefined);
 
   const [password, setPassword] = useState("");

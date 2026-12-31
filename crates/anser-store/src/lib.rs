@@ -196,6 +196,7 @@ mod tests {
 }
 
 pub mod agent_tasks;
+pub mod device_groups;
 pub mod history;
 pub mod interactions;
 pub mod manage;

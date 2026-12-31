@@ -730,3 +730,90 @@ pub(crate) fn serialize_secret<S: serde::Serializer>(
 ) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(value)
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroupInput {
+    name: String,
+    clients: Vec<String>,
+    revision: Option<i64>,
+}
+impl GroupInput {
+    fn validate(&self) -> ApiResult<()> {
+        validate_client_name(self.name.trim())?;
+        if !(1..=100).contains(&self.clients.len())
+            || self
+                .clients
+                .iter()
+                .any(|id| id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()))
+            || self
+                .clients
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                != self.clients.len()
+        {
+            return Err(ApiError::bad("Choose 1–100 distinct paired clients"));
+        }
+        Ok(())
+    }
+}
+
+pub async fn device_groups(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+) -> ApiResult<Json<Value>> {
+    identity.admin_global()?;
+    Ok(Json(
+        json!({"items":app.store.device_groups().await?,"next_cursor":null}),
+    ))
+}
+
+pub async fn create_group(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+    ApiJson(input): ApiJson<GroupInput>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    identity.admin_global()?;
+    input.validate()?;
+    if input.revision.is_some() {
+        return Err(ApiError::bad("Unexpected revision"));
+    }
+    let id = app
+        .store
+        .save_device_group(None, input.name.trim(), &input.clients)
+        .await?;
+    Ok((StatusCode::CREATED, Json(json!({"id":id,"revision":1}))))
+}
+
+pub async fn update_group(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(input): ApiJson<GroupInput>,
+) -> ApiResult<StatusCode> {
+    identity.admin_global()?;
+    input.validate()?;
+    let revision = input
+        .revision
+        .ok_or_else(|| ApiError::bad("Missing group revision"))?;
+    app.store
+        .save_device_group(Some((&id, revision)), input.name.trim(), &input.clients)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct GroupRevision {
+    revision: i64,
+}
+pub async fn delete_group(
+    State(app): State<Arc<App>>,
+    identity: Identity,
+    ApiPath(id): ApiPath<String>,
+    ApiQuery(query): ApiQuery<GroupRevision>,
+) -> ApiResult<StatusCode> {
+    identity.admin_global()?;
+    app.store.delete_device_group(&id, query.revision).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

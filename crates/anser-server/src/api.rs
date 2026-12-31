@@ -111,6 +111,14 @@ pub fn router() -> Router<Arc<App>> {
         )
         .route("/v1/auth/logout", post(auth::logout))
         .route("/v1/auth/pair", post(auth::pair))
+        .route(
+            "/v1/auth/device-groups",
+            get(auth::device_groups).post(auth::create_group),
+        )
+        .route(
+            "/v1/auth/device-groups/{id}",
+            axum::routing::put(auth::update_group).delete(auth::delete_group),
+        )
         .route("/v1/auth/paired-clients", get(auth::paired_clients))
         .route(
             "/v1/auth/paired-clients/{id}",

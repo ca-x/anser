@@ -2,6 +2,7 @@
   "downloads.title": "Client downloads",
   "downloads.close": "Close",
   "connection.device_name": "Device name (optional)",
+  "routes.device_group": "Group · %{name} (%{count})",
   "routes.devices": "Paired clients",
   "routes.no_devices": "No available clients",
   "routes.more_devices": "Load more clients",

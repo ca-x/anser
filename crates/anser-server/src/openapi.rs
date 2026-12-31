@@ -58,6 +58,20 @@ pub async fn document(
         ),
         ("/v1/agent-tasks/{id}/cancel", &["POST / Cancel a task"]),
         (
+            "/v1/auth/device-groups",
+            &[
+                "GET / List device groups (administrator)",
+                "POST / Create a device group",
+            ],
+        ),
+        (
+            "/v1/auth/device-groups/{id}",
+            &[
+                "PUT / Replace group membership at a revision",
+                "DELETE / Delete an unreferenced group",
+            ],
+        ),
+        (
             "/v1/auth/paired-clients",
             &["GET / List paired clients and their associated users"],
         ),
@@ -410,6 +424,9 @@ pub async fn document(
             if path == "/v1/messages" {
                 method_params.push(json!({"name":"outcome","in":"query","description":"pending includes messages still being processed or awaiting retry. failed includes failed and dead messages, not cancellations.","schema":{"type":"string","enum":["all","pending","failed"],"default":"all"}}));
             }
+            if path == "/v1/auth/device-groups/{id}" && method == "DELETE" {
+                method_params.push(json!({"name":"revision","in":"query","required":true,"schema":{"type":"integer","minimum":1}}));
+            }
             if path == "/v1/inbox/search" {
                 method_params.push(json!({"name":"q","in":"query","description":"Literal substring; up to 512 UTF-8 bytes","schema":{"type":"string"}}));
                 for name in ["starred", "pinned", "archived", "unread"] {
@@ -445,6 +462,15 @@ pub async fn document(
                     operation["responses"][status] = json!({"description":"MP3 audio","content":{"audio/mpeg":{"schema":{"type":"string","format":"binary"}}}});
                 }
                 operation["responses"]["416"] = json!({"description":"Invalid byte range"});
+            }
+            if path == "/v1/auth/device-groups/{id}" {
+                operation["responses"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("200");
+                operation["responses"]["204"] = json!({"description":"Device group changed"});
+                operation["responses"]["409"] =
+                    json!({"description":"Stale revision, duplicate name or group in use"});
             }
             if path == "/v1/inbox/state" {
                 operation["responses"]
@@ -654,6 +680,8 @@ fn request_schema(path: &str, method: &str) -> Option<&'static str> {
         ("POST", "/v1/auth/totp/confirm") => Some("TotpConfirmInput"),
         ("POST", "/v1/auth/totp/disable") => Some("TotpDisableInput"),
         ("POST", "/v1/auth/pair") => Some("PairSettings"),
+        ("POST", "/v1/auth/device-groups") => Some("GroupCreate"),
+        ("PUT", "/v1/auth/device-groups/{id}") => Some("GroupUpdate"),
         ("PATCH", "/v1/auth/paired-clients/{id}") => Some("PairedClientRename"),
         ("POST", "/v1/auth/pair/exchange") => Some("PairCode"),
         ("POST", "/v1/users") => Some("UserInput"),
@@ -717,6 +745,11 @@ fn success_schema(path: &str, method: &str) -> Option<(&'static str, Value)> {
         ("POST", "/v1/auth/pair") => ("200", reference("PairResult")),
         ("POST", "/v1/users") => ("201", reference("User")),
         ("GET", "/v1/users") => ("200", page("User")),
+        ("GET", "/v1/auth/device-groups") => ("200", page("DeviceGroup")),
+        ("POST", "/v1/auth/device-groups") => (
+            "201",
+            json!({"type":"object","properties":{"id":{"type":"string"},"revision":{"type":"integer"}}}),
+        ),
         ("GET", "/v1/auth/paired-clients") => ("200", page("PairedClient")),
         ("GET", "/v1/api-keys") => ("200", page("ApiKey")),
         ("POST", "/v1/api-keys") => ("201", reference("IssuedKey")),
@@ -1076,6 +1109,9 @@ fn schemas() -> Value {
             "InboxSend":{"allOf":[reference("Message"),{"type":"object","required":["recipient"],"properties":{"recipient":recipients}}]},
         }),
         json!({
+            "GroupCreate":{"type":"object","required":["name","clients"],"properties":{"name":{"type":"string","maxLength":80},"clients":{"type":"array","items":string,"uniqueItems":true,"minItems":1,"maxItems":100}}},
+            "GroupUpdate":{"allOf":[reference("GroupCreate"),{"type":"object","required":["revision"],"properties":{"revision":integer}}]},
+            "DeviceGroup":{"allOf":[reference("GroupUpdate"),{"type":"object","properties":{"id":{"type":"string","description":"Use this group: ID alongside paired client IDs in recipient.clients or inbox_clients. Expanded at enqueue time, deduplicated and limited to 100 active devices."},"active":integer}}]},
             "InboxPatch":{"type":"object","required":["ids"],"minProperties":2,"additionalProperties":false,"properties":{"ids":{"type":"array","minItems":1,"maxItems":100,"uniqueItems":true,"items":{"type":"integer","minimum":1,"format":"int64"}},"read":boolean,"starred":boolean,"archived":boolean,"pinned":boolean}},
             "InboxChanges":{"type":"object","required":["revision","items","reset","more"],"properties":{"revision":integer,"reset":boolean,"more":boolean,"items":{"type":"array","items":{"type":"object","properties":{"id":integer,"revision":integer,"deleted":boolean,"read_at":{"type":"integer","nullable":true},"starred":{"type":"boolean","nullable":true},"archived":{"type":"boolean","nullable":true},"pinned":{"type":"boolean","nullable":true}}}}}},
             "InboxItem":{"type":"object","properties":{"starred":boolean,"pinned":boolean,"archived":boolean,"id":integer,"from_username":string,"topic":string,"title":string,"body":string,"format":string,"created_at":time,"audio_path":{"type":"string","description":"Same-server path to an unexpired MP3, present for voice notifications"},"read_at":time,"interaction_id":string}}

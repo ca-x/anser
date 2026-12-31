@@ -319,25 +319,45 @@ impl Store {
         Ok(page(&mut names, limit, String::as_str))
     }
 
+    // Serialize policy writes with group deletion. API validation alone races a concurrent DELETE.
+    async fn route_writer(&self, policy: &Policy) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        for target in &policy.targets {
+            if target
+                .inbox_clients
+                .iter()
+                .any(|id| id.starts_with("group:"))
+            {
+                crate::device_groups::expand(&mut tx, &target.inbox_clients, now_ms()).await?;
+            }
+        }
+        Ok(tx)
+    }
+
     pub async fn create_route(&self, route: &NamedRoute) -> Result<()> {
+        let mut tx = self.route_writer(&route.policy).await?;
         sqlx::query("INSERT INTO named_routes(name,policy) VALUES(?,?)")
             .bind(&route.name)
             .bind(serde_json::to_string(&route.policy)?)
-            .execute(&self.0)
+            .execute(&mut *tx)
             .await
             .map_err(conflict)?;
+        tx.commit().await?;
         Ok(())
     }
 
     pub async fn update_route(&self, name: &str, policy: &Policy) -> Result<()> {
+        let mut tx = self.route_writer(policy).await?;
         affected(
             sqlx::query("UPDATE named_routes SET policy=? WHERE name=?")
                 .bind(serde_json::to_string(policy)?)
                 .bind(name)
-                .execute(&self.0)
+                .execute(&mut *tx)
                 .await?
                 .rows_affected(),
-        )
+        )?;
+        tx.commit().await?;
+        Ok(())
     }
 
     pub async fn require_route(&self, name: &str) -> Result<()> {
@@ -369,10 +389,12 @@ impl Store {
     }
 
     pub async fn set_default_policy(&self, policy: &Policy) -> Result<()> {
+        let mut tx = self.route_writer(policy).await?;
         sqlx::query("UPDATE spaces SET default_policy=? WHERE id='default'")
             .bind(serde_json::to_string(policy)?)
-            .execute(&self.0)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(())
     }
 

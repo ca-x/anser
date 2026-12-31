@@ -6,7 +6,8 @@ import {
   EuiAccordion, EuiBadge, EuiBasicTable, EuiButton, EuiButtonEmpty, EuiCallOut, EuiCheckboxGroup, EuiCopy, EuiFieldPassword,
   EuiFieldText, EuiFormRow, EuiIcon, EuiLink, EuiPanel, EuiSwitch, EuiText, useIsWithinBreakpoints,
 } from "@elastic/eui";
-import { Api, segment, type Account, type ApiKey, type Channel, type IssuedKey, type MessageDetail, type Page, type PairedClient, type Policy, type User } from "../api";
+import { useDeviceTargets } from "../components/InboxUsers";
+import { Api, segment, type Account, type ApiKey, type Channel, type IssuedKey, type MessageDetail, type Page, type Policy, type User } from "../api";
 import { RowAction, Confirm, useDate, Drawer, Empty, Failure, More, PageTitle, Progress, Tags } from "../components/Common";
 import { baselinePolicy, modes, PolicyFields } from "../components/PolicyFields";
 import { useMutation, usePage, useResource } from "../resources";
@@ -101,7 +102,7 @@ function RouteEditor({ api, route, close, done }: { api: Api; route: Route | "ne
   const form = useId();
   const channels = useResource<Page<Channel>>(api, "/channels");
   const accounts = usePage<Account>(api, "/accounts");
-  const clients = usePage<PairedClient>(api, "/auth/paired-clients");
+  const clients = useDeviceTargets(api);
   const users = usePage<User>(api, "/users");
   const [name, setName] = useState(route === "new" ? "" : route.name);
   const [value, setValue] = useState(route === "new" ? baselinePolicy : route.policy);

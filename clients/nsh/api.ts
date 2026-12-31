@@ -515,8 +515,18 @@ export class AnserApi {
   async clients(cursor?: string | null, signal?: AbortSignal): Promise<Page<User & { enabled: boolean }>> {
     const page = await this.request<Page<{ id: string; username: string; name: string; enabled: boolean; expires_at: number }>>(
       pagePath("/auth/paired-clients", cursor), "GET", undefined, signal);
-    return { ...page, items: page.items.map(item => ({ id: item.id, admin: false,
-      username: `${item.username} · ${item.name} · ${item.id.slice(-6)}`, enabled: item.enabled && item.expires_at > Date.now() })) };
+    const items = page.items.map(item => ({ id: item.id, admin: false,
+      username: `${item.username} · ${item.name} · ${item.id.slice(-6)}`, enabled: item.enabled && item.expires_at > Date.now() }));
+    if (!cursor) {
+      try {
+        const groups = await this.request<Page<{ id: string; name: string; active: number }>>("/auth/device-groups", "GET", undefined, signal);
+        items.unshift(...groups.items.map(group => ({ id: group.id, admin: false, enabled: group.active > 0,
+          username: t("routes.device_group", { name: group.name, count: group.active }) })));
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+      }
+    }
+    return { ...page, items };
   }
   recipients(cursor?: string | null, signal?: AbortSignal) {
     return this.request<Page<User & { enabled: boolean }>>(pagePath("/users", cursor), "GET", undefined, signal);

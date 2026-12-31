@@ -2374,6 +2374,7 @@ test("pages through routes and saves a shared voice inbox target", async () => {
       [`${endpoints}/routes`]: { body: page([{ name: "first", policy }], "cursor") },
       [`${endpoints}/routes?*`]: { body: page([{ name: "second", policy }]) },
       [`${endpoints}/users`]: { body: page([{ ...user, enabled: true }, { id: "u2", username: "bob", enabled: true }]) },
+      [`${endpoints}/auth/device-groups`]: { body: page([{ id: "group:desk", name: "Office", active: 1 }]) },
       [`${endpoints}/auth/paired-clients`]: { body: page([{ id: "device1", name: "Desk", username: "alice", enabled: true, expires_at: 4102444800000 }]) },
       [`PUT ${endpoints}/routes/second`]: ({ body }) => {
         const input = JSON.parse(body ?? "{}");
@@ -2398,12 +2399,13 @@ test("pages through routes and saves a shared voice inbox target", async () => {
   await app.press("添加目标");
   await app.press("label:渠道");
   await app.press("已配对客户端");
+  await app.press("role:checkbox[设备组 · Office (1)]");
   await app.press("role:checkbox[alice · Desk · evice1]");
   await app.press("role:button[添加]");
   await app.press("保存路由");
   await app.waitFor("新增路由");
   expect(saved).toEqual([{ channel: "inbox", inbox_users: ["u1", "u2"], inbox_speech: true },
-    { channel: "inbox", inbox_clients: ["device1"], inbox_speech: false }]);
+    { channel: "inbox", inbox_clients: ["group:desk", "device1"], inbox_speech: false }]);
 });
 
 test("mobile pairing falls back to link import without a camera or network requests", async () => {

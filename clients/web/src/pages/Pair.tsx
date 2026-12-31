@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { InboxUsers, type DeviceGroup } from "../components/InboxUsers";
 import { DownloadButton } from "./Downloads";
 import { EuiBadge, EuiBasicTable, EuiButton, EuiButtonEmpty, EuiCallOut, EuiCopy, EuiFieldText, EuiFormRow, EuiText } from "@elastic/eui";
 import { QRCodeCanvas } from "qrcode.react";
@@ -105,11 +106,15 @@ function PairedClients({ api, awaitingPair }: { api: Api; awaitingPair: boolean 
   const t = useT();
   const date = useDate();
   const clients = usePage<PairedClient>(api, "/auth/paired-clients");
+  const groups = usePage<DeviceGroup>(api, "/auth/device-groups");
+  const [group, setGroup] = useState<DeviceGroup>();
+  const [deleting, setDeleting] = useState<DeviceGroup>();
+  const remove = useMutation();
   const [editing, setEditing] = useState<PairedClient>();
   const [revoking, setRevoking] = useState<PairedClient>();
   const revoke = useMutation();
   const reload = clients.reload;
-  const polling = awaitingPair && !clients.fetching && !clients.busy && !editing && !revoking;
+  const polling = awaitingPair && !clients.fetching && !clients.busy && !editing && !revoking && !group;
   useEffect(() => {
     if (!polling) return;
     let timer: number | undefined;
@@ -152,12 +157,31 @@ function PairedClients({ api, awaitingPair }: { api: Api; awaitingPair: boolean 
       ]} />
       <More next={clients.next} busy={clients.busy} load={() => void clients.loadMore()} />
     </div> : !clients.error && <Empty title={t("暂无已配对客户端")} description={t("客户端扫码登录后，可在这里查看设备和管理访问权限。")} />}
+    <div className="section-header"><h2>{t("设备组")}</h2>
+      <EuiButtonEmpty size="s" iconType="plusInCircle" onClick={() => setGroup({ id: "", name: "", clients: [], revision: 0, active: 0 })}>{t("创建设备组")}</EuiButtonEmpty>
+    </div>
+    <Failure message={groups.error} retry={groups.reload} />
+    {groups.items.length > 0 && <EuiBasicTable<DeviceGroup> items={groups.items} itemId="id" rowHeader="name" tableCaption={t("设备组")} columns={[
+      { field: "name", name: t("组名") },
+      { name: t("可用 / 全部"), render: (item: DeviceGroup) => `${item.active} / ${item.clients.length}` },
+      { name: t("操作"), render: (item: DeviceGroup) => <div className="row-actions">
+        <RowAction icon="pencil" onClick={() => setGroup(item)}>{t("编辑")}</RowAction>
+        <RowAction danger icon="trash" onClick={() => { remove.clear(); setDeleting(item); }}>{t("删除")}</RowAction>
+      </div> },
+    ]} />}
+    {group && <GroupEditor api={api} item={group} clients={clients} close={() => { setGroup(undefined); groups.reload(); }} />}
+    {deleting && <Confirm title={deleting.name} label={t("删除")} busy={remove.busy} close={() => { if (!remove.busy) { setDeleting(undefined); groups.reload(); } }} confirm={() => void remove.run(async () => {
+      await api.write(`/auth/device-groups/${segment(deleting.id)}?revision=${deleting.revision}`, "DELETE");
+      setDeleting(undefined);
+      groups.reload();
+    })}><p>{t("删除设备组不会撤销配对。请先解除路由引用。")}</p><Failure message={remove.error} /></Confirm>}
     {editing && <RenameClient api={api} item={editing} close={() => setEditing(undefined)} done={clients.reload} />}
     {revoking && <Confirm title={t("撤销与「{name}」的配对？", { name: revoking.name || t("未命名设备") })} label={t("撤销配对")}
       busy={revoke.busy} close={() => { if (!revoke.busy) setRevoking(undefined); }} confirm={() => void revoke.run(async () => {
         await api.write(`/auth/paired-clients/${segment(revoking.id)}`, "DELETE");
         setRevoking(undefined);
         clients.reload();
+        groups.reload();
       })}>
       <p>{t("该设备需要重新登录才能访问此服务器。")}</p><Failure message={revoke.error} />
     </Confirm>}
@@ -186,6 +210,34 @@ function RenameClient({ api, item, close, done }: { api: Api; item: PairedClient
       <EuiFormRow label={t("设备备注")} fullWidth>
         <EuiFieldText required fullWidth maxLength={80} readOnly={task.busy} value={name} onChange={(event) => setName(event.target.value)} />
       </EuiFormRow>
+    </form>
+  </Drawer>;
+}
+
+function GroupEditor({ api, item, clients, close }: { api: Api; item: DeviceGroup; clients: ReturnType<typeof usePage<PairedClient>>; close: () => void }) {
+  const t = useT();
+  const [name, setName] = useState(item.name);
+  const [members, select] = useState(item.clients);
+  const task = useMutation();
+  const form = useId();
+  const valid = name.trim() && members.length > 0;
+  return <Drawer size="s" title={t(item.id ? "设备组" : "创建设备组")} close={() => { if (!task.busy) close(); }} footer={<>
+    <EuiButtonEmpty disabled={task.busy} onClick={close}>{t("取消")}</EuiButtonEmpty>
+    <EuiButton fill isLoading={task.busy} form={form} type="submit" disabled={!valid}>{t("保存")}</EuiButton>
+  </>}>
+    <form id={form} className="stack" onSubmit={event => {
+      event.preventDefault();
+      if (!valid) return;
+      void task.run(async () => {
+        const payload = { name: name.trim(), clients: members };
+        if (item.id) await api.write(`/auth/device-groups/${segment(item.id)}`, "PUT", { ...payload, revision: item.revision });
+        else await api.write("/auth/device-groups", "POST", payload);
+        close();
+      });
+    }}>
+      <Failure message={task.error} />
+      <EuiFormRow label={t("组名")} fullWidth><EuiFieldText required fullWidth maxLength={80} value={name} onChange={event => setName(event.target.value)} /></EuiFormRow>
+      <InboxUsers devices users={clients} value={members} update={select} />
     </form>
   </Drawer>;
 }
