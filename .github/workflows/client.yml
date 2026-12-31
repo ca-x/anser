@@ -75,8 +75,20 @@ jobs:
           git clone --bare --single-branch --branch main --no-tags https://github.com/ca-x/anser-plugins.git "$RUNNER_TEMP/anser-plugins.git"
           python3 .github/scripts/nsh_plugins.py "$RUNNER_TEMP/anser-plugins.git" --materialize
           nsh check clients/nsh --tsc "$RUNNER_TEMP/nsh-ts/node_modules/.bin/tsc"
-          nsh test clients/nsh
-          git diff --exit-code -- clients/nsh
+          # Directory discovery skips ignored files. Name the staged suite explicitly.
+          nsh test clients/nsh/Extensions.test.tsx
+      - name: Verify host files against the pinned NSH checkout
+        run: |
+          set -euo pipefail
+          git diff --exit-code HEAD -- clients/nsh ':!clients/nsh/nsh.lock'
+          if git diff --quiet HEAD -- clients/nsh/nsh.lock; then exit 0; fi
+          # A source-built NSH resolves its own nsh-extra to the same checkout.
+          # Reject all other differences, including version and feature changes.
+          git show HEAD:clients/nsh/nsh.lock | jq -S '
+            (.packages[] | select(.name == "nsh-extra" and .source == "crates.io")) |=
+              (del(.source, .dir, .checksum) + {path: "../../.nsh-upstream/crates/nsh-extra"})
+          ' > "$RUNNER_TEMP/expected-nsh.lock"
+          jq -S . clients/nsh/nsh.lock | diff -u "$RUNNER_TEMP/expected-nsh.lock" -
       - name: Determine compatible delivery
         env:
           ANSER_NSH_TRUST: ${{ vars.ANSER_NSH_TRUST }}

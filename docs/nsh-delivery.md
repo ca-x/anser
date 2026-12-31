@@ -85,7 +85,7 @@ GitHub Actions **Variable** `ANSER_NSH_TRUST` 是一个 JSON 对象，三个值�
 ## 发布与恢复
 
 - **完整包**：三端 SemVer 一致，使用 `vX.Y.Z` 标签。推送指向 `main` 历史内提交的版本标签触发 [release.yml](../.github/workflows/release.yml)。先按仓库要求完成格式、Clippy、测试和 cargo-deny。CI 构建各平台，签名 GitHub Release 的 `latest.json`，初始化本宿主的稳定版、测试版和八个扩展源。
-- **业务包**：在 `main` 手动运行 [Deliver NSH code or extension](../.github/workflows/nsh-ota.yml)，选 `beta` 或 `stable`。不改变宿主 SemVer，只提高 `clients/nsh/nsh.json` 的 `build`。稳定版同步到测试通道，反向不同步。两通道和完整宿主共用递增序列，例如完整包 43 → beta 44 → stable 45 → 下一完整包 46。切回稳定版不降级。
+- **业务包**：在 `main` 手动运行 [Deliver NSH code or extension](../.github/workflows/nsh-ota.yml)，选 `beta` 或 `stable`。不改变宿主 SemVer，只提高 `clients/nsh/nsh.json` 的 `build`。稳定版同步到测试通道，反向不同步。两通道和完整宿主共用递增序列，例如完整包 44 → beta 45 → stable 46 → 下一完整包 47。切回稳定版不降级。
 - **扩展**：按项维护三段式版本与独立递增 `build`。同一工作流选单项，或选 `extensions` 发布所有更高 build 的扩展。不会替换 GitHub Latest。改动已有扩展源码时必须提高它的 build，即使这次准备发布完整包。
 - **检查**：[发布策略](../.github/scripts/nsh_delivery.py) 从上次完整宿主提交开始比较，非允许列表中的变更按完整包处理。业务包来自 `ca-x/anser` 的 `nsh-updates` 分支 `host-<宿主 build>/<stable|beta>/latest.json`，扩展来自 `ca-x/anser-plugins` 的 `nsh-updates` 分支 `host-<宿主 build>/<扩展后缀>/latest.json`。CI 验包后以单次非强制推送更新清单、签名、包及 `state.json`，保留旧包。若分支已前进，重新规划；若只是推送后创建 Release 失败，重跑失败任务，复用相同产物。
 - **客户端**：先检查完整包，再检查同一宿主的业务包。下载后用户可主动重启，或下次冷启动生效。NSH 检查签名、ID、build、运行时和 API 兼容性。新业务包首帧后正常响应约 10 秒或正常退出即通过试运行；试运行中崩溃等情况在下次启动恢复旧版。客户端提示上次未启动的 build 并暂停对它的自动下载，可手动重试。试运行通过后的业务错误不会自动回滚，修复要发布更高 build。扩展独立试运行，卸载后仍有防降级记录，重新安装可能需要更高 build。
