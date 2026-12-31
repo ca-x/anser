@@ -237,7 +237,10 @@ async fn read_result(
         notice.as_mut().enable();
         let data = app.store.interaction(&owner(identity), id).await?;
         let state = data.status();
-        if state != "pending" || tokio::time::Instant::now() >= wait_until {
+        if state != "pending"
+            || tokio::time::Instant::now() >= wait_until
+            || app.shutdown.is_cancelled()
+        {
             if permit.is_some() && !active(app, identity).await {
                 return Err(ApiError::auth());
             }
@@ -253,7 +256,10 @@ async fn read_result(
             u64::try_from(data.expires_at.saturating_sub(anser_store::now_ms())).unwrap_or(0);
         let deadline =
             wait_until.min(tokio::time::Instant::now() + Duration::from_millis(remaining));
-        let _ = tokio::time::timeout_at(deadline, notice).await;
+        tokio::select! {
+            _ = app.shutdown.cancelled() => {},
+            _ = tokio::time::timeout_at(deadline, notice) => {},
+        }
     }
 }
 
@@ -428,7 +434,7 @@ fn stream(
             }
             while last == 1 && item.status == "pending" {
                 item = result(&app, &identity, &item.data.id, 20).await.ok()?;
-                if !active(&app, &identity).await {
+                if app.shutdown.is_cancelled() || !active(&app, &identity).await {
                     return None;
                 }
             }
@@ -673,7 +679,10 @@ pub(crate) async fn task_read(
             .store
             .task_question(&identity.key_id, &input.id, &input.lease)
             .await?;
-        if value.status() != "pending" || tokio::time::Instant::now() >= until {
+        if value.status() != "pending"
+            || tokio::time::Instant::now() >= until
+            || app.shutdown.is_cancelled()
+        {
             if !active(app, identity).await {
                 return Err(ApiError::auth());
             }
@@ -681,10 +690,10 @@ pub(crate) async fn task_read(
         }
         let remaining = u64::try_from(value.expires_at.saturating_sub(anser_store::now_ms()))
             .unwrap_or_default();
-        let _ = tokio::time::timeout_at(
-            until.min(tokio::time::Instant::now() + Duration::from_millis(remaining)),
-            signal,
-        )
-        .await;
+        let deadline = until.min(tokio::time::Instant::now() + Duration::from_millis(remaining));
+        tokio::select! {
+            _ = app.shutdown.cancelled() => {},
+            _ = tokio::time::timeout_at(deadline, signal) => {},
+        }
     }
 }

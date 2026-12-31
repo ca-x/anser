@@ -200,13 +200,10 @@ pub async fn list(
             .map_err(|_| ApiError::limited())?;
         let stamp = revision(&app, &identity).await?;
         if app.store.agent_tasks(agent, "", 1).await?.items.is_empty() {
-            if let Ok(result) = tokio::time::timeout(
-                std::time::Duration::from_secs(wait_seconds.into()),
-                changed(&app, &identity, stamp),
-            )
-            .await
-            {
-                result?;
+            tokio::select! {
+                _ = app.shutdown.cancelled() => {},
+                _ = tokio::time::sleep(std::time::Duration::from_secs(wait_seconds.into())) => {},
+                result = changed(&app, &identity, stamp) => { result?; },
             }
             revision(&app, &identity).await?;
         }

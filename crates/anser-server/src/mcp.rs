@@ -370,6 +370,7 @@ pub(crate) async fn handle(
     if let Some(host) = public.as_ref().and_then(reqwest::Url::host_str) {
         hosts.push(host.to_owned());
     }
+    let shutdown = app.shutdown.child_token();
     let identity = Arc::new(identity);
     let service: StreamableHttpService<Mcp, LocalSessionManager> = StreamableHttpService::new(
         move || {
@@ -401,6 +402,7 @@ pub(crate) async fn handle(
         },
         Default::default(),
         StreamableHttpServerConfig::default()
+            .with_cancellation_token(shutdown)
             .with_allowed_hosts(hosts)
             .with_legacy_session_mode(false)
             .with_json_response(true)

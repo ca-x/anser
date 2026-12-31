@@ -3670,6 +3670,71 @@ async fn resource_update(stream: &mut reqwest::Response, uri: &str, private: &st
     assert!(!data.contains(private));
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn shutdown_closes_live_subscriptions_without_cancelling_the_question() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("anser.sqlite3");
+    let mut server = Server::start(&db);
+    let key = Some(BOOTSTRAP_KEY);
+    let question: Value = server.json(
+        Method::POST, "/v1/interactions", key,
+        json!({"recipient":BOOTSTRAP_USER,"title":"Deploy?","mcd":":::buttons\n- [Yes](yes)\n- [No](no)\n:::"}),
+        StatusCode::CREATED,
+    ).await;
+    let path = format!("/v1/interactions/{}", json_string(&question, "id"));
+    let mut stream = server
+        .request(Method::GET, &format!("{path}/events"), key)
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await
+        .unwrap();
+    assert!(String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("pending"));
+    let uri = "anser://interactions/pending";
+    let mut subscription = subscribe_resource(&server, BOOTSTRAP_KEY, uri).await;
+    resource_update(&mut subscription, uri, "Deploy?").await;
+    let agent: Value = server
+        .json(
+            Method::POST,
+            "/v1/api-keys",
+            key,
+            json!({"name":"worker","scopes":["agent"]}),
+            StatusCode::CREATED,
+        )
+        .await;
+    let tasks = "anser://inbox/tasks";
+    let mut task_stream = subscribe_resource(&server, json_string(&agent, "token"), tasks).await;
+    resource_update(&mut task_stream, tasks, "Deploy?").await;
+
+    assert!(
+        Command::new("kill")
+            .arg("-TERM")
+            .arg(server.child.id().to_string())
+            .status()
+            .unwrap()
+            .success()
+    );
+    let exit = tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            if let Some(status) = server.child.try_wait().unwrap() {
+                break status;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("shutdown blocked by a subscription or worker");
+    assert!(exit.success(), "server exited with {exit}");
+    assert!(stream.chunk().await.unwrap().is_none());
+    subscription.bytes().await.unwrap();
+    task_stream.bytes().await.unwrap();
+    drop(server);
+    let restarted = Server::start(&db);
+    let saved: Value = restarted.get(&path, key).await;
+    assert_eq!(saved["status"], "pending");
+    assert_eq!(saved["id"], question["id"]);
+}
+
 #[tokio::test]
 async fn mcp_sends_a_durable_interaction_and_wakes_when_only_the_recipient_replies() {
     async fn mcp(server: &Server, key: &str, method: &str, params: Value) -> Value {

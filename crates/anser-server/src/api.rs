@@ -29,6 +29,7 @@ use crate::error::{ApiError, ApiJson, ApiPath, ApiQuery, ApiResult};
 use crate::templates::PublishRequest;
 
 pub struct App {
+    pub shutdown: anser_queue::CancellationToken,
     pub store: Arc<Store>,
     pub enqueuer: Enqueuer,
     pub host: Arc<ChannelHost>,
@@ -1361,7 +1362,7 @@ async fn wait_receipt(
     };
     let start = tokio::time::Instant::now();
     let max = Duration::from_millis(wait.timeout_ms.unwrap_or(8_000).clamp(1, 30_000));
-    while receipt.status == "pending" && start.elapsed() < max {
+    while receipt.status == "pending" && start.elapsed() < max && !app.shutdown.is_cancelled() {
         tokio::time::sleep(Duration::from_millis(80)).await;
         receipt.status = app
             .store
@@ -1553,7 +1554,10 @@ async fn inbox(
         .inbox_waiters
         .try_acquire()
         .map_err(|_| ApiError::limited())?;
-    let _ = tokio::time::timeout(Duration::from_secs(20), notify).await;
+    tokio::select! {
+        _ = app.shutdown.cancelled() => {},
+        _ = tokio::time::timeout(Duration::from_secs(20), notify) => {},
+    }
     if identity.session
         && !app
             .store

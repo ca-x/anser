@@ -182,7 +182,9 @@ async fn serve(config: ServerConfig, host: Arc<ChannelHost>) -> anyhow::Result<(
     let (channel_runtime, channel_changes) =
         channel_runtime::ChannelRuntime::start(store.clone(), host.clone());
     let (enqueuer, ingest) = Enqueuer::start(store.clone());
+    let shutdown = anser_queue::CancellationToken::new();
     let app = Arc::new(api::App {
+        shutdown: shutdown.clone(),
         enqueuer,
         store: store.clone(),
         host: host.clone(),
@@ -205,8 +207,7 @@ async fn serve(config: ServerConfig, host: Arc<ChannelHost>) -> anyhow::Result<(
         inbox_waiters: tokio::sync::Semaphore::new(1_024),
         send_waiters: tokio::sync::Semaphore::new(128),
     });
-    let schedule_stop = anser_queue::CancellationToken::new();
-    let schedules = tokio::spawn(scheduled_tasks::work(app.clone(), schedule_stop.clone()));
+    let schedules = tokio::spawn(scheduled_tasks::work(app.clone(), shutdown.clone()));
     let router = api::router()
         .layer(DefaultBodyLimit::max(3 * 1024 * 1024))
         .layer(cors)
@@ -231,13 +232,22 @@ async fn serve(config: ServerConfig, host: Arc<ChannelHost>) -> anyhow::Result<(
         listener,
         router.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown({
+        let shutdown = shutdown.clone();
+        async move {
+            shutdown_signal().await;
+            // End subscriptions before Axum waits for open responses to drain.
+            shutdown.cancel();
+        }
+    })
     .await;
-    schedule_stop.cancel();
+    shutdown.cancel();
     let schedules_result = schedules.await;
+    // Workers hold App (and both senders) via InboxService. Release them
+    // before waiting for the ingest and channel receivers to reach EOF.
+    workers.stop().await;
     let ingest_result = ingest.await;
     let channel_result = channel_changes.await;
-    workers.stop().await;
     schedules_result?;
     ingest_result?;
     channel_result?;
