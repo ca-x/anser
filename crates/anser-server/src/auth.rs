@@ -27,7 +27,6 @@ use crate::totp;
 
 static PASSWORD_WORK: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 
-const SESSION_TTL: i64 = 7 * 86_400_000;
 const PAIR_TTL: i64 = 120_000;
 const BOOTSTRAP_ID: &str = "00000000000000000000000000000000";
 
@@ -302,14 +301,7 @@ pub async fn login(
     let (id, token) = new_token(None);
     let user = app
         .store
-        .create_session(
-            &id,
-            &self::hash(&token),
-            &user.id,
-            now_ms() + SESSION_TTL,
-            &hash,
-            proof,
-        )
+        .create_session(&id, &self::hash(&token), &user.id, &hash, proof)
         .await
         .map_err(|error| match error {
             anser_store::DataError::Missing => ApiError::auth(),
@@ -454,13 +446,7 @@ pub async fn exchange(
     let (id, token) = new_token(None);
     let user = app
         .store
-        .exchange_pair(
-            &hash(&input.code),
-            device_name,
-            &id,
-            &hash(&token),
-            now_ms() + SESSION_TTL,
-        )
+        .exchange_pair(&hash(&input.code), device_name, &id, &hash(&token))
         .await
         .map_err(|error| match error {
             anser_store::DataError::Missing => ApiError::auth(),

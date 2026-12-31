@@ -1,7 +1,7 @@
 import { TabsTrigger } from "nsh-ui";
-import { promptForUpdate } from "nsh/updater";
+import { UpdateDialog } from "./components/Updates";
 import { t } from "nsh/i18n";
-import { DesktopTray } from "anser-native";
+import { DesktopTray, SessionVault } from "anser-native";
 import {
   cleanup,
   effect,
@@ -21,7 +21,7 @@ import { Button, createNavStack, NavStack, Tooltip } from "nsh/base";
 import { Application, currentWindow, isAvailable as desktopAvailable, Tray } from "nsh/desktop";
 import { TabBar } from "nsh/mobile";
 import { Head } from "nsh/web";
-import { messageFor, type AnserApi } from "./api";
+import { messageFor, AnserApi, ApiError, isSignIn } from "./api";
 import appIcon from "./assets/logo.png";
 import { Icon } from "nsh-icon";
 import { Puzzle, ChevronLeft, ChevronRight, History as HistoryIcon, IdBadge, Inbox as InboxIcon, LogOut, Route as RouteIcon, Send, Server, Settings, Tag } from "nsh-icon-kubai";
@@ -154,7 +154,6 @@ const sections: {
 
 export function AnserApp() {
   const preferences = createPreferences();
-  if (desktopAvailable && platform.os !== "web") void promptForUpdate({ quiet: true });
   const servers = createServers();
   let restoreWindow = () => {};
   if (desktopAvailable && platform.os !== "web") {
@@ -283,7 +282,11 @@ export function AnserApp() {
       } else previous.api.close();
     }
     const expired = signal(false);
-    api.onUnauthorized = () => expired.set(true);
+    api.onUnauthorized = () => {
+      if (!sessions().some(entry => entry.api === api)) return;
+      expired.set(true);
+      servers.forget(api.origin);
+    };
     const connection = {
       id: ++sessionId,
       inbox: signal<InboxState | undefined>(),
@@ -298,13 +301,73 @@ export function AnserApp() {
     };
     sessions.update((items) => [...items.filter((item) => item !== previous), connection]);
     servers.remember(api.origin, activate);
-    if (activate || session() === previous) session.set(connection);
+    if (activate || (previous && session() === previous)) session.set(connection);
+  }
+
+  let started = false;
+  let live = true;
+  const restoring = new Set<AnserApi>();
+  cleanup(() => {
+    live = false;
+    for (const api of restoring) api.close();
+  });
+  effect(() => {
+    if (started || platform.os === "web" || !servers.ready() || !preferences.ready()) return;
+    started = true;
+    const last = servers.last();
+    const saved = servers.items().filter(item => item.slot);
+    // Prefer the last server but don't strand other restored sessions behind
+    // the login screen when it has expired or was a memory-only API key.
+    void Promise.all(saved.map(({ origin, slot }) => restore(origin, slot!, origin === last))).then(() => {
+      if (!live || session()) return;
+      const fallback = sessions().find(item => !item.expired());
+      if (fallback) switchServer(fallback.api.origin);
+    });
+  });
+
+  async function restore(origin: string, slot: string, preferred: boolean) {
+    const current = () => live && servers.slotFor(origin) === slot && !sessions().some(entry => entry.api.origin === origin);
+    let api: AnserApi | undefined;
+    try {
+      const raw = await SessionVault.load(slot);
+      if (!current()) return;
+      const saved = raw && JSON.parse(raw);
+      if (!saved || saved.origin !== origin || typeof saved.token !== "string" || !saved.token ||
+          (saved.method !== "password" && saved.method !== "pairing")) {
+        servers.forget(origin);
+        return;
+      }
+      api = new AnserApi(origin, saved.token);
+      restoring.add(api);
+      const user = await api.me();
+      if (!current()) return;
+      if (!isSignIn({ token: saved.token, user })) {
+        servers.vaultError.set(true);
+        return;
+      }
+      let unavailable = false;
+      const channels = await api.channels().catch(error => {
+        if (error instanceof ApiError && error.status === 401) throw error;
+        unavailable = true;
+        return [];
+      });
+      if (!current()) return;
+      restoring.delete(api);
+      connected(api, channels, user, preferred && !session(), unavailable, saved.method);
+    } catch (error) {
+      if (!current()) return;
+      if (error instanceof ApiError && error.status === 401) servers.forget(origin);
+      else servers.vaultError.set(true);
+    } finally {
+      if (api && restoring.delete(api)) api.close();
+    }
   }
 
   async function signOut() {
     const current = session();
     if (!current || disconnecting()) return;
     disconnecting.set(true);
+    servers.forget(current.api.origin);
     // Remove local session, screens, and notification previews immediately.
     const remaining = sessions().filter((item) => item !== current);
     sessions.set(remaining);
@@ -329,7 +392,9 @@ export function AnserApp() {
           <InboxConnection preferences={preferences} session={connection()} speech={speech} notifications={notifications} />
         </If>}
       </Each>
+      <UpdateDialog preferences={preferences} />
       <SpeechPlayer state={speech} />
+      <If when={servers.vaultError()}><Hint>{t("connection.vault_error")}</Hint></If>
       <If when={preferences.ready() && servers.ready()}>
         <If
           when={session()}
@@ -845,7 +910,7 @@ function Workspace(props: {
                     <If when={globalAdmin() && preferenceTab() === "proxy"}>
                       <ProxyProfiles api={api} revision={proxyRevision()} onOpen={(profile) => open({ name: "proxy-editor", profile })} onCreate={() => open({ name: "proxy-editor" })} />
                     </If>
-                    <If when={preferenceTab() === "about"}><AboutContent api={api} /></If>
+                    <If when={preferenceTab() === "about"}><AboutContent preferences={props.preferences} api={api} /></If>
                   </WorkspacePage>
                 );
               case "notifications":

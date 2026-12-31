@@ -81,7 +81,7 @@ function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isSignIn(value: unknown): value is SignIn {
+export function isSignIn(value: unknown): value is SignIn {
   if (!isObject(value) || !isObject(value.user)) return false;
   const { token, user } = value;
   return typeof token === "string" && /^[A-Za-z0-9._~+/-]+=*$/.test(token) &&

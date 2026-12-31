@@ -63,7 +63,7 @@
 
 ## 连接与凭据
 
-TSX 通过 `fetch` 使用公开 HTTP API。自托管地址需要通过 NSH 的网络 capability 授权。普通 NSH Storage 只有应用隔离保证，API Key 默认仅存于会话内存。持久会话需先确认原生平台提供的安全凭据存储。Web 使用服务端显式配置的 CORS 来源。
+TSX 通过 `fetch` 使用公开 HTTP API。自托管地址需要通过 NSH 的网络 capability 授权。普通 NSH Storage 只有应用隔离保证，API Key 默认仅存于会话内存。原生客户端使用系统凭据库保存账号及配对会话，普通存储只记录随机索引。恢复时检查服务器来源并请求 `/v1/auth/me`，拒绝凭据跨服务器复用。凭据库不可用时不降级到明文存储。Web 使用服务端显式配置的 CORS 来源。
 
 ## 验收
 

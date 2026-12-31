@@ -9,6 +9,7 @@ import {
 } from "nsh";
 import { setLocale } from "nsh/i18n";
 import type { JsonObject } from "./contracts";
+import { createUpdates } from "./components/Updates";
 import { SystemTheme } from "anser-native";
 
 const storageKey = "anser.preferences";
@@ -18,6 +19,8 @@ type Appearance = "system" | "light" | "dark" | "omarchy";
 type Settings = {
   language: Language;
   appearance: Appearance;
+  autoUpdate?: boolean;
+  skippedVersion?: string;
   sidebarCollapsed?: boolean;
   closeBehavior?: "tray";
   systemNotifications?: boolean;
@@ -38,10 +41,12 @@ function parseSettings(raw: string | null, omarchyAvailable: boolean): Settings 
   try {
     const value: unknown = JSON.parse(raw);
     if (typeof value !== "object" || value === null) return undefined;
-    const { language, appearance, sidebarCollapsed, closeBehavior, systemNotifications, notificationPreview, muted, speechAutoplay, blink1 } = value as Partial<Settings>;
+    const { language, appearance, autoUpdate, skippedVersion, sidebarCollapsed, closeBehavior, systemNotifications, notificationPreview, muted, speechAutoplay, blink1 } = value as Partial<Settings>;
     return {
       language: language === "en" || language === "zh-CN" ? language : "system",
       appearance: resolveAppearance(appearance, omarchyAvailable),
+      ...(autoUpdate === true ? { autoUpdate: true } : {}),
+      ...(typeof skippedVersion === "string" ? { skippedVersion } : {}),
       ...(sidebarCollapsed === true ? { sidebarCollapsed: true } : {}),
       ...(closeBehavior === "tray" ? { closeBehavior } : {}),
       ...(notificationPreview === true ? { notificationPreview } : {}),
@@ -120,6 +125,9 @@ export function createPreferences() {
     ready,
     saved,
     omarchyAvailable,
+    updates: createUpdates(),
+    automatic(enabled: boolean) { update({ ...settings(), autoUpdate: enabled || undefined }); },
+    skipVersion(version?: string) { update({ ...settings(), skippedVersion: version }); },
     muted: (origin: string) => settings().muted?.includes(origin) ?? false,
     mute(origin: string, quiet: boolean) {
       const muted = (settings().muted ?? []).filter(value => value !== origin);

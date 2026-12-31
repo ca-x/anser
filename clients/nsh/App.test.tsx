@@ -2633,3 +2633,77 @@ test("mobile pairing falls back to link import without a camera or network reque
   await app.waitFor("预览服务器");
   expect(app.requests()).toEqual([]);
 });
+
+test("restores a vault session after restart and clears it on disconnect", async () => {
+  const vault = new Map<string, string>();
+  const modules = { "anser-native": {
+    "SessionVault.save": (slot: string, value: string) => {
+      if (value) vault.set(slot, value); else vault.delete(slot);
+      return "";
+    },
+    "SessionVault.load": (slot: string) => vault.get(slot) ?? "",
+  }};
+  const options = { platform: "linux" as const, width: 1120, height: 860, modules };
+  const first = await open("./App.tsx", { ...options, storage: chinesePreferences, network: baseNetwork() });
+  await first.press("在此设备保持登录");
+  await login(first);
+  await first.waitUntil(() => vault.size === 1);
+  const storage = first.storage();
+  expect(JSON.stringify(storage).includes("fixture-token")).toBe(false);
+  expect([...vault.values()][0].includes("fixture-password")).toBe(false);
+  const app = await open("./App.tsx", { ...options, storage, network: {
+    ...baseNetwork(), [`${endpoints}/auth/me`]: { body: user }, [`POST ${endpoints}/auth/logout`]: { status: 204 },
+  }});
+  await app.waitFor("role:button[发送通知]");
+  expect(app.requests().some(request => request.url.endsWith("/auth/login"))).toBe(false);
+  await app.press("role:button[断开连接]");
+  await app.waitUntil(() => vault.size === 0);
+  expect(app.storage()["anser.servers"].includes("slot")).toBe(false);
+});
+
+test("localized updater uses preferences, not the system language", async () => {
+  const app = await open("./App.tsx", { platform: "android", locale: "en", storage: chinesePreferences,
+    modules: { "nsh/updater": { checkForUpdate: () => ({ version: "9.9.9", canInstall: true, shell: false,
+      url: "https://example.test/download", notes: "雁字更新说明\n\nAnser release notes" }) } },
+  });
+  await app.press("偏好设置");
+  await app.press("关于");
+  await app.press("检查更新");
+  await app.waitFor("发现新版本");
+  await app.waitFor("雁字更新说明");
+  await app.press("跳过此版本");
+  await app.waitUntil(() => JSON.parse(app.storage()["anser.preferences"]).skippedVersion === "9.9.9");
+});
+
+test("vault restore rejects an origin mismatch and forgets only rejected sessions", async () => {
+  for (const status of [401, 503, 0]) {
+    const slot = "11111111-1111-4111-8111-111111111111";
+    let deleted = false;
+    const app = await open("./App.tsx", {
+      platform: "linux", storage: { ...chinesePreferences,
+        "anser.servers": JSON.stringify({ profiles: [{ origin, slot }], last: origin }),
+      },
+      modules: { "anser-native": {
+        "SessionVault.load": () => JSON.stringify({ origin: status ? origin : "https://other.example.test", token: "vault-test", method: "pairing" }),
+        "SessionVault.save": (key: string, value: string) => { deleted = key === slot && value === ""; return ""; },
+      } },
+      network: { [`${endpoints}/auth/me`]: { status: status || 200, body: {} } },
+    });
+    if (status === 503) await app.waitFor("无法保存或恢复登录状态，请检查网络和系统凭据库。");
+    else await app.waitUntil(() => deleted);
+    expect(deleted).toBe(status !== 503);
+    expect(app.requests().length).toBe(status ? 1 : 0);
+    expect(app.storage()["anser.servers"].includes(slot)).toBe(status === 503);
+  }
+});
+
+test("manual update check reports the current version in English", async () => {
+  const app = await open("./App.tsx", { platform: "linux", width: 1120, height: 860, locale: "en",
+    modules: { "nsh/updater": { checkForUpdate: () => null } },
+  });
+  await app.press("Preferences");
+  await app.press("About");
+  await app.press("Check for updates");
+  await app.waitFor("You’re up to date");
+  await app.press("Close");
+});

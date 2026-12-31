@@ -10,6 +10,7 @@ test("collapsible navigation, persisted retention and responsive account actions
   page.setDefaultTimeout(6000);
   const site = "https://anser.test";
   const dist = new URL("../dist/", import.meta.url);
+  let lifetime = { days: 7 };
   let history = { enabled: true, days: 30 };
   let account = { id: "office", name: "Office", channel: "ntfy", enabled: true, tags: [], priority: 0, weight: 1 };
   await page.route(site + "/**", (route) => {
@@ -18,6 +19,10 @@ test("collapsible navigation, persisted retention and responsive account actions
     if (pathname.startsWith("/admin")) return route.fulfill({ path: fileURLToPath(new URL("index.html", dist)) });
     if (pathname.startsWith(prefix)) return route.fulfill({ path: fileURLToPath(new URL(pathname.slice(prefix.length), dist)) });
     if (pathname === "/v1/auth/me") return route.fulfill({ json: { id: "admin", username: "admin", admin: true, enabled: true } });
+    if (pathname === "/v1/settings/session-lifetime") {
+      if (route.request().method() === "PUT") lifetime = route.request().postDataJSON();
+      return route.fulfill({ json: lifetime });
+    }
     if (pathname === "/v1/settings/history-retention") {
       if (route.request().method() === "PUT") history = route.request().postDataJSON();
       return route.fulfill({ json: history });
@@ -67,7 +72,13 @@ test("collapsible navigation, persisted retention and responsive account actions
   await page.getByRole("button", { name: "Save settings" }).click();
   await page.getByText("Settings saved.", { exact: true }).waitFor();
   assert.deepEqual(history, { enabled: false, days: 45 });
+  const days = page.getByLabel("Session lifetime (days)");
+  await days.fill("30");
+  await page.getByRole("button", { name: "Save lifetime" }).click();
+  await page.getByRole("form", {name: "Login sessions"}).getByRole("status").waitFor();
+  assert.deepEqual(lifetime, { days: 30 });
   await page.reload();
+  assert.equal(await days.inputValue(), "30");
   const cleanup = page.getByRole("switch", { name: "Automatically clean up delivery history" });
   await cleanup.waitFor();
   assert.equal(await cleanup.isChecked(), false);

@@ -11,11 +11,12 @@ import {
 import { t } from "nsh/i18n";
 import type { AnserApi } from "../api";
 import logo from "../assets/logo.png";
-import { Action, Panel } from "../components/Controls";
-import { promptForUpdate } from "nsh/updater";
-import { platform, signal } from "nsh";
+import { Action, Panel, Toggle } from "../components/Controls";
+import type { Preferences } from "../preferences";
+import { isAvailable as desktop } from "nsh/desktop";
+import { platform } from "nsh";
 
-export function AboutContent(props: { api?: AnserApi }) {
+export function AboutContent(props: { api?: AnserApi; preferences: Preferences }) {
   const server = resource(
     () => props.api,
     (api, { signal }) => api.info(signal),
@@ -33,11 +34,7 @@ export function AboutContent(props: { api?: AnserApi }) {
           easing: [0.23, 1, 0.32, 1],
         },
   });
-  const checking = signal(false);
-  async function check() {
-    checking.set(true);
-    try { await promptForUpdate(); } finally { checking.set(false); }
-  }
+  const updates = props.preferences.updates;
   const clientVersion = appInfo().version;
 
   return (
@@ -71,7 +68,8 @@ export function AboutContent(props: { api?: AnserApi }) {
           </View>
         </If>
         <If when={platform.os !== "web"}>
-          <Action label={t(checking() ? "about.checking" : "about.check")} disabled={checking()} onPress={check} />
+          <Action label={t("about.check")} onPress={() => void updates.check()} />
+          <If when={desktop}><Toggle label={t("update.auto")} checked={!!props.preferences.settings().autoUpdate} onChange={props.preferences.automatic} /></If>
         </If>
         <Downloads />
       </Panel>

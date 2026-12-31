@@ -100,6 +100,10 @@ pub fn router() -> Router<Arc<App>> {
             "/v1/settings/history-retention",
             get(crate::settings::history).put(crate::settings::save_history),
         )
+        .route(
+            "/v1/settings/session-lifetime",
+            get(crate::settings::sessions).put(crate::settings::save_sessions),
+        )
         .route("/v1/auth/login", post(auth::login))
         .route("/v1/auth/totp", get(crate::totp::status))
         .route("/v1/auth/totp/setup", post(crate::totp::setup))

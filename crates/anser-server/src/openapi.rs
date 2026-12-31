@@ -159,6 +159,13 @@ pub async fn document(
             ],
         ),
         (
+            "/v1/settings/session-lifetime",
+            &[
+                "GET / Read login session lifetime",
+                "PUT / Set lifetime for new login and pairing sessions",
+            ],
+        ),
+        (
             "/v1/settings/history-retention",
             &[
                 "GET / Read the delivery history retention settings",
@@ -697,6 +704,7 @@ fn request_schema(path: &str, method: &str) -> Option<&'static str> {
         ("PUT", "/v1/accounts/{id}") => Some("AccountUpdate"),
         ("POST", "/v1/accounts/{id}/test") => Some("Message"),
         ("POST", "/v1/schedules") => Some("ScheduleInput"),
+        ("PUT", "/v1/settings/session-lifetime") => Some("SessionLifetime"),
         ("PUT", "/v1/settings/history-retention") => Some("HistoryRetention"),
         ("PUT", "/v1/schedules/{id}") => Some("ScheduleState"),
         ("PATCH", "/v1/schedules/{id}") => Some("ScheduleEdit"),
@@ -770,6 +778,7 @@ fn success_schema(path: &str, method: &str) -> Option<(&'static str, Value)> {
             "200",
             json!({"type":"object","properties":{"endpoint":{"type":"string","format":"uri","nullable":true}}}),
         ),
+        ("GET" | "PUT", "/v1/settings/session-lifetime") => ("200", reference("SessionLifetime")),
         ("GET" | "PUT", "/v1/settings/history-retention") => ("200", reference("HistoryRetention")),
         ("GET", "/v1/schedules") => ("200", page("Schedule")),
         ("POST", "/v1/schedules") => ("201", reference("Schedule")),
@@ -1036,6 +1045,7 @@ fn schemas() -> Value {
                 "config":{"type":"object","writeOnly":true},"input":{"writeOnly":true}},
                 "description":"Omit rule and start_at to retain the next run. Omit config and input to retain them unless changing task plugin."},
             "ScheduleDetail":{"allOf":[reference("Schedule"),{"type":"object","properties":{"config":{"type":"object","nullable":true,"description":"Editable task options. Private input is omitted."}}}]},
+            "SessionLifetime":{"type":"object","additionalProperties":false,"required":["days"],"properties":{"days":{"type":"integer","minimum":1,"maximum":365,"default":7}}},
             "HistoryRetention":{"type":"object","additionalProperties":false,"required":["enabled","days"],
                 "properties":{"enabled":boolean,"days":{"type":"integer","minimum":1,"maximum":3650}}},
             "ScheduleState":{"type":"object","required":["enabled"],"properties":{"enabled":boolean}},

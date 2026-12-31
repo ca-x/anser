@@ -72,6 +72,22 @@ pub struct InboxSpeech<'a> {
 }
 
 impl Store {
+    pub async fn session_days(&self) -> Result<u32> {
+        Ok(
+            sqlx::query_scalar("SELECT days FROM session_policy WHERE id=1")
+                .fetch_one(&self.0)
+                .await?,
+        )
+    }
+
+    pub async fn set_session_days(&self, days: u32) -> Result<()> {
+        let result = sqlx::query("UPDATE session_policy SET days=? WHERE id=1")
+            .bind(days)
+            .execute(&self.0)
+            .await?;
+        affected(result.rows_affected())
+    }
+
     pub async fn profile(&self, user_id: &str) -> Result<UserProfile> {
         let profile = user_profile::Entity::find_by_id(user_id)
             .one(self.business_db())
@@ -205,12 +221,11 @@ impl Store {
         id: &str,
         hash: &[u8],
         user_id: &str,
-        expiry: i64,
         expected_password: &str,
         factor: Option<FactorProof<'_>>,
     ) -> Result<User> {
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
-        let user = session(&mut tx, id, hash, user_id, expiry, Some(expected_password)).await?;
+        let user = session(&mut tx, id, hash, user_id, Some(expected_password)).await?;
         consume_factor(&mut tx, user_id, factor).await?;
         tx.commit().await?;
         Ok(user)
@@ -279,7 +294,6 @@ impl Store {
         device_name: &str,
         id: &str,
         hash: &[u8],
-        expiry: i64,
     ) -> Result<User> {
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
         let (user, name): (String, String) = sqlx::query_as(
@@ -291,7 +305,7 @@ impl Store {
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(DataError::Missing)?;
-        let user = session(&mut tx, id, hash, &user, expiry, None).await?;
+        let user = session(&mut tx, id, hash, &user, None).await?;
         sqlx::query("UPDATE api_keys SET paired=1,name=? WHERE id=?")
             .bind(if name.is_empty() { device_name } else { &name })
             .bind(id)
@@ -597,7 +611,6 @@ async fn session(
     id: &str,
     hash: &[u8],
     user_id: &str,
-    expiry: i64,
     expected_password: Option<&str>,
 ) -> Result<User> {
     let user: User = sqlx::query_as("SELECT id,username,password_hash,admin,enabled,created_at FROM users WHERE id=? AND enabled=1 AND (? IS NULL OR password_hash=?)")
@@ -607,8 +620,13 @@ async fn session(
     } else {
         r#"["send","subscribe"]"#
     };
+    // Apply the policy in the same write transaction that issues the session.
+    let days: u32 = sqlx::query_scalar("SELECT days FROM session_policy WHERE id=1")
+        .fetch_one(&mut *tx)
+        .await?;
+    let now = now_ms();
     sqlx::query("INSERT INTO api_keys(id,secret_hash,name,scopes,expires_at,created_at,user_id,session) VALUES(?,?,?,?,?,?,?,1)")
-        .bind(id).bind(hash).bind("login session").bind(scopes).bind(expiry).bind(now_ms())
+        .bind(id).bind(hash).bind("login session").bind(scopes).bind(now + i64::from(days)*86_400_000).bind(now)
         .bind(user_id).execute(tx).await?;
     Ok(user)
 }

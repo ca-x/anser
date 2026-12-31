@@ -3,13 +3,14 @@ import { t } from "nsh/i18n";
 import { AboutContent } from "./About";
 import { Camera } from "nsh-extra";
 import { PairingQr } from "anser-native";
-import { cleanup, effect, platform, Scroll, signal, type Signal, Text, untracked, View } from "nsh";
+import { appInfo, cleanup, effect, platform, Scroll, signal, type Signal, Text, untracked, View } from "nsh";
 import { Tabs, TabsList, TabsTrigger } from "nsh-ui";
 import { AnserApi, ApiError, validateOrigin } from "../api";
 import type { Channel, User } from "../contracts";
 import { pairingHint, parsePairing, type Pairing, type PairingAttempt } from "../pairing";
 import {
   Action,
+  Toggle,
   Choice,
   confirm,
   Field,
@@ -52,6 +53,7 @@ export function Connection(props: {
   const screen = signal<"login" | "servers" | "import" | "preferences">("login");
   const showSavedServers = () => !props.embedded && props.servers.items().length > 0 && !pair()?.code;
   const saved = () => props.servers.items().some((item) => item.origin === chosenOrigin());
+  const remember = signal(!appInfo().development && platform.os !== "web");
   const method = signal<"password" | "key">("password");
   const username = signal("");
   const key = signal("");
@@ -170,6 +172,7 @@ export function Connection(props: {
         if (!accepted || !connect.live()) return;
       }
 
+      let sessionToken: string | undefined;
       let user: User | undefined;
       let api: AnserApi;
       if (loginMethod !== "key") {
@@ -209,6 +212,7 @@ export function Connection(props: {
         if (!connect.live()) return;
         resetChallenge();
         user = signed.user;
+        sessionToken = signed.token;
         api = new AnserApi(publicApi.origin, signed.token);
       } else {
         api = new AnserApi(origin, loginKey);
@@ -234,7 +238,10 @@ export function Connection(props: {
         resetCredentials();
         attempt.set(undefined);
         if (invitation) props.onPairingHandled?.(invitation);
+        const keep = remember();
         props.onConnect(api, channels, user, catalogUnavailable, loginMethod);
+        if (keep && sessionToken && loginMethod !== "key") props.servers.keep(api.origin, sessionToken, loginMethod);
+        else props.servers.forget(api.origin);
       } finally {
         if (pending === api) {
           pending = undefined;
@@ -278,7 +285,7 @@ export function Connection(props: {
         <If when={pairingHint(attempt())}>{(message) => <Hint>{message()}</Hint>}</If>
         <PreferenceControls preferences={props.preferences} />
         <Action label={t("about.title")} kind="quiet" class="self-start" onPress={() => showAbout.update((value) => !value)} />
-        <If when={showAbout()}><AboutContent /></If>
+        <If when={showAbout()}><AboutContent preferences={props.preferences} /></If>
       </If>
       <If when={screen() === "servers"}>
         <ServerProfiles
@@ -416,9 +423,9 @@ export function Connection(props: {
                     </If>
                   </View>
                 </If>
-                <Hint>
-                  {t("connection.your_credentials_are_kept_for_this")}
-                </Hint>
+                <If when={platform.os !== "web" && method() === "password"} else={<Hint>{t("connection.your_credentials_are_kept_for_this")}</Hint>}>
+                  <Toggle label={t("connection.remember")} checked={remember()} onChange={remember.set} disabled={connect.busy()} />
+                </If>
                 <Action
                   label={
                     connect.busy()
@@ -440,6 +447,9 @@ export function Connection(props: {
                 </If>
               </View>
               <Field label={t("connection.device_name")} value={deviceName()} onChange={deviceName.set} disabled={connect.busy() || exchangeUnconfirmed()} />
+              <If when={platform.os !== "web" && !exchangeUnconfirmed()}>
+                <Toggle label={t("connection.remember")} checked={remember()} onChange={remember.set} disabled={connect.busy()} />
+              </If>
               <If when={!exchangeUnconfirmed()}><Hint>{t("connection.confirm_that_you_trust_this_server")}</Hint></If>
               <Action
                 label={t("connection.connect_using_pairing_code")}

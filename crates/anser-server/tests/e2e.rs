@@ -3774,6 +3774,47 @@ async fn mcp_sends_a_durable_interaction_and_wakes_when_only_the_recipient_repli
 }
 
 #[tokio::test]
+async fn session_lifetime_only_affects_new_sessions_and_persists() {
+    const PATH: &str = "/v1/settings/session-lifetime";
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("anser.sqlite3");
+    let server = Server::start(&path);
+    let admin = server.login(BOOTSTRAP_USER, BOOTSTRAP_PASSWORD).await;
+    let default: Value = server.get(PATH, Some(&admin)).await;
+    assert_eq!(default, json!({"days":7}));
+    paired_sessions(&server, &admin).await;
+    for (days, status) in [
+        (0, StatusCode::BAD_REQUEST),
+        (366, StatusCode::BAD_REQUEST),
+        (30, StatusCode::OK),
+    ] {
+        let _: Value = server
+            .json(
+                Method::PUT,
+                PATH,
+                Some(&admin),
+                json!({"days":days}),
+                status,
+            )
+            .await;
+    }
+    drop(server);
+    let server = Server::start(&path);
+    let saved: Value = server.get(PATH, Some(&admin)).await;
+    assert_eq!(saved, json!({"days":30}));
+    paired_sessions(&server, &admin).await;
+    let list: Value = server.get("/v1/auth/paired-clients", Some(&admin)).await;
+    let mut durations: Vec<_> = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["expires_at"].as_i64().unwrap() - v["created_at"].as_i64().unwrap())
+        .collect();
+    durations.sort_unstable();
+    assert_eq!(durations, [7, 7, 30, 30].map(|days: i64| days * 86_400_000));
+}
+
+#[tokio::test]
 async fn history_retention_settings_require_global_admin_and_survive_restart() {
     const SETTINGS: &str = "/v1/settings/history-retention";
     let temp = tempfile::tempdir().unwrap();
@@ -4401,6 +4442,15 @@ async fn administrators_manage_paired_clients_independently_of_password_sessions
         )
         .await;
     let password_session = server.login("pilot", ACCOUNT_PASSWORD).await;
+    let _: Value = server
+        .json(
+            Method::PUT,
+            "/v1/settings/session-lifetime",
+            Some(&password_session),
+            json!({"days":365}),
+            StatusCode::FORBIDDEN,
+        )
+        .await;
     let issue = |token: &str, name: &str| {
         server
             .request(Method::POST, "/v1/auth/pair", Some(token))

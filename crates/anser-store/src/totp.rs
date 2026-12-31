@@ -266,14 +266,7 @@ mod tests {
     async fn new_session(store: &Store, user: &crate::users::User) -> String {
         let id = crate::new_id();
         store
-            .create_session(
-                &id,
-                &[0; 32],
-                &user.id,
-                now_ms() + 60_000,
-                &user.password_hash,
-                None,
-            )
+            .create_session(&id, &[0; 32], &user.id, &user.password_hash, None)
             .await
             .unwrap();
         id

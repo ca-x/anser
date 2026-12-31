@@ -2,12 +2,14 @@ mod audio;
 mod blink1;
 mod pairing;
 mod tray;
+mod vault;
 
 use nsh_core::prelude::*;
 
 #[native_module("anser-native")]
 fn native(registry: &mut Registry) {
     registry.module::<SystemTheme>();
+    registry.module::<vault::SessionVault>();
     registry.module::<pairing::PairingQr>();
     registry.module::<blink1::Blink1Light>();
     registry.class::<audio::LinuxAudio>();

@@ -1,11 +1,12 @@
 import { cleanup, signal, Storage } from "nsh";
+import { SessionVault } from "anser-native";
 import { t } from "nsh/i18n";
 import { ApiError, validateOrigin } from "./api";
 
 const storageKey = "anser.servers";
 const nameLimit = 64;
 
-export type ServerProfile = { origin: string; name: string };
+export type ServerProfile = { origin: string; name: string; slot?: string };
 type Settings = { profiles: ServerProfile[]; defaults: string[]; last?: string };
 
 export function serverLabel(origin: string, name = "") {
@@ -24,7 +25,8 @@ function readSettings(raw: string | null): Settings {
         continue;
       try {
         const origin = validateOrigin(entry.origin);
-        profiles.set(origin, { origin, name: typeof entry.name === "string" ? entry.name.trim().slice(0, nameLimit) : "" });
+        const slot = typeof entry.slot === "string" && /^[a-f0-9-]{36}$/.test(entry.slot) ? entry.slot : undefined;
+        profiles.set(origin, { origin, slot, name: typeof entry.name === "string" ? entry.name.trim().slice(0, nameLimit) : "" });
       } catch {
         // Keep the valid profiles if an older entry can no longer be used.
       }
@@ -48,6 +50,7 @@ export function createServers() {
   const defaults = signal<string[]>([]);
   const last = signal<string | undefined>(undefined);
   const ready = signal(false);
+  const vaultError = signal(false);
   const saved = signal(true);
   let pending = Promise.resolve();
   let live = true;
@@ -64,6 +67,11 @@ export function createServers() {
     .finally(() => { if (live) ready.set(true); });
 
   function persist(next: ServerProfile[], destinations = defaults(), selected: string | null | undefined = last()) {
+    for (const old of items()) {
+      if (old.slot && !next.some(item => item.origin === old.origin && item.slot === old.slot)) {
+        void SessionVault.save(old.slot, "").catch(() => { if (live) vaultError.set(true); });
+      }
+    }
     items.set(next);
     defaults.set(destinations);
     last.set(selected ?? undefined);
@@ -82,7 +90,7 @@ export function createServers() {
       throw new ApiError("server_name_length", t("servers.name_limit"));
     if (normalized !== previous && items().some((item) => item.origin === normalized))
       throw new ApiError("server_already_saved", t("servers.already_saved"));
-    const profile = { origin: normalized, name: trimmed };
+    const profile = { origin: normalized, name: trimmed, slot: previous === normalized ? slotFor(normalized) : undefined };
     const existing = items();
     persist(
       previous
@@ -94,8 +102,29 @@ export function createServers() {
     return profile;
   }
 
+  const slotFor = (origin: string) => items().find(item => item.origin === origin)?.slot;
+  function forget(origin: string) {
+    if (slotFor(origin)) persist(items().map(item => item.origin === origin ? { ...item, slot: undefined } : item));
+  }
+
   return {
     items,
+    vaultError,
+    slotFor,
+    forget,
+    keep(origin: string, token: string, method: "password" | "pairing") {
+      vaultError.set(false);
+      const slot = crypto.randomUUID();
+      persist(items().map(item => item.origin === origin ? { ...item, slot } : item));
+      // An older in-flight write must never restore a removed or replaced login.
+      void SessionVault.save(slot, JSON.stringify({ origin, token, method })).then(() => {
+        if (slotFor(origin) !== slot) return SessionVault.save(slot, "");
+      }).catch(() => {
+        if (!live || slotFor(origin) !== slot) return;
+        forget(origin);
+        vaultError.set(true);
+      });
+    },
     defaults,
     ready,
     saved,
