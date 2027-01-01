@@ -144,7 +144,7 @@ def classify(paths, before, after):
         return 'full'
     changes = set()
     for path in paths:
-        if path.startswith(('docs/', 'clients/nsh/tests/')) or path.endswith(('.md', '.test.ts', '.test.tsx')):
+        if path.startswith(('docs/', 'website/', 'clients/nsh/tests/')) or path.endswith(('.md', '.test.ts', '.test.tsx')):
             continue
         if path == str(PIN):
             changes.add('extensions')

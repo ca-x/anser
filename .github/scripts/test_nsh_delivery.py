@@ -26,6 +26,10 @@ class DeliveryTests(unittest.TestCase):
         code = dict(host, build=42)
         paths = ['clients/nsh/nsh.json', 'clients/nsh/pages/Inbox.tsx', 'clients/nsh/locales/en.json']
         self.assertEqual(delivery.classify(paths, host, code), 'ota')
+        site = ['website/src/main.jsx', 'docs/screenshots/en/server-mcp.png']
+        self.assertEqual(delivery.classify(site, host, host), 'none')
+        self.assertEqual(delivery.classify(site + [str(delivery.PIN)], host, host), 'extensions')
+        self.assertEqual(delivery.classify(site + ['clients/web/src/main.tsx'], host, host), 'full')
         self.assertEqual(delivery.classify([str(delivery.PIN)], host, host), 'extensions')
         self.assertEqual(delivery.classify(['clients/nsh/addons/statistics/Statistics.ts'], host, host), 'full')
         for path in ('clients/nsh/native/src/lib.rs', 'clients/nsh/nsh.lock', 'clients/nsh/addons/api.ts',
