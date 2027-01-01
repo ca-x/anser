@@ -2,14 +2,14 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LinkButton } from "@cloudflare/kumo/components/button";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
-import { ArrowDown, ArrowDownRight, ArrowSquareOut, Code, DesktopTower, EnvelopeSimple, FlowArrow, GithubLogo, Globe, ListChecks, Package, List, SunDim } from "@phosphor-icons/react";
+import { ArrowDown, ArrowDownRight, ArrowSquareOut, Code, DesktopTower, EnvelopeSimple, FlowArrow, GithubLogo, Globe, ChatText, Robot, Package, List, SunDim } from "@phosphor-icons/react";
 import "@cloudflare/kumo/styles/kumo-standalone";
 import "./style.css";
 import { copy } from "./copy";
 import { SdkGuide } from "./SdkGuide";
 import logo from "../../clients/web/src/assets/logo.png";
-import consoleZh from "../../docs/screenshots/zh-CN/server-overview.png";
-import consoleEn from "../../docs/screenshots/en/server-overview.png";
+import consoleZh from "../../docs/screenshots/zh-CN/server-mcp.png";
+import consoleEn from "../../docs/screenshots/en/server-mcp.png";
 
 const repo = "https://github.com/ca-x/anser";
 const latest = repo + "/releases/latest/download/";
@@ -23,15 +23,15 @@ const compactNavigation = window.matchMedia("(max-width: 56rem)");
 const supportsPopover = "popover" in HTMLElement.prototype;
 const sections = ["features", "screenshots", "usage", "downloads", "sdk"];
 const galleryImages = import.meta.glob(
-  "../../docs/screenshots/{en,zh-CN}/{server-schedules,server-plugins-catalog,server-delivery,server-tts,server-inbox-receipt,nsh-compose}.png",
+  "../../docs/screenshots/{en,zh-CN}/{server-schedules,server-plugins-catalog,server-tts,server-routing,server-interactions,nsh-compose}.png",
   { eager: true, query: "?url", import: "default" },
 );
 
 const galleryScreens = [
-  ["server-inbox-receipt", 1320, 830],
+  ["server-routing", 1320, 830],
+  ["server-interactions", 1320, 830],
   ["server-schedules", 1320, 830],
   ["server-plugins-catalog", 1440, 900],
-  ["server-delivery", 1320, 830],
   ["server-tts", 1320, 1020],
   ["nsh-compose", 1120, 760],
 ];
@@ -92,6 +92,7 @@ function Website() {
   const [compact, setCompact] = useState(() => supportsPopover && compactNavigation.matches);
   const menu = useRef(null);
   const t = copy[language];
+  const consoleImage = language === "zh-CN" ? consoleZh : consoleEn;
   useEffect(() => {
     if (!supportsPopover) return;
     const update = ({ matches }) => setCompact(matches);
@@ -159,7 +160,9 @@ function Website() {
           </div>
         </div>
         <figure className="console">
-          <img src={language === "zh-CN" ? consoleZh : consoleEn} alt={t.imageAlt} fetchPriority="high" width="1320" height="830" />
+          <a href={consoleImage} aria-label={t.openScreenshot(t.console)}>
+            <img src={consoleImage} alt={t.imageAlt} fetchPriority="high" width="1320" height="830" />
+          </a>
           <figcaption><DesktopTower size={16} aria-hidden="true" />{t.console}</figcaption>
         </figure>
       </section>
@@ -168,7 +171,7 @@ function Website() {
           <h2>{t.featuresTitle}</h2>
           <div className="feature-grid">
             {t.featuresList.map(([title, body], i) => {
-              const Icon = [Code, FlowArrow, ListChecks][i];
+              const Icon = [FlowArrow, ChatText, Robot][i];
               return <article className="feature" key={title}>
                 <Icon size={24} className="section-icon" aria-hidden="true" /><h3>{title}</h3><p>{body}</p>
               </article>;
@@ -184,12 +187,17 @@ function Website() {
       <section className="wrap section" id="usage" tabIndex={-1}>
         <h2>{t.usageTitle}</h2>
         <div className="usage-grid">
-          {t.usageCards.map(([title, detail, label, path]) =>
-            <article className="feature usage-card" key={title}>
-              <h3>{title}</h3>
-              <p>{detail}</p>
-              {path && <a href={`${repo}/blob/main/${path}`}>{label}<ArrowSquareOut size={15} aria-hidden="true" /></a>}
-            </article>
+          {t.usageGroups.map(([group, entries]) =>
+            <section key={group}>
+              <h3>{group}</h3>
+              {entries.map(([title, detail, label, path]) =>
+                <details className="usage-card" key={title}>
+                  <summary>{title}</summary>
+                  <p>{detail}</p>
+                  {path && <a href={path.startsWith("https://") ? path : `${repo}/blob/main/${path}`}>{label}<ArrowSquareOut size={15} aria-hidden="true" /></a>}
+                </details>
+              )}
+            </section>
           )}
         </div>
       </section>
@@ -201,14 +209,15 @@ function Website() {
         <div className="download-grid">
           <DownloadCard icon={DesktopTower} title={t.server} description={t.serverDescription}>
             {serverAssets.map((name, index) => <Asset key={name} href={latest + name}>{t.platforms[index]}</Asset>)}
+            <Asset href="https://github.com/lazycat-contrib/anser-lzcapp/releases/latest" external>{t.lazycat}</Asset>
           </DownloadCard>
           <DownloadCard icon={Package} title={t.client} description={t.clientDescription}>
+            <Asset href={latest + "anser-client-android-arm64.apk"}>Android · ARM64 APK</Asset>
             <Asset href={latest + "anser-client-linux-x86_64.tar.gz"}>{t.platforms[0]}</Asset>
             <Asset href={latest + "anser-client-macos-arm64.zip"}>{t.platforms[2]}</Asset>
             <Asset href={latest + "anser-client-macos-x86_64.zip"}>{t.platforms[3]}</Asset>
             <Asset href={latest + "anser-client-windows-x86_64.zip"}>{t.platforms[4]}</Asset>
             <Asset href={latest + "anser-client-web.tar.gz"}>{t.clientWeb}</Asset>
-            <Asset href="https://github.com/lazycat-contrib/anser-lzcapp/releases/latest" external>{t.lazycat}</Asset>
           </DownloadCard>
           <DownloadCard icon={Code} title={t.docker} description={t.dockerDescription}>
             <Asset href="https://github.com/ca-x/anser/pkgs/container/anser" external>{t.image}</Asset>

@@ -1,13 +1,13 @@
 import React from "react";
 import { ArrowSquareOut } from "@phosphor-icons/react";
 
-const version = "0.2.0";
+const versions = { rust: "0.5.0", go: "0.3.0", ts: "0.5.0" };
 const org = "https://github.com/lib-x";
 const sdks = [
   {
     name: "Rust",
     slug: "rust",
-    install: `cargo add anser-sdk@${version}\ncargo add tokio --features macros,rt-multi-thread`,
+    install: `cargo add anser-sdk@${versions.rust}\ncargo add tokio --features macros,rt-multi-thread`,
     packages: "https://crates.io/crates/anser-sdk",
     snippet: `let receipt = client.publish_template(
     "alerts",
@@ -27,7 +27,7 @@ let detail = client.message(&receipt.message_id).await?;`,
   {
     name: "Go",
     slug: "go",
-    install: `go get github.com/lib-x/anser-sdk-go@v${version}`,
+    install: `go get github.com/lib-x/anser-sdk-go@v${versions.go}`,
     snippet: `receipt, err := client.Publish(ctx, "alerts", anser.Publish{
     TemplateID: "builtin.deployment",
     Variables: map[string]string{
@@ -43,7 +43,7 @@ detail, err := client.Message(ctx, receipt.MessageID)`,
   {
     name: "TypeScript",
     slug: "ts",
-    install: `npm install ${org}/anser-sdk-ts/releases/download/v${version}/lib-x-anser-sdk-${version}.tgz`,
+    install: `npm install ${org}/anser-sdk-ts/releases/download/v${versions.ts}/lib-x-anser-sdk-${versions.ts}.tgz`,
     snippet: `const receipt = await client.publish("alerts", {
   template_id: "builtin.deployment",
   variables: { service: "api", version: "1.2.3", environment: "production" },
@@ -53,13 +53,21 @@ const detail = await client.message(receipt.message_id);`,
   },
 ];
 
-const httpExample = [
-  'curl --fail-with-body "$ANSER_URL/v1/topics/alerts/publish" \\',
-  '  -H "Authorization: Bearer $ANSER_API_KEY" \\',
-  "  -H 'Content-Type: application/json' \\",
-  "  -H 'Idempotency-Key: api-1.2.3-production' \\",
-  "  --data '{\"template_id\":\"builtin.deployment\",\"variables\":{\"service\":\"api\",\"version\":\"1.2.3\",\"environment\":\"production\"}}'",
-].join("\n");
+const httpTargets = [
+  ["send", { channels: [{ channel: "telegram" }], strategy: { mode: "broadcast" } }],
+  ["routes/ops/send", {}],
+  ["topics/alerts/publish", {}],
+];
+
+function httpExample(path, target) {
+  const body = { title: "Build complete", body: "The release is ready.", ...target };
+  return [
+    `curl --fail-with-body "$ANSER_URL/v1/${path}" \\`,
+    '  -H "Authorization: Bearer $ANSER_API_KEY" \\',
+    "  -H 'Content-Type: application/json' \\",
+    `  --data '${JSON.stringify(body, null, 2)}'`,
+  ].join("\n");
+}
 
 function ExternalLink({ url, children }) {
   return <a href={url}>{children} <ArrowSquareOut size={15} aria-hidden="true" /></a>;
@@ -81,19 +89,25 @@ export function SdkGuide({ t }) {
           <p>{t.sdkTemplate}</p>
         </div>
         <div className="sdk-examples">
-          <details className="sdk-example">
-            <summary>HTTP API</summary>
-            <pre tabIndex="0"><code>{httpExample}</code></pre>
-          </details>
+          {httpTargets.map(([path, target], index) => {
+            const [title, help] = t.httpExamples[index];
+            return <details className="sdk-example" key={path}>
+              <summary>HTTP · {title}</summary>
+              <div className="sdk-details">
+                <p>{help}</p>
+                <pre tabIndex="0"><code>{httpExample(path, target)}</code></pre>
+              </div>
+            </details>;
+          })}
           {sdks.map(({ name, slug, install, packages, snippet, example }) => {
             const url = `${org}/anser-sdk-${slug}`;
             return <details className="sdk-example" key={slug}>
-              <summary>{name}</summary>
+              <summary>{name} · v{versions[slug]}</summary>
               <div className="sdk-details">
                 <pre tabIndex="0"><code>{install}</code></pre>
                 <pre tabIndex="0"><code>{snippet}</code></pre>
                 <div className="sdk-links">
-                  <ExternalLink url={`${url}/blob/v${version}/${example}`}>{t.sdkExample}</ExternalLink>
+                  <ExternalLink url={`${url}/blob/v${versions[slug]}/${example}`}>{t.sdkExample}</ExternalLink>
                   <ExternalLink url={url}>GitHub</ExternalLink>
                   {packages && <ExternalLink url={packages}>crates.io</ExternalLink>}
                 </div>
